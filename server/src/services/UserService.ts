@@ -1,0 +1,84 @@
+import { UserRepository } from '../repositories/UserRepository';
+import { hashPassword } from '../auth/password';
+import { AppError, ConflictError, NotFoundError } from '../errors/AppError';
+import { ErrorCodes } from '../errors/codes';
+import { newId } from '../utils/ids';
+import { Role } from '../types/domain';
+
+export const UserService = {
+  async createStaff(input: { fullName: string; username: string; email: string; password: string; role: Role }, actorId: string) {
+    const existing = await UserRepository.findByUsername(input.username);
+    if (existing) throw new ConflictError(ErrorCodes.CONFLICT, 'Username already exists');
+    const emailTaken = await UserRepository.findByEmail(input.email);
+    if (emailTaken) throw new ConflictError(ErrorCodes.CONFLICT, 'Email already exists');
+    const passwordHash = await hashPassword(input.password);
+    const user = await UserRepository.create({
+      publicId: newId(),
+      fullName: input.fullName,
+      username: input.username.toLowerCase(),
+      email: input.email.toLowerCase().trim(),
+      passwordHash,
+      role: input.role,
+      active: true,
+    } as any);
+    const { AuditService } = await import('./AuditService');
+    await AuditService.record({ actorId, action: 'USER_CREATE', entityType: 'user', entityId: user.publicId, newValues: { username: user.username, email: user.email, role: user.role } });
+    return sanitize(user);
+  },
+  async list(page = 1, limit = 20) {
+    const [items, total] = await Promise.all([UserRepository.list(page, limit), UserRepository.count()]);
+    return { items: items.map(sanitize), total };
+  },
+  async updateStaff(publicId: string, patch: { fullName?: string; email?: string; role?: Role }, actorId: string) {
+    const target = await UserRepository.findByPublicId(publicId);
+    if (!target) throw new NotFoundError(ErrorCodes.NOT_FOUND, 'User not found');
+    const update: Partial<{ fullName: string; email: string; role: Role }> = {};
+    if (patch.fullName !== undefined) update.fullName = patch.fullName;
+    if (patch.email !== undefined) {
+      const email = patch.email.toLowerCase().trim();
+      const taken = await UserRepository.findByEmail(email);
+      if (taken && taken.publicId !== publicId) throw new ConflictError(ErrorCodes.CONFLICT, 'Email already exists');
+      update.email = email;
+    }
+    if (patch.role !== undefined && patch.role !== target.role) {
+      if (publicId === actorId) {
+        throw new AppError(ErrorCodes.USER_CANNOT_CHANGE_OWN_ROLE, 'You cannot change your own role', 403);
+      }
+      if (target.role === 'ADMIN') {
+        const otherAdmins = await UserRepository.countActiveAdmins(publicId);
+        if (otherAdmins === 0) {
+          throw new AppError(ErrorCodes.USER_LAST_ADMIN, 'Cannot demote the last active admin', 403);
+        }
+      }
+      update.role = patch.role;
+    }
+    const user = await UserRepository.updateByPublicId(publicId, update as any);
+    if (!user) throw new NotFoundError(ErrorCodes.NOT_FOUND, 'User not found');
+    const { AuditService } = await import('./AuditService');
+    await AuditService.record({ actorId, action: 'USER_UPDATE', entityType: 'user', entityId: publicId, newValues: update });
+    return sanitize(user);
+  },
+  async setActive(publicId: string, active: boolean, actorId: string) {
+    if (!active && publicId === actorId) {
+      throw new AppError(ErrorCodes.USER_CANNOT_DISABLE_SELF, 'You cannot disable your own account', 403);
+    }
+    if (!active) {
+      const target = await UserRepository.findByPublicId(publicId);
+      if (target?.role === 'ADMIN') {
+        const otherAdmins = await UserRepository.countActiveAdmins(publicId);
+        if (otherAdmins === 0) {
+          throw new AppError(ErrorCodes.USER_LAST_ADMIN, 'Cannot disable the last active admin', 403);
+        }
+      }
+    }
+    const user = await UserRepository.updateByPublicId(publicId, { active } as any);
+    if (!user) throw new NotFoundError(ErrorCodes.NOT_FOUND, 'User not found');
+    const { AuditService } = await import('./AuditService');
+    await AuditService.record({ actorId, action: active ? 'USER_ENABLE' : 'USER_DISABLE', entityType: 'user', entityId: publicId });
+    return sanitize(user);
+  },
+};
+
+function sanitize(u: any) {
+  return { id: u.publicId, fullName: u.fullName, username: u.username, email: u.email, role: u.role, active: u.active, lastLoginAt: u.lastLoginAt, createdAt: u.createdAt };
+}

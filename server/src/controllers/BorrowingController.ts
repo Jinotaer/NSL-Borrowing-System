@@ -1,0 +1,27 @@
+import { Request, Response } from 'express';
+import { BorrowingService } from '../services/BorrowingService';
+import { ReturnService } from '../services/ReturnService';
+import { created, ok } from '../utils/response';
+import { asyncHandler } from '../middleware/errorHandler.middleware';
+
+export const BorrowingController = {
+  create: asyncHandler(async (req: Request, res: Response) => {
+    const txn = await BorrowingService.create(req.body, req.user!.userId, req.ip);
+    created(res, txn, 'Borrowing transaction created successfully');
+  }),
+  getOne: asyncHandler(async (req: Request, res: Response) => {
+    const txn = await BorrowingService.getById(req.params.transactionId);
+    if (!txn) return res.status(404).json({ success: false, error: { code: 'TRANSACTION_NOT_FOUND', message: 'Transaction not found' } });
+    ok(res, txn);
+  }),
+  overdue: asyncHandler(async (_req: Request, res: Response) => {
+    ok(res, await BorrowingService.getOverdue());
+  }),
+  active: asyncHandler(async (_req: Request, res: Response) => {
+    ok(res, await BorrowingService.getActive());
+  }),
+  returnItems: asyncHandler(async (req: Request, res: Response) => {
+    const record = await ReturnService.processReturn(req.params.transactionId, req.body, req.user!.userId);
+    created(res, record, 'Return recorded successfully');
+  }),
+};

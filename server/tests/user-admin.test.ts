@@ -1,0 +1,89 @@
+import mongoose from 'mongoose';
+import request from 'supertest';
+import { buildApp } from '../src/app';
+import { UserModel } from '../src/models/User';
+import { hashPassword } from '../src/auth/password';
+import { newId } from '../src/utils/ids';
+import { UserService } from '../src/services/UserService';
+
+// Integration tests run against a dedicated local test DB.
+// Set TEST_MONGODB_URI=mongodb://127.0.0.1:27017/labtrack_test before running.
+const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/labtrack_test';
+const app = buildApp();
+
+let adminToken = '';
+let adminPublicId = '';
+let staffPublicId = '';
+
+beforeAll(async () => {
+  process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-32-chars-minimum-123456';
+  await mongoose.connect(URI);
+  await mongoose.connection.db!.dropDatabase();
+  const admin = await UserModel.create({
+    publicId: newId(), fullName: 'Edit Admin', username: 'editadmin', email: 'edit.admin@labtrack.local',
+    passwordHash: await hashPassword('password123'), role: 'ADMIN', active: true,
+  });
+  adminPublicId = admin.publicId;
+  const staff = await UserModel.create({
+    publicId: newId(), fullName: 'Edit Staff', username: 'editstaff', email: 'edit.staff@labtrack.local',
+    passwordHash: await hashPassword('password123'), role: 'STAFF', active: true,
+  });
+  staffPublicId = staff.publicId;
+  const login = await request(app).post('/api/auth/login')
+    .send({ email: 'edit.admin@labtrack.local', password: 'password123' });
+  adminToken = login.body.data.token;
+});
+
+afterAll(async () => { await mongoose.disconnect(); });
+
+const auth = (r: request.Test) => r.set('Authorization', `Bearer ${adminToken}`);
+
+describe('admin user edit', () => {
+  test('update name and email → 200 with updated user', async () => {
+    const r = await auth(request(app).put(`/api/users/${staffPublicId}`))
+      .send({ fullName: 'Edited Staff', email: 'edited.staff@labtrack.local' });
+    expect(r.status).toBe(200);
+    expect(r.body.success).toBe(true);
+    expect(r.body.data.fullName).toBe('Edited Staff');
+    expect(r.body.data.email).toBe('edited.staff@labtrack.local');
+  });
+  test('promote to admin → 200', async () => {
+    const r = await auth(request(app).put(`/api/users/${staffPublicId}`)).send({ role: 'ADMIN' });
+    expect(r.status).toBe(200);
+    expect(r.body.data.role).toBe('ADMIN');
+    // Demote back so later guard tests see a single admin.
+    await auth(request(app).put(`/api/users/${staffPublicId}`)).send({ role: 'STAFF' });
+  });
+  test('duplicate email → 409 CONFLICT', async () => {
+    const r = await auth(request(app).put(`/api/users/${staffPublicId}`))
+      .send({ email: 'edit.admin@labtrack.local' });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe('CONFLICT');
+  });
+  test('unknown user → 404', async () => {
+    const r = await auth(request(app).put('/api/users/no-such-id')).send({ fullName: 'Ghost' });
+    expect(r.status).toBe(404);
+  });
+  test('invalid email → 400 VALIDATION_ERROR', async () => {
+    const r = await auth(request(app).put(`/api/users/${staffPublicId}`)).send({ email: 'bad' });
+    expect(r.status).toBe(400);
+    expect(r.body.error.code).toBe('VALIDATION_ERROR');
+  });
+  test('cannot change your own role → 403 USER_CANNOT_CHANGE_OWN_ROLE', async () => {
+    const r = await auth(request(app).put(`/api/users/${adminPublicId}`)).send({ role: 'STAFF' });
+    expect(r.status).toBe(403);
+    expect(r.body.error.code).toBe('USER_CANNOT_CHANGE_OWN_ROLE');
+  });
+  test('cannot demote the last active admin → 403 USER_LAST_ADMIN', async () => {
+    await expect(UserService.updateStaff(adminPublicId, { role: 'STAFF' }, 'someone-else'))
+      .rejects.toMatchObject({ code: 'USER_LAST_ADMIN' });
+  });
+  test('staff cannot edit users → 403', async () => {
+    const staffLogin = await request(app).post('/api/auth/login')
+      .send({ email: 'edited.staff@labtrack.local', password: 'password123' });
+    const r = await request(app).put(`/api/users/${adminPublicId}`)
+      .set('Authorization', `Bearer ${staffLogin.body.data.token}`)
+      .send({ fullName: 'Hacked' });
+    expect(r.status).toBe(403);
+  });
+});

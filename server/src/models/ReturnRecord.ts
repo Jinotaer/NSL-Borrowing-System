@@ -1,0 +1,49 @@
+import { Schema, model, Document } from 'mongoose';
+import { Condition } from '../types/domain';
+
+export interface ReturnedItem {
+  equipmentId: string;
+  unitId?: string;
+  quantity: number;
+  conditionAfter: Condition;
+  note?: string;
+}
+
+export interface ReturnRecordDoc extends Document {
+  returnId: string; // UUID
+  transactionId: string;
+  returnedItems: ReturnedItem[];
+  returnedAt: Date;
+  processedBy: string;
+  idReturned?: boolean;
+  notes?: string;
+  createdAt: Date;
+}
+
+const returnedItemSchema = new Schema<ReturnedItem>(
+  {
+    equipmentId: { type: String, required: true },
+    unitId: String,
+    quantity: { type: Number, required: true, min: 1 },
+    conditionAfter: { type: String, enum: ['GOOD', 'FAIR', 'DAMAGED', 'MISSING'], default: 'GOOD' },
+    note: String,
+  },
+  { _id: false },
+);
+
+const returnSchema = new Schema<ReturnRecordDoc>(
+  {
+    returnId: { type: String, required: true, unique: true },
+    transactionId: { type: String, required: true, index: true },
+    returnedItems: { type: [returnedItemSchema], required: true },
+    returnedAt: { type: Date, default: Date.now },
+    processedBy: { type: String, required: true },
+    idReturned: Boolean,
+    notes: String,
+  },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+
+returnSchema.index({ transactionId: 1, returnedAt: -1 });
+
+export const ReturnRecordModel = model<ReturnRecordDoc>('ReturnRecord', returnSchema);
