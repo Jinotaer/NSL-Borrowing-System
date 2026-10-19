@@ -7,7 +7,7 @@ export interface SyncQueueDoc extends Document {
   operationId: string; // idempotency key, UUID
   entityType: string; // e.g. borrowingTransaction
   entityId: string;
-  operation: 'CREATE' | 'UPDATE' | 'ARCHIVE';
+  operation: 'CREATE' | 'UPDATE' | 'ADD_UNITS' | 'ARCHIVE';
   payload: unknown;
   status: SyncOpStatus;
   attempts: number;
@@ -23,7 +23,11 @@ const schema = new Schema<SyncQueueDoc>(
     operationId: { type: String, required: true, unique: true },
     entityType: { type: String, required: true },
     entityId: { type: String, required: true },
-    operation: { type: String, enum: ['CREATE', 'UPDATE', 'ARCHIVE'], required: true },
+    operation: {
+      type: String,
+      enum: ['CREATE', 'UPDATE', 'ADD_UNITS', 'ARCHIVE'],
+      required: true,
+    },
     payload: { type: Schema.Types.Mixed, required: true },
     status: {
       type: String,

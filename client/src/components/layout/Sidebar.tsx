@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, ArrowDownToLine, Undo2, Boxes, BarChart3,
-  ScrollText, Users, RefreshCw, X,
+  ScrollText, Users, RefreshCw, X, Wrench,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -36,27 +36,27 @@ function NavItem({
     <NavLink
       to={to}
       className={({ isActive }) =>
-        `group relative flex items-center gap-3.5 rounded-full px-4 py-3 text-sm font-medium transition-all duration-200 ${
+        `group flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150 ${
           isActive
-            ? 'bg-[#0F5C6E] text-white font-semibold shadow-sm'
-            : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+            ? 'bg-[#0F5C6E] font-semibold text-white'
+            : 'font-medium text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900'
         }`
       }
     >
       {({ isActive }) => (
         <>
           <Icon
-            className={`h-5 w-5 shrink-0 transition-colors duration-200 ${
-              isActive ? 'text-white' : 'text-slate-400 group-hover:text-slate-600'
+            className={`h-4 w-4 shrink-0 ${
+              isActive ? 'text-white' : 'text-neutral-400 group-hover:text-neutral-600'
             }`}
           />
-          <span className="flex-1 truncate leading-none">{label}</span>
+          <span className="flex-1 truncate">{label}</span>
           {badge !== undefined && (
             <span
-              className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold ${
+              className={`flex h-5 min-w-5 items-center justify-center rounded-md px-1.5 text-[11px] font-semibold ${
                 isActive
-                  ? 'bg-white/20 text-white'
-                  : 'bg-slate-200 text-slate-700'
+                  ? 'bg-neutral-300/60 text-neutral-700'
+                  : 'bg-neutral-200/60 text-neutral-500'
               }`}
             >
               {badge}
@@ -89,24 +89,24 @@ export function Sidebar() {
 
       <nav
         aria-label="Primary"
-        className={`fixed inset-y-0 left-0 z-50 flex w-68 flex-col border-r border-slate-200/80 bg-white shadow-xs transition-transform duration-300 ease-in-out lg:relative lg:z-auto lg:translate-x-0 ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-neutral-200 bg-[#FAFAFA] transition-all duration-300 ease-in-out lg:static lg:z-auto ${
+          sidebarOpen ? 'translate-x-0 lg:ml-0' : '-translate-x-full lg:-ml-64'
         }`}
       >
-        {/* ---- Header: Logo + Collapse ---- */}
-        <div className="flex items-center justify-between px-5 pt-5 pb-2">
-          <div className="flex items-center gap-3">
-            <div className="flex h-20 w-20 shrink-0 items-center justify-center">
+        {/* ---- Header: Logo + Close ---- */}
+        <div className="flex items-center justify-between px-4 py-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-15 w-15 shrink-0 items-center justify-center">
               <img src={logo} alt="LabTrack Logo" className="h-full w-full object-contain" />
             </div>
-            <div>
-              <p className="text-base font-bold leading-tight text-slate-800">Natural</p>
-              <p className="text-[12px] font-medium text-slate-400">Science Laboratory</p>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold leading-tight text-neutral-900">Natural</p>
+              <p className="truncate text-[11px] font-medium leading-tight text-neutral-400">Science Laboratory</p>
             </div>
           </div>
           <button
             onClick={toggleSidebar}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 lg:hidden"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-200/70 hover:text-neutral-600 lg:hidden"
             aria-label="Close sidebar"
           >
             <X className="h-4 w-4" />
@@ -114,8 +114,8 @@ export function Sidebar() {
         </div>
 
         {/* ---- Navigation ---- */}
-        <div className="flex-1 overflow-y-auto px-3.5 pt-4">
-          <div className="space-y-1">
+        <div className="flex-1 overflow-y-auto px-3 pt-2">
+          <div className="space-y-0.5">
             {mainLinks.map((l) => (
               <NavItem key={l.to} {...l} />
             ))}
@@ -123,10 +123,15 @@ export function Sidebar() {
 
           {/* Admin Section */}
           {adminLinks.length > 0 && (
-            <div className="mt-1 space-y-1">
-              {adminLinks.map((l) => (
-                <NavItem key={l.to} {...l} />
-              ))}
+            <div className="mt-6">
+              <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+                Admin
+              </p>
+              <div className="space-y-0.5">
+                {adminLinks.map((l) => (
+                  <NavItem key={l.to} {...l} />
+                ))}
+              </div>
             </div>
           )}
         </div>

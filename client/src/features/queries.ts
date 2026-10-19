@@ -1,16 +1,27 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { equipmentApi, inventoryApi, borrowingApi, reportApi, auditApi, userApi, settingsApi, syncApi, backupApi } from '../services/api/endpoints';
+import {
+  equipmentApi, apparatusApi, apparatusCategoriesApi, inventoryItemsApi, inventoryApi,
+  borrowingApi, reportApi, auditApi, userApi, settingsApi, syncApi, backupApi,
+  type UpdateRegistryItemInput, type UpdateRegistryItemResult,
+} from '../services/api/endpoints';
+import type { ItemKind } from '../types';
 
 // TanStack Query owns ALL server state. Keys are invalidated by mutations,
-// refetched on window focus + dashboard return; never copied into Zustand.
+// refetched on window focus; never copied into Zustand.
 export const qk = {
+  // Combined lendable-items list (equipment + apparatus catalogs merged).
+  items: ['inventory', 'items'] as const,
   equipment: ['equipment'] as const,
-  units: (id: string) => ['equipment', id, 'units'] as const,
+  equipmentDetail: (id: string) => ['equipment', id] as const,
+  apparatus: ['apparatus'] as const,
+  apparatusDetail: (id: string) => ['apparatus', id] as const,
+  apparatusCategories: ['apparatus-categories'] as const,
   overview: ['inventory', 'overview'] as const,
-  movements: (id: string) => ['inventory', id, 'movements'] as const,
+  movements: (id: string, unitId?: string) => ['inventory', id, 'movements', unitId ?? 'all'] as const,
   txn: (id: string) => ['txn', id] as const,
   activeTxns: ['txns', 'active'] as const,
   overdueTxns: ['txns', 'overdue'] as const,
+  returnedTxns: ['txns', 'returned'] as const,
   reportSummary: ['reports', 'summary'] as const,
   mostBorrowed: ['reports', 'most-borrowed'] as const,
   audit: ['audit'] as const,
@@ -19,23 +30,124 @@ export const qk = {
   sync: ['sync', 'status'] as const,
 };
 
-export function useEquipmentList(params?: Record<string, string>) {
-  return useQuery({ queryKey: [...qk.equipment, params], queryFn: () => equipmentApi.list(params) });
+/** Invalidate every view that can show an item's status or count. */
+export function useInvalidateInventory() {
+  const qc = useQueryClient();
+  return () => {
+    qc.invalidateQueries({ queryKey: qk.items });
+    qc.invalidateQueries({ queryKey: qk.equipment });
+    qc.invalidateQueries({ queryKey: qk.apparatus });
+    qc.invalidateQueries({ queryKey: qk.overview });
+    qc.invalidateQueries({ queryKey: qk.reportSummary });
+    qc.invalidateQueries({ queryKey: qk.mostBorrowed });
+  };
 }
+
+export function useInventoryItems(params?: Record<string, string | number>) {
+  return useQuery({ queryKey: [...qk.items, params], queryFn: () => inventoryItemsApi.list(params) });
+}
+
 export function useInventoryOverview() {
   return useQuery({ queryKey: qk.overview, queryFn: inventoryApi.overview, refetchInterval: 60000 });
 }
+
+/**
+ * Adding physical items to a catalog. Takes the registry so both the equipment
+ * and apparatus tables can share one hook, and returns the newly minted units so
+ * the caller can offer exactly those labels for printing.
+ */
+export function useAddUnits() {
+  const invalidate = useInvalidateInventory();
+  return useMutation({
+    mutationFn: ({ itemKind, itemId, ...body }: {
+      itemKind: ItemKind;
+      itemId: string;
+      count: number;
+      serials?: (string | undefined)[];
+      condition?: string;
+      notes?: string;
+    }) =>
+      itemKind === 'EQUIPMENT'
+        ? equipmentApi.addUnits(itemId, body)
+        : apparatusApi.addUnits(itemId, body),
+    onSuccess: invalidate,
+  });
+}
+
+/**
+ * Correct one physical item. `targetKind` is the selected Registry, so the same
+ * mutation covers renames, serial/category edits and a move between registries.
+ * A move returns freshly minted catalog/unit codes for the new label.
+ */
+export function useUpdateRegistryItem() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateInventory();
+  return useMutation<
+    UpdateRegistryItemResult,
+    unknown,
+    { itemKind: ItemKind; itemId: string; unitId: string } & UpdateRegistryItemInput
+  >({
+    mutationFn: ({ itemKind, itemId, unitId, ...body }) =>
+      inventoryItemsApi.updateUnit(itemKind, itemId, unitId, body),
+    onSuccess: () => {
+      invalidate();
+      // Choosing "Other" can create a category on the server; refresh the
+      // vocabulary so the next dialog can name it.
+      qc.invalidateQueries({ queryKey: qk.apparatusCategories });
+    },
+  });
+}
+
+/**
+ * The apparatus category vocabulary. Cached for the session because it changes
+ * rarely and the registration form needs it on every open.
+ */
+export function useApparatusCategories(includeInactive = false) {
+  return useQuery({
+    queryKey: [...qk.apparatusCategories, includeInactive ? 'all' : 'active'],
+    queryFn: () => apparatusCategoriesApi.list(includeInactive),
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
+/** Adding or retiring a category refreshes the picker everywhere. */
+export function useApparatusCategoryMutations() {
+  const qc = useQueryClient();
+  const invalidate = () => qc.invalidateQueries({ queryKey: qk.apparatusCategories });
+  return {
+    create: useMutation({
+      mutationFn: apparatusCategoriesApi.create,
+      onSuccess: invalidate,
+    }),
+    deactivate: useMutation({
+      mutationFn: apparatusCategoriesApi.deactivate,
+      onSuccess: invalidate,
+    }),
+  };
+}
+
 export function useBorrowingMutations() {
   const qc = useQueryClient();
+  const invalidate = useInvalidateInventory();
   const create = useMutation({
     mutationFn: borrowingApi.create,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: qk.activeTxns }); qc.invalidateQueries({ queryKey: qk.overview }); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.activeTxns });
+      invalidate();
+    },
   });
   const returnItems = useMutation({
     mutationFn: ({ id, body }: { id: string; body: unknown }) => borrowingApi.returnItems(id, body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: qk.activeTxns }); qc.invalidateQueries({ queryKey: qk.overdueTxns }); qc.invalidateQueries({ queryKey: qk.overview }); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.activeTxns });
+      qc.invalidateQueries({ queryKey: qk.overdueTxns });
+      invalidate();
+    },
   });
   return { create, returnItems };
 }
 
-export { equipmentApi, inventoryApi, borrowingApi, reportApi, auditApi, userApi, settingsApi, syncApi, backupApi };
+export {
+  equipmentApi, apparatusApi, apparatusCategoriesApi, inventoryItemsApi, inventoryApi,
+  borrowingApi, reportApi, auditApi, userApi, settingsApi, syncApi, backupApi,
+};

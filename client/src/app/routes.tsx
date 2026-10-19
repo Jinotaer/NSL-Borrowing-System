@@ -8,7 +8,6 @@ import { BorrowPage } from '../pages/borrowing/BorrowPage';
 import { BorrowDetailPage } from '../pages/borrowing/BorrowDetailPage';
 import { ReturnsPage } from '../pages/returns/ReturnsPage';
 import { InventoryPage } from '../pages/inventory/InventoryPage';
-import { EquipmentDetailPage } from '../pages/inventory/EquipmentDetailPage';
 import { ReportsPage } from '../pages/reports/ReportsPage';
 import { AuditPage } from '../pages/audit/AuditPage';
 import { UsersPage } from '../pages/users/UsersPage';
@@ -29,8 +28,8 @@ export const router = createBrowserRouter([
           { path: '/borrow/:transactionId', element: <BorrowDetailPage /> },
           { path: '/returns', element: <ReturnsPage /> },
           { path: '/returns/:transactionId', element: <ReturnsPage /> },
+          // Single inventory view over both registries, with a registry filter.
           { path: '/inventory', element: <InventoryPage /> },
-          { path: '/inventory/:equipmentId', element: <EquipmentDetailPage /> },
           { path: '/reports', element: <ReportsPage /> },
           { element: <RoleRoute roles={['ADMIN']} />, children: [
             { path: '/audit', element: <AuditPage /> },

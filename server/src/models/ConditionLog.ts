@@ -3,8 +3,9 @@ import { Condition } from '../types/domain';
 
 export interface ConditionLogDoc extends Document {
   logId: string;
-  equipmentId: string;
-  unitId?: string;
+  itemKind: 'EQUIPMENT' | 'APPARATUS';
+  itemId: string;
+  unitId: string;
   previousCondition?: Condition;
   newCondition: Condition;
   notes?: string;
@@ -15,8 +16,9 @@ export interface ConditionLogDoc extends Document {
 const schema = new Schema<ConditionLogDoc>(
   {
     logId: { type: String, required: true, unique: true },
-    equipmentId: { type: String, required: true, index: true },
-    unitId: { type: String, index: true },
+    itemKind: { type: String, enum: ['EQUIPMENT', 'APPARATUS'], required: true },
+    itemId: { type: String, required: true, index: true },
+    unitId: { type: String, required: true, index: true },
     previousCondition: String,
     newCondition: { type: String, enum: ['GOOD', 'FAIR', 'DAMAGED', 'MISSING'], required: true },
     notes: String,

@@ -1,0 +1,66 @@
+import { Schema, model, Document } from 'mongoose';
+
+// The controlled list of apparatus categories. Apparatus stores a `categoryId`
+// that must resolve to a live row here — free text is refused, so "Glassware" and
+// "glassware" cannot become two different categories. Equipment has no category
+// at all and never points at this collection.
+//
+// Rows are never deleted once apparatus reference them. `active: false` retires
+// a category from the picker while keeping history intact.
+export interface ApparatusCategoryDoc extends Document {
+  categoryId: string; // UUID, referenced by apparatus.categoryId
+  name: string; // unique, e.g. "Chemistry"
+  description?: string;
+  active: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const apparatusCategorySchema = new Schema<ApparatusCategoryDoc>(
+  {
+    categoryId: { type: String, required: true, unique: true },
+    // Case-insensitive collation: "Glassware" and "glassware" are one category,
+    // and the unique index below refuses the second spelling at the database
+    // rather than relying on the service to notice.
+    name: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 100,
+      collation: { locale: 'en', strength: 2 },
+    },
+    description: { type: String, trim: true, maxlength: 300 },
+    active: { type: Boolean, default: true, index: true },
+  },
+  { timestamps: true },
+);
+
+apparatusCategorySchema.index({ name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+apparatusCategorySchema.index({ active: 1, name: 1 });
+
+export const ApparatusCategoryModel =
+  model<ApparatusCategoryDoc>('ApparatusCategory', apparatusCategorySchema);
+
+// The discipline list the laboratory starts with. Apparatus is also describable
+// by function (Glassware, Measuring Apparatus, Laboratory Tools), but that is a
+// second axis: a beaker is both glassware and chemistry stock. Flattening the two
+// into one list would make the category meaningless, so this seeds disciplines
+// only.
+//
+// "Other" is the escape hatch: the registration form always offers it, and
+// picking it turns a text box on. The typed name is then resolved against this
+// collection, creating the row on first use, so the vocabulary still ends up as
+// real rows with real ids rather than as free text in the apparatus document.
+export const DEFAULT_CATEGORY_NAMES: { name: string; description: string }[] = [
+  { name: 'Chemistry', description: 'Reagents, titrations, general wet chemistry.' },
+  { name: 'Biology', description: 'Specimen handling, cultures, life-science work.' },
+  { name: 'Physics', description: 'Measurement, optics, mechanics and electronics.' },
+  { name: 'General Laboratory', description: 'Shared stock not tied to one discipline.' },
+  { name: 'Other', description: 'Anything the discipline list does not cover. Refine the name below when registering.' },
+];
+
+/**
+ * Sentinel the client sends when staff pick "Other". It is never persisted as a
+ * categoryId: the service replaces it with the id of the resolved or created row.
+ */
+export const OTHER_CATEGORY_SENTINEL = 'OTHER';

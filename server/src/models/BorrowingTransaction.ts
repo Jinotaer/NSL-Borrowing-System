@@ -1,11 +1,18 @@
 import { Schema, model, Document } from 'mongoose';
 import { BorrowerSnapshot, TxnStatus, Condition } from '../types/domain';
 
+// A borrow line points at ONE physical unit. `itemId` is the catalog record
+// (equipmentId or apparatusId) so history groups by what was borrowed; `unitId`
+// identifies which specific item is out. Both registries are borrowable, so the
+// line is tagged with itemKind and carries a snapshot of the unit's own code.
 export interface BorrowingItem {
-  equipmentId: string;
-  unitId?: string; // INDIVIDUAL only
-  qrCode?: string;
-  quantity: number; // always 1 (one QR-tracked unit per line)
+  itemKind: 'EQUIPMENT' | 'APPARATUS';
+  itemId: string; // catalog record this unit belongs to
+  unitId: string; // the exact physical item
+  code: string; // snapshot of the UNIT code at borrow time (EQ-0001)
+  catalogCode: string; // snapshot of the catalog code (EQG-0001), for the receipt
+  name: string; // snapshot, so history survives later renames
+  quantity: number; // always 1 (one physical item per line)
   conditionBefore: Condition;
   notes?: string;
   returnedQuantity: number; // runs 0 -> quantity across partial returns
@@ -28,9 +35,12 @@ export interface BorrowingTransactionDoc extends Document {
 
 const itemSchema = new Schema<BorrowingItem>(
   {
-    equipmentId: { type: String, required: true },
-    unitId: String,
-    qrCode: String,
+    itemKind: { type: String, enum: ['EQUIPMENT', 'APPARATUS'], required: true },
+    itemId: { type: String, required: true, index: true },
+    unitId: { type: String, required: true, index: true },
+    code: { type: String, required: true },
+    catalogCode: { type: String, required: true },
+    name: { type: String, required: true },
     quantity: { type: Number, required: true, min: 1 },
     conditionBefore: { type: String, enum: ['GOOD', 'FAIR', 'DAMAGED', 'MISSING'], default: 'GOOD' },
     notes: String,
@@ -44,11 +54,12 @@ const txnSchema = new Schema<BorrowingTransactionDoc>(
     transactionId: { type: String, required: true, unique: true },
     borrower: {
       borrowerType: { type: String, enum: ['STUDENT', 'FACULTY'], required: true },
+      studentId: { type: String, required: true, index: true },
       fullName: { type: String, required: true },
-      institutionalIdNumber: { type: String, required: true, index: true },
-      courseOrProgram: String,
-      department: { type: String, required: true },
-      contactInfo: String,
+      course: String,
+      yearLevel: String,
+      college: { type: String, required: true },
+      instructor: String,
     },
     items: { type: [itemSchema], validate: [(v: unknown[]) => v.length > 0, 'At least one item required'] },
     borrowedAt: { type: Date, default: Date.now, index: true },
@@ -67,7 +78,7 @@ const txnSchema = new Schema<BorrowingTransactionDoc>(
   { timestamps: true },
 );
 
-// transactionId (unique:true) and borrower.institutionalIdNumber (index:true)
+// transactionId (unique:true) and borrower.studentId (index:true)
 // above already create their indexes — do not redeclare them here.
 txnSchema.index({ status: 1, expectedReturnAt: 1 });
 

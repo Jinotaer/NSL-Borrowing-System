@@ -1,95 +1,243 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Trash2, Plus, Printer } from 'lucide-react';
+import { Trash2, Plus, Printer, Search, ScanLine, Check, X, User, Package, Calendar } from 'lucide-react';
 import { borrowerSchema, type BorrowerInput } from '../../schemas';
-import { borrowingApi, equipmentApi } from '../../features/queries';
+import { borrowingApi, inventoryItemsApi, qk } from '../../features/queries';
 import { toError } from '../../services/api/client';
-import { friendlyError, UNIT_STATUS_META } from '../../constants';
-import { useTransactionStore } from '../../stores/transactionStore';
+import { friendlyError, COLLEGES, YEAR_LEVELS, DEFAULT_COLLEGE } from '../../constants';
+import { useTransactionStore, cartKey } from '../../stores/transactionStore';
 import { useUiStore } from '../../stores/uiStore';
+import type { BorrowingTransaction, InventoryItem } from '../../types';
 import { electron } from '../../services/electron/bridge';
-import { PageHeader } from '../../components/layout/shell';
+import { cn } from '../../lib/utils';
 import { Button, Field, TextInput, Select } from '../../components/ui/controls';
 import { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableCell } from '../../components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogBody, DialogFooter, DialogClose } from '../../components/ui/dialog';
-import { TxnBadge } from '../../components/ui/Badge';
-import { ErrorBanner } from '../../components/ui/states';
-import { QrScanInput } from '../../components/qr/QrScan';
+import { EmptyState, TableSkeleton, ErrorBanner } from '../../components/ui/states';
+import { Pagination } from '../../components/ui/Pagination';
+import { StatusPill } from '../../components/registry/StatusPill';
+import { useBarcodeScannerFocus } from '../../hooks/useBarcodeScanner';
+import { BorrowingsTable, unitCount } from '../../components/borrowing/BorrowingsTable';
+import { BorrowingsToolbar } from '../../components/borrowing/BorrowingsToolbar';
+import {
+  PAGE_SIZES,
+  type BorrowScope, type BorrowSortField, type BorrowSortOrder,
+} from '../../components/borrowing/types';
 
 type Step = 'borrower' | 'items' | 'review' | 'done';
+
+// The server rejects an expectedReturnAt that is not in the future, so name the
+// staff-facing field rather than echoing "body.borrower.studentId".
+const FIELD_LABELS: Record<string, string> = {
+  'body.borrower.borrowerType': 'Borrower type',
+  'body.borrower.studentId': 'Student ID number',
+  'body.borrower.fullName': 'Full name',
+  'body.borrower.course': 'Course / program',
+  'body.borrower.yearLevel': 'Year level',
+  'body.borrower.college': 'College',
+  'body.borrower.instructor': 'Instructor',
+  'body.expectedReturnAt': 'Expected return date',
+  'body.idSurrendered': 'ID surrendered',
+  'body.items': 'Items',
+};
+const fieldLabel = (field: string) => FIELD_LABELS[field] ?? field;
+
+// A datetime-local value is wall-clock LOCAL time, but toISOString() is UTC.
+// Using the UTC string as the input's `min` lets staff pick a slot that is
+// already in the past (8 hours of slack in UTC+8), which the server then rejects.
+const localDateTimeMin = () => {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+};
 
 export function BorrowPage() {
   const [wizardOpen, setWizardOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [scope, setScope] = useState<BorrowScope>('ACTIVE');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [sortField, setSortField] = useState<BorrowSortField>('due');
+  const [sortOrder, setSortOrder] = useState<BorrowSortOrder>('asc');
   const nav = useNavigate();
 
-  const catalog = useQuery({ queryKey: ['equipment', { q: search }], queryFn: () => equipmentApi.list(search ? { search } : undefined) });
-  const activeTxns = useQuery({ queryKey: ['txns', 'active'], queryFn: borrowingApi.active });
+  const activeTxns = useQuery({
+    queryKey: qk.activeTxns,
+    queryFn: borrowingApi.active,
+  });
+  const overdueTxns = useQuery({
+    queryKey: qk.overdueTxns,
+    queryFn: borrowingApi.overdue,
+  });
+  const returnedTxns = useQuery({
+    queryKey: qk.returnedTxns,
+    queryFn: borrowingApi.returned,
+  });
+
+  // Scope drives which list is shown: active borrowings, overdue, or returned.
+  const source =
+    scope === 'OVERDUE'
+      ? overdueTxns
+      : scope === 'RETURNED'
+      ? returnedTxns
+      : activeTxns;
+  const raw: BorrowingTransaction[] = source.data ?? [];
+
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return raw;
+    return raw.filter((t) => {
+      if (t.borrower.fullName?.toLowerCase().includes(q)) return true;
+      if (t.borrower.studentId?.toLowerCase().includes(q)) return true;
+      if (t.transactionId?.toLowerCase().includes(q)) return true;
+      if (t.borrower.college?.toLowerCase().includes(q)) return true;
+      if (t.borrower.course?.toLowerCase().includes(q)) return true;
+      return t.items.some(
+        (i) => i.code?.toLowerCase().includes(q) || i.name?.toLowerCase().includes(q)
+      );
+    });
+  }, [raw, search]);
+
+  const sortedRows = useMemo(() => {
+    return [...filteredRows].sort((a, b) => {
+      let cmp = 0;
+      if (sortField === 'borrower') cmp = a.borrower.fullName.localeCompare(b.borrower.fullName);
+      else if (sortField === 'idNumber') cmp = a.borrower.studentId.localeCompare(b.borrower.studentId);
+      else if (sortField === 'college') cmp = (a.borrower.college || '').localeCompare(b.borrower.college || '');
+      else if (sortField === 'transaction') cmp = a.transactionId.localeCompare(b.transactionId);
+      else if (sortField === 'due') cmp = new Date(a.expectedReturnAt).getTime() - new Date(b.expectedReturnAt).getTime();
+      else if (sortField === 'units') cmp = unitCount(a) - unitCount(b);
+      return sortOrder === 'asc' ? cmp : -cmp;
+    });
+  }, [filteredRows, sortField, sortOrder]);
+
+  const paginatedRows = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return sortedRows.slice(start, start + pageSize);
+  }, [sortedRows, page, pageSize]);
+
+  const filtered = search.trim().length > 0;
+  const isPending = activeTxns.isPending || overdueTxns.isPending || returnedTxns.isPending;
+  const isError = activeTxns.isError || overdueTxns.isError || returnedTxns.isError;
+
+  const handleSort = (field: BorrowSortField) => {
+    if (sortField === field) {
+      setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortField(field);
+      // A fresh column always starts ascending, which for the return date means
+      // the soonest deadline floats to the top.
+      setSortOrder('asc');
+    }
+    setPage(1);
+  };
+
+  const changeScope = (next: BorrowScope) => {
+    setScope(next);
+    setPage(1);
+  };
+
+  const resetFilters = () => {
+    setSearch('');
+    setPage(1);
+  };
 
   return (
-    <div className="mx-auto max-w-4xl">
-      <PageHeader title="Borrow" subtitle="Available equipment and active borrowings" action={<Button onClick={() => setWizardOpen(true)}><Plus className="h-4 w-4" /> Borrow equipment</Button>} />
-
-      <div className="card p-4">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-bold text-ink">Equipment</h3>
-          <div className="w-full sm:w-56">
-            <TextInput placeholder="Search name, code, category…" value={search} onChange={(e) => setSearch(e.target.value)} autoComplete="off" aria-label="Search equipment" />
-          </div>
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Borrow</h1>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Items currently signed out, and the ones past their return date.
+          </p>
         </div>
-        {catalog.isPending ? (
-          <p className="py-4 text-center text-sm text-slate-500">Loading equipment…</p>
-        ) : (catalog.data ?? []).length === 0 ? (
-          <p className="py-4 text-center text-sm text-slate-500">No equipment found.</p>
-        ) : (
-          <CatalogTable rows={(catalog.data ?? []).slice(0, 20)} />
-        )}
+
+        <Button
+          onClick={() => setWizardOpen(true)}
+          className="self-start sm:self-auto"
+        >
+          <Plus className="h-4 w-4" aria-hidden />
+          <span>Borrow items</span>
+        </Button>
       </div>
 
-      <div className="card mt-4 p-4">
-        <h3 className="mb-2 font-bold text-ink">Active borrowings</h3>
-        {activeTxns.isPending ? (
-          <p className="py-4 text-center text-sm text-slate-500">Loading transactions…</p>
-        ) : (activeTxns.data ?? []).length === 0 ? (
-          <p className="py-4 text-center text-sm text-slate-500">No active borrowings.</p>
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white">
+        <BorrowingsToolbar
+          search={search}
+          onSearchChange={(v) => { setSearch(v); setPage(1); }}
+          scope={scope}
+          onScopeChange={changeScope}
+          overdueCount={overdueTxns.data?.length ?? 0}
+          filtered={filtered}
+          onReset={resetFilters}
+        />
+
+        {isPending ? (
+          <div className="p-4">
+            <TableSkeleton cols={8} rows={6} />
+          </div>
+        ) : isError ? (
+          <div className="p-4">
+            <ErrorBanner
+              message="Cannot load borrowing transactions from the local service."
+              onRetry={() => { activeTxns.refetch(); overdueTxns.refetch(); returnedTxns.refetch(); }}
+            />
+          </div>
+        ) : sortedRows.length === 0 ? (
+          <div className="p-8">
+            <EmptyState
+              title={
+                filtered ? 'No matching borrowings'
+                  : scope === 'OVERDUE' ? 'Nothing is overdue'
+                  : scope === 'RETURNED' ? 'No returned items yet'
+                  : 'Nothing is signed out'
+              }
+              body={
+                filtered
+                  ? 'Try a different borrower name, ID number, item code, or transaction.'
+                  : scope === 'OVERDUE'
+                  ? 'Every item that is out is still inside its return window.'
+                  : scope === 'RETURNED'
+                  ? 'When borrowed items are returned and settled, they appear here.'
+                  : 'Everything registered is on its shelf. Start a borrowing when an item leaves the lab.'
+              }
+              action={
+                filtered ? (
+                  <Button variant="secondary" onClick={resetFilters} className="mt-2 text-xs">
+                    Clear search
+                  </Button>
+                ) : scope === 'ACTIVE' ? (
+                  <Button onClick={() => setWizardOpen(true)} className="mt-2 text-xs">
+                    Borrow items
+                  </Button>
+                ) : undefined
+              }
+            />
+          </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Transaction</TableHead>
-                <TableHead>Borrower</TableHead>
-                <TableHead>Units</TableHead>
-                <TableHead>Expected return</TableHead>
-                <TableHead>Status</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(activeTxns.data ?? []).map((t: any) => (
-                <TableRow key={t.transactionId}>
-                  <TableCell>
-                    <button onClick={() => nav(`/borrow/${t.transactionId}`)} className="tnum font-medium text-lab-700 underline underline-offset-2 hover:text-lab-900">
-                      {t.transactionId.slice(0, 13)}…
-                    </button>
-                  </TableCell>
-                  <TableCell>{t.borrower.fullName}</TableCell>
-                  <TableCell className="tnum">{t.items.reduce((n: number, i: any) => n + i.quantity, 0)}</TableCell>
-                  <TableCell className="tnum">{new Date(t.expectedReturnAt).toLocaleDateString()}</TableCell>
-                  <TableCell><TxnBadge status={t.status} /></TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <BorrowingsTable
+            rows={paginatedRows}
+            sortField={sortField}
+            sortOrder={sortOrder}
+            onSort={handleSort}
+            onOpen={(id) => nav(`/borrow/${id}`)}
+          />
         )}
+
+        <Pagination
+          currentPage={page}
+          totalItems={sortedRows.length}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={(n) => { setPageSize(n); setPage(1); }}
+          pageSizeOptions={PAGE_SIZES}
+        />
       </div>
 
-      <Dialog open={wizardOpen} onOpenChange={setWizardOpen}>
-        <DialogContent className="max-w-3xl">
-          {wizardOpen && <BorrowWizard onClose={() => setWizardOpen(false)} />}
-        </DialogContent>
-      </Dialog>
+      {wizardOpen && <BorrowWizard onClose={() => setWizardOpen(false)} />}
     </div>
   );
 }
@@ -98,7 +246,6 @@ function BorrowWizard({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState<Step>('borrower');
   const [borrower, setBorrower] = useState<BorrowerInput | null>(null);
   const [due, setDue] = useState('');
-  const [idSurrendered, setIdSurrendered] = useState(false);
   const [doneId, setDoneId] = useState('');
   const [savedOfflineNote, setSavedOfflineNote] = useState(false);
   const [error, setError] = useState('');
@@ -122,108 +269,126 @@ function BorrowWizard({ onClose }: { onClose: () => void }) {
     },
     onError: (e) => {
       const n = toError(e);
-      setError(n.code === 'LOCAL_API_UNREACHABLE' ? n.message : friendlyError(n.code, n.message));
+      if (n.code === 'LOCAL_API_UNREACHABLE') { setError(n.message); return; }
+      // VALIDATION_ERROR on this step is never about a field the user can still
+      // see, so the per-field reason the server sent is the only useful message.
+      if (n.details?.length) {
+        setError(n.details.map((d) => `${fieldLabel(d.field)}: ${d.message}`).join(' · '));
+        return;
+      }
+      setError(friendlyError(n.code, n.message));
     },
   });
 
   return (
-    <>
-      <DialogHeader>
-        <div>
-          <DialogTitle>Borrow equipment</DialogTitle>
-          <DialogDescription>Create a new laboratory borrowing transaction.</DialogDescription>
-        </div>
-        <DialogClose onClose={onClose} />
-      </DialogHeader>
-      <DialogBody>
-        <ol className="mb-4 flex gap-2 text-xs font-semibold" aria-label="Borrowing progress">
-          {(['borrower', 'items', 'review', 'done'] as Step[]).map((s, i) => (
-            <li key={s} className={`rounded-full px-3 py-1 ${step === s ? 'bg-lab-950 text-white' : 'bg-slate-200 text-slate-600'}`}>{i + 1}. {s[0].toUpperCase() + s.slice(1)}</li>
-          ))}
-        </ol>
-        {error && <div className="mb-3"><ErrorBanner message={error} /></div>}
-
-        {step === 'borrower' && (
-          <BorrowerForm initial={borrower} onNext={(b) => { setBorrower(b); setError(''); setStep('items'); }} />
-        )}
-        {step === 'items' && (
-          <ItemsStep onBack={() => setStep('borrower')} onNext={() => { items.length ? (setError(''), setStep('review')) : setError('Add at least one item.'); }} />
-        )}
-        {step === 'review' && borrower && (
-          <ReviewStep borrower={borrower} due={due} setDue={setDue} idSurrendered={idSurrendered} setIdSurrendered={setIdSurrendered}
-            busy={create.isPending}
-            onBack={() => setStep('items')}
-            onConfirm={() => {
-              if (!due) { setError('Set the expected return date.'); return; }
-              setError('');
-              create.mutate({ borrower, items: items.map((i) => ({ equipmentId: i.equipmentId, unitId: i.unitId, quantity: i.quantity, conditionBefore: i.conditionBefore, notes: i.notes })), expectedReturnAt: new Date(due).toISOString(), idSurrendered });
-            }} />
-        )}
-        {step === 'done' && (
-          <div className="card p-8 text-center">
-            <h2 className="text-xl font-bold text-ink">Borrowing successful</h2>
-            <p className="tnum mt-1 font-mono text-sm text-slate-500">Transaction: {doneId}</p>
-            {savedOfflineNote && <p className="mx-auto mt-3 max-w-md rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-900">Saved locally. Cloud synchronization follows automatically — this is not a failure.</p>}
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
-              <Button variant="secondary" onClick={() => electron()?.print()}><Printer className="h-4 w-4" /> Print receipt</Button>
-              <Button variant="secondary" onClick={() => { setStep('borrower'); setBorrower(null); }}>New borrowing</Button>
-              <Button onClick={() => nav(`/borrow/${doneId}`)}>View transaction</Button>
-              <Button variant="secondary" onClick={onClose}>Close</Button>
-            </div>
+    <Dialog open onOpenChange={(v) => { if (!v) onClose(); }}>
+      <DialogContent className={cn('w-full transition-all duration-200', step === 'items' ? 'max-w-6xl xl:max-w-7xl' : 'max-w-3xl')}>
+        <DialogHeader className="border-b border-neutral-100 pb-4">
+          <div>
+            <DialogTitle>Borrow items</DialogTitle>
+            <DialogDescription>Create a new laboratory borrowing transaction.</DialogDescription>
           </div>
-        )}
-      </DialogBody>
-      {(step === 'borrower' || step === 'items' || step === 'review') && (
-        <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-        </DialogFooter>
-      )}
-    </>
+          <DialogClose onClose={onClose} />
+        </DialogHeader>
+        <DialogBody className="pt-2">
+          <ol className="mb-4 flex gap-2 text-xs font-semibold" aria-label="Borrowing progress">
+            {(['borrower', 'items', 'review', 'done'] as Step[]).map((s, i) => (
+              <li key={s} className={`rounded-full px-3 py-1 ${step === s ? 'bg-lab-950 text-white' : 'bg-slate-200 text-slate-600'}`}>{i + 1}. {s[0].toUpperCase() + s.slice(1)}</li>
+            ))}
+          </ol>
+          {error && <div className="mb-3"><ErrorBanner message={error} /></div>}
+
+          {step === 'borrower' && (
+            <BorrowerForm initial={borrower} onNext={(b) => { setBorrower(b); setError(''); setStep('items'); }} />
+          )}
+          {step === 'items' && (
+            <ItemsStep
+              onBack={() => setStep('borrower')}
+              onNext={() => {
+                if (items.length) {
+                  setError('');
+                  setStep('review');
+                } else {
+                  setError('Add at least one item.');
+                }
+              }}
+            />
+          )}
+          {step === 'review' && borrower && (
+            <ReviewStep borrower={borrower} due={due} setDue={setDue}
+              busy={create.isPending}
+              onBack={() => setStep('items')}
+              onConfirm={() => {
+                if (!due) { setError('Set the expected return date.'); return; }
+                setError('');
+                create.mutate({ borrower, items: items.map((i) => ({ itemKind: i.itemKind, itemId: i.itemId, unitId: i.unitId, quantity: i.quantity, conditionBefore: i.conditionBefore, notes: i.notes })), expectedReturnAt: new Date(due).toISOString(), idSurrendered: false });
+              }} />
+          )}
+          {step === 'done' && (
+            <div className="rounded-xl border border-neutral-200/90 bg-white p-8 text-center">
+              <h2 className="text-xl font-bold text-ink">Borrowing successful</h2>
+              <p className="tnum mt-1 font-mono text-sm text-slate-500">Transaction: {doneId}</p>
+              {savedOfflineNote && <p className="mx-auto mt-3 max-w-md rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-900">Saved locally. Cloud synchronization follows automatically — this is not a failure.</p>}
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
+                <Button variant="secondary" onClick={() => electron()?.print()}><Printer className="h-4 w-4" /> Print receipt</Button>
+                <Button variant="secondary" onClick={() => { setStep('borrower'); setBorrower(null); }}>New borrowing</Button>
+                <Button onClick={() => nav(`/borrow/${doneId}`)}>View transaction</Button>
+                <Button variant="secondary" onClick={onClose}>Close</Button>
+              </div>
+            </div>
+          )}
+        </DialogBody>
+        {/* {(step === 'borrower' || step === 'items' || step === 'review') && (
+          <DialogFooter>
+            <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          </DialogFooter>
+        )} */}
+      </DialogContent>
+    </Dialog>
   );
 }
 
 function BorrowerForm({ initial, onNext }: { initial: BorrowerInput | null; onNext: (b: BorrowerInput) => void }) {
-  const { register, handleSubmit, formState: { errors } } = useForm<BorrowerInput>({ resolver: zodResolver(borrowerSchema), defaultValues: initial ?? { borrowerType: 'STUDENT' } });
+  const { register, handleSubmit, watch, formState: { errors } } = useForm<BorrowerInput>({
+    resolver: zodResolver(borrowerSchema),
+    defaultValues: initial ?? { borrowerType: 'STUDENT', college: DEFAULT_COLLEGE },
+  });
+  const isFaculty = watch('borrowerType') === 'FACULTY';
   return (
-    <form className="card space-y-4 p-5" onSubmit={handleSubmit(onNext)} aria-label="Borrower information">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Borrower type" error={errors.borrowerType?.message}><Select {...register('borrowerType')}><option value="STUDENT">Student</option><option value="FACULTY">Faculty</option></Select></Field>
-        <Field label="Full name" error={errors.fullName?.message}><TextInput {...register('fullName')} autoComplete="off" /></Field>
-        <Field label="Institutional ID number" error={errors.institutionalIdNumber?.message}><TextInput {...register('institutionalIdNumber')} className="tnum" autoComplete="off" /></Field>
-        <Field label="Department" error={errors.department?.message}><TextInput {...register('department')} autoComplete="off" /></Field>
-        <Field label="Course / program (if applicable)"><TextInput {...register('courseOrProgram')} autoComplete="off" /></Field>
-        <Field label="Contact info (if required)"><TextInput {...register('contactInfo')} autoComplete="off" /></Field>
+    <form className="rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5 space-y-4" onSubmit={handleSubmit(onNext)} aria-label="Borrower information">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-2">
+        <Field label="Borrower type" htmlFor="b-type" error={errors.borrowerType?.message}>
+          <Select id="b-type" {...register('borrowerType')}>
+            <option value="STUDENT">Student</option>
+            <option value="FACULTY">Faculty</option>
+          </Select>
+        </Field>
+        <Field label="Full name" htmlFor="b-name" error={errors.fullName?.message}>
+          <TextInput id="b-name" {...register('fullName')} autoComplete="off" />
+        </Field>
+        <Field label={isFaculty ? 'Employee ID number' : 'Student ID number'} htmlFor="b-student-id" error={errors.studentId?.message}>
+          <TextInput id="b-student-id" {...register('studentId')} className="tnum" autoComplete="off" />
+        </Field>
+        <Field label="College" htmlFor="b-college" error={errors.college?.message}>
+          <Select id="b-college" {...register('college')}>
+            {COLLEGES.map((c) => <option key={c} value={c}>{c}</option>)}
+          </Select>
+        </Field>
+        <Field label="Course / program" htmlFor="b-course" error={errors.course?.message}>
+          <TextInput id="b-course" {...register('course')} autoComplete="off" />
+        </Field>
+        <Field label="Year level" htmlFor="b-year" error={errors.yearLevel?.message}>
+          <Select id="b-year" {...register('yearLevel')}>
+            <option value="">Not stated</option>
+            {YEAR_LEVELS.map((y) => <option key={y} value={y}>{y}</option>)}
+          </Select>
+        </Field>
+        <Field label="Instructor" htmlFor="b-instructor" error={errors.instructor?.message}>
+          <TextInput id="b-instructor" {...register('instructor')} autoComplete="off" />
+        </Field>
       </div>
-      <div className="flex justify-end"><Button type="submit">Continue to equipment</Button></div>
+      <div className="flex justify-end border-t border-neutral-100 pt-4"><Button type="submit">Continue to items</Button></div>
     </form>
-  );
-}
-
-function CatalogTable({ rows }: {
-  rows: any[];
-}) {
-  return (
-    <div className="mt-2 max-h-64 overflow-y-auto">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Equipment</TableHead>
-            <TableHead>How to add</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((eq: any) => (
-            <TableRow key={eq.equipmentId}>
-              <TableCell>
-                <p className="font-semibold text-ink">{eq.name}</p>
-                <p className="text-xs text-slate-500">{eq.code}</p>
-              </TableCell>
-              <TableCell><span className="text-xs text-slate-400">Scan QR to add</span></TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
   );
 }
 
@@ -232,106 +397,443 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
   const addItem = useTransactionStore((s) => s.addItem);
   const removeItem = useTransactionStore((s) => s.removeItem);
   const [localErr, setLocalErr] = useState('');
-  const [search, setSearch] = useState('');
-  const catalog = useQuery({ queryKey: ['equipment', { q: search }], queryFn: () => equipmentApi.list(search ? { search } : undefined) });
+  const [query, setQuery] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const inputRef = useBarcodeScannerFocus<HTMLInputElement>();
+
+  const catalog = useQuery({
+    queryKey: ['inventory', 'items', { q: query }],
+    queryFn: () => inventoryItemsApi.list({ limit: 25, ...(query ? { search: query } : {}) }),
+  });
+
+  const handleAddItem = (row: InventoryItem) => {
+    if (row.status !== 'AVAILABLE') {
+      setLocalErr(`${row.code} cannot be borrowed — its status is ${row.status.toLowerCase().replace(/^\w/, (c) => c.toUpperCase())}.`);
+      return;
+    }
+    const res = addItem({
+      key: cartKey(row.itemKind, row.itemId, row.unitId),
+      itemKind: row.itemKind,
+      itemId: row.itemId,
+      unitId: row.unitId,
+      code: row.code,
+      name: row.name,
+      quantity: 1,
+      conditionBefore: row.condition === 'FAIR' ? 'FAIR' : 'GOOD',
+    });
+    if (!res.ok) {
+      setLocalErr(res.reason ?? 'Could not add item.');
+    } else {
+      setLocalErr('');
+    }
+    inputRef.current?.focus();
+  };
+
+  const handleBarcodeOrCodeSubmit = async (rawCode: string) => {
+    const code = rawCode.trim().toUpperCase();
+    if (!code) return;
+    setScanning(true);
+    setLocalErr('');
+    try {
+      const r = await inventoryItemsApi.lookupBarcode(code);
+      const item = r.kind === 'EQUIPMENT' ? r.equipment : r.apparatus;
+      if (!item) {
+        setLocalErr('That code has no matching record.');
+        return;
+      }
+      if (!r.borrowable) {
+        const why = r.retired
+          ? 'it is retired'
+          : `its status is ${item.status.toLowerCase().replace(/^\w/, (c) => c.toUpperCase())}`;
+        setLocalErr(`${item.code} cannot be borrowed — ${why}.`);
+        return;
+      }
+      const catalogId = r.kind === 'EQUIPMENT' ? r.equipment?.equipmentId : r.apparatus?.apparatusId;
+      if (!catalogId) {
+        setLocalErr('That barcode is missing its inventory record.');
+        return;
+      }
+      const res = addItem({
+        key: cartKey(r.kind, catalogId, item.unitId),
+        itemKind: r.kind,
+        itemId: catalogId,
+        unitId: item.unitId,
+        code: item.code,
+        name: item.name,
+        quantity: 1,
+        conditionBefore: item.condition === 'FAIR' ? 'FAIR' : 'GOOD',
+      });
+      if (!res.ok) {
+        setLocalErr(res.reason ?? 'Could not add item.');
+      } else {
+        setLocalErr('');
+        setQuery('');
+      }
+    } catch (e) {
+      // If barcode lookup fails, check if an exact match exists in the currently loaded items
+      const match = (catalog.data?.items ?? []).find(
+        (it) => it.code.toUpperCase() === code || it.serialNumber?.toUpperCase() === code,
+      );
+      if (match) {
+        handleAddItem(match);
+        setQuery('');
+      } else {
+        const n = toError(e);
+        setLocalErr(friendlyError(n.code, n.message));
+      }
+    } finally {
+      setScanning(false);
+      inputRef.current?.focus();
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleBarcodeOrCodeSubmit(query);
+    }
+  };
 
   return (
-    <div className="grid gap-4">
-      <div className="space-y-3">
-        <QrScanInput onResult={(r) => {
-          if (!r.borrowable) { setLocalErr(`${r.equipment?.name ?? 'Unit'} cannot be borrowed. Current status: ${UNIT_STATUS_META[r.unit.status].label}.`); return; }
-          if (!r.equipment) { setLocalErr('QR matched a unit with no equipment record.'); return; }
-          const res = addItem({ key: r.unit.unitId, equipmentId: r.equipment.equipmentId, equipmentName: r.equipment.name, unitId: r.unit.unitId, qrCode: r.unit.qrCode, quantity: 1, conditionBefore: 'GOOD' });
-          setLocalErr(res.ok ? '' : (res.reason ?? ''));
-        }} />
-        <div className="card p-4">
-          <label htmlFor="eq-search" className="label">Or search manually</label>
-          <TextInput id="eq-search" placeholder="Name, code, or category…" value={search} onChange={(e) => setSearch(e.target.value)} autoComplete="off" />
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Unified Scan & Search card - RIGHT SIDE */}
+        <div className="lg:col-span-7 rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5 space-y-4">
+          <div>
+            <label htmlFor="item-scan-search" className="label flex items-center justify-between">
+              <span className="flex items-center gap-2 font-semibold text-neutral-900">
+                <ScanLine className="h-4 w-4 text-[#0F5C6E]" />
+                Scan item barcode or search
+              </span>
+              <span className="text-xs font-normal text-neutral-500">
+                {scanning ? 'Looking up…' : 'Scan barcode or press Enter'}
+              </span>
+            </label>
+            <div className="relative mt-1.5">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+              <input
+                id="item-scan-search"
+                ref={inputRef}
+                type="text"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  if (localErr) setLocalErr('');
+                }}
+                onKeyDown={handleKeyDown}
+                placeholder="Scan barcode (e.g. EQ-0001) or search name, code, serial…"
+                className="input pl-10 pr-9 font-mono text-sm"
+                autoComplete="off"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery('');
+                    setLocalErr('');
+                    inputRef.current?.focus();
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-neutral-400 hover:text-neutral-700"
+                  aria-label="Clear search"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <p className="mt-1.5 text-xs text-neutral-500">
+              Scan continuously with a barcode scanner or browse and click &ldquo;Add&rdquo; on any available item below.
+            </p>
+          </div>
+
+          {localErr && <ErrorBanner message={localErr} onRetry={() => setLocalErr('')} />}
+
+          {/* Combined Inventory Results List */}
+          <div className="pt-2 border-t border-neutral-100">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                {query ? `Search results for "${query}"` : 'Available inventory'}
+              </span>
+              <span className="text-xs text-neutral-400 tnum">
+                {catalog.data?.items?.length ?? 0} item{(catalog.data?.items?.length ?? 0) === 1 ? '' : 's'}
+              </span>
+            </div>
+
           {catalog.isPending ? (
-            <p className="mt-2 text-sm text-slate-500">Loading equipment…</p>
-          ) : (catalog.data ?? []).length === 0 ? (
-            <p className="mt-2 text-sm text-slate-500">No equipment found.</p>
+            <p className="py-8 text-center text-sm text-neutral-400">Loading items…</p>
+          ) : (catalog.data?.items ?? []).length === 0 ? (
+            <div className="py-8 text-center text-sm text-neutral-500">
+              No matching items found{query ? ` for "${query}"` : ''}.
+            </div>
           ) : (
-            <CatalogTable rows={(catalog.data ?? []).slice(0, 20)} />
+            <div className="max-h-[290px] overflow-y-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Item</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {catalog.data?.items.map((row) => {
+                    const isAdded = items.some((i) => i.unitId === row.unitId);
+                    const isAvailable = row.status === 'AVAILABLE';
+                    return (
+                      <TableRow key={`${row.itemKind}:${row.itemId}:${row.unitId}`}>
+                        <TableCell>
+                          <p className="font-semibold text-neutral-900">{row.name}</p>
+                          <p className="font-mono text-xs text-neutral-500">
+                            {row.code} · {row.itemKind}{row.serialNumber ? ` · SN: ${row.serialNumber}` : ''}
+                          </p>
+                        </TableCell>
+                        <TableCell>
+                          <StatusPill status={row.status} />
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {isAdded ? (
+                            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200/60">
+                              <Check className="h-3 w-3" /> Added
+                            </span>
+                          ) : isAvailable ? (
+                            <button
+                              type="button"
+                              onClick={() => handleAddItem(row)}
+                              className="btn-secondary py-1 px-3 text-xs inline-flex items-center gap-1 font-medium hover:border-neutral-400"
+                            >
+                              <Plus className="h-3.5 w-3.5" /> Add
+                            </button>
+                          ) : (
+                            <span className="text-xs text-neutral-400 capitalize">
+                              {row.status.toLowerCase().replace('_', ' ')}
+                            </span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
           )}
         </div>
-        {localErr && <ErrorBanner message={localErr} />}
       </div>
-      <div className="card h-fit p-4">
-        <h3 className="font-bold text-ink">Current transaction ({items.length})</h3>
-        {items.length === 0 ? <p className="mt-2 text-sm text-slate-500">No items yet. Scan a QR to add units.</p> : (
+       {/* Current transaction card - LEFT SIDE */}
+        <div className="lg:col-span-5 rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5">
+          <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
+            <h3 className="font-semibold text-neutral-900 text-sm flex items-center gap-2">
+              <span>Current transaction</span>
+              <span className="inline-flex items-center justify-center rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-semibold text-neutral-700 tnum">
+                {items.length}
+              </span>
+            </h3>
+            {items.length > 0 && (
+              <span className="text-xs text-neutral-500 tnum">
+                {items.reduce((n, i) => n + i.quantity, 0)} {items.reduce((n, i) => n + i.quantity, 0) === 1 ? 'unit' : 'units'}
+              </span>
+            )}
+          </div>
+
+          {items.length === 0 ? (
+            <div className="py-16 text-center">
+              <p className="text-sm font-medium text-neutral-600">No items added yet</p>
+              <p className="mt-1 text-xs text-neutral-400">
+                Scan a barcode or click &ldquo;Add&rdquo; on the right.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-3 max-h-[340px] overflow-y-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Item</TableHead>
+                    <TableHead>Code</TableHead>
+                    <TableHead className="text-center">Qty</TableHead>
+                    <TableHead>Cond</TableHead>
+                    <TableHead className="w-8"><span className="sr-only">Remove</span></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {items.map((i) => (
+                    <TableRow key={i.key}>
+                      <TableCell className="font-semibold text-neutral-900 max-w-[130px]">
+                        <span className="block truncate text-xs sm:text-sm" title={i.name}>
+                          {i.name}
+                        </span>
+                      </TableCell>
+                      <TableCell className="tnum font-mono text-xs text-neutral-600">{i.code}</TableCell>
+                      <TableCell className="tnum font-medium text-neutral-900 text-center text-xs sm:text-sm">{i.quantity}</TableCell>
+                      <TableCell className="text-xs text-neutral-600">{i.conditionBefore === 'GOOD' ? 'Good' : 'Fair'}</TableCell>
+                      <TableCell className="text-right">
+                        <button
+                          type="button"
+                          onClick={() => removeItem(i.key)}
+                          className="text-neutral-400 hover:text-red-700 transition-colors p-1"
+                          aria-label={`Remove ${i.name}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+                <TableFooter>
+                  <TableRow>
+                    <TableCell colSpan={2} className="font-semibold text-neutral-900 text-xs sm:text-sm">Total units</TableCell>
+                    <TableCell className="tnum font-semibold text-neutral-900 text-center text-xs sm:text-sm">
+                      {items.reduce((n, i) => n + i.quantity, 0)}
+                    </TableCell>
+                    <TableCell colSpan={2} />
+                  </TableRow>
+                </TableFooter>
+              </Table>
+            </div>
+          )}
+        </div>
+    </div>
+
+    {/* Modal bottom actions - spans full modal width */}
+    <div className="flex items-center justify-between border-t border-neutral-100 pt-4">
+      <Button variant="secondary" onClick={onBack}>Back</Button>
+      <Button onClick={onNext} disabled={items.length === 0}>
+        Review ({items.length})
+      </Button>
+    </div>
+  </div>
+);
+}
+
+function ReviewStep({ borrower, due, setDue, busy, onBack, onConfirm }: {
+  borrower: BorrowerInput; due: string; setDue: (v: string) => void;
+  busy: boolean; onBack: () => void; onConfirm: () => void;
+}) {
+  const items = useTransactionStore((s) => s.items);
+  const totalUnits = items.reduce((n, i) => n + i.quantity, 0);
+
+  return (
+    <div className="space-y-4">
+      {/* Borrower Information Card */}
+      <div className="rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-neutral-100">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600">
+              <User className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h4 className="text-sm font-semibold text-neutral-900">{borrower.fullName}</h4>
+                <span className="inline-flex items-center rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-700">
+                  {borrower.borrowerType === 'STUDENT' ? 'Student' : 'Faculty'}
+                </span>
+              </div>
+              <p className="font-mono text-xs text-neutral-500 tnum">
+                ID: {borrower.studentId}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 text-xs">
+          <div>
+            <dt className="text-neutral-500">College</dt>
+            <dd className="mt-0.5 font-medium text-neutral-900 truncate" title={borrower.college}>
+              {borrower.college || '—'}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-neutral-500">Course / Program</dt>
+            <dd className="mt-0.5 font-medium text-neutral-900 truncate" title={borrower.course}>
+              {borrower.course || '—'}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-neutral-500">Year level</dt>
+            <dd className="mt-0.5 font-medium text-neutral-900">
+              {borrower.yearLevel ? `Year ${borrower.yearLevel}` : '—'}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-neutral-500">Instructor</dt>
+            <dd className="mt-0.5 font-medium text-neutral-900 truncate" title={borrower.instructor}>
+              {borrower.instructor || '—'}
+            </dd>
+          </div>
+        </dl>
+      </div>
+
+      {/* Items to Borrow Card */}
+      <div className="rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5">
+        <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
+          <div className="flex items-center gap-2">
+            <Package className="h-4 w-4 text-neutral-500" />
+            <h4 className="text-sm font-semibold text-neutral-900">Items to borrow</h4>
+            <span className="inline-flex items-center justify-center rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-semibold text-neutral-700 tnum">
+              {items.length}
+            </span>
+          </div>
+          <span className="text-xs text-neutral-500 tnum">
+            {totalUnits} {totalUnits === 1 ? 'total unit' : 'total units'}
+          </span>
+        </div>
+
+        <div className="mt-3 max-h-[220px] overflow-y-auto">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Equipment</TableHead>
-                <TableHead>Identifier</TableHead>
-                <TableHead>Qty</TableHead>
+                <TableHead>Item</TableHead>
+                <TableHead>Code</TableHead>
                 <TableHead>Condition</TableHead>
-                <TableHead><span className="sr-only">Remove</span></TableHead>
+                <TableHead className="text-center">Qty</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {items.map((i) => (
                 <TableRow key={i.key}>
-                  <TableCell className="font-semibold">{i.equipmentName}</TableCell>
-                  <TableCell className="tnum">{i.qrCode ?? i.unitId.slice(0, 8)}</TableCell>
-                  <TableCell className="tnum">{i.quantity}</TableCell>
-                  <TableCell>{i.conditionBefore === 'GOOD' ? 'Good' : 'Fair'}</TableCell>
-                  <TableCell>
-                    <button onClick={() => removeItem(i.key)} className="text-red-700 hover:text-red-900" aria-label={`Remove ${i.equipmentName}`}><Trash2 className="h-4 w-4" /></button>
+                  <TableCell className="font-semibold text-neutral-900 text-xs sm:text-sm">
+                    {i.name}
+                  </TableCell>
+                  <TableCell className="tnum font-mono text-xs text-neutral-600">
+                    {i.code}
+                  </TableCell>
+                  <TableCell className="text-xs text-neutral-600">
+                    {i.conditionBefore === 'FAIR' ? 'Fair' : 'Good'}
+                  </TableCell>
+                  <TableCell className="tnum font-medium text-neutral-900 text-center text-xs sm:text-sm">
+                    {i.quantity}
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
-            <TableFooter>
-              <TableRow>
-                <TableCell colSpan={2} className="font-semibold">Total units</TableCell>
-                <TableCell className="tnum font-semibold">{items.reduce((n, i) => n + i.quantity, 0)}</TableCell>
-                <TableCell colSpan={2} />
-              </TableRow>
-            </TableFooter>
           </Table>
-        )}
-        <div className="mt-4 flex justify-between">
-          <Button variant="secondary" onClick={onBack}>Back</Button>
-          <Button onClick={onNext} disabled={items.length === 0}>Review</Button>
         </div>
       </div>
-    </div>
-  );
-}
 
-function ReviewStep({ borrower, due, setDue, idSurrendered, setIdSurrendered, busy, onBack, onConfirm }: {
-  borrower: BorrowerInput; due: string; setDue: (v: string) => void; idSurrendered: boolean;
-  setIdSurrendered: (v: boolean) => void; busy: boolean; onBack: () => void; onConfirm: () => void;
-}) {
-  const items = useTransactionStore((s) => s.items);
-  return (
-    <div className="card space-y-4 p-5">
-      <section aria-label="Borrowing summary">
-        <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">Borrowing summary</h3>
-        <p className="mt-1 text-sm"><strong>{borrower.fullName}</strong> · {borrower.borrowerType} · ID {borrower.institutionalIdNumber} · {borrower.department}</p>
-        <ul className="mt-2 list-disc pl-5 text-sm">
-          {items.map((i) => <li key={i.key}>{i.quantity} × {i.equipmentName}{i.qrCode ? ` (${i.qrCode})` : ''}</li>)}
-        </ul>
-      </section>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Expected return">
-          <TextInput type="datetime-local" value={due} min={new Date().toISOString().slice(0, 16)} onChange={(e) => setDue(e.target.value)} required />
+      {/* Expected Return Schedule Card */}
+      <div className="rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5">
+        <div className="flex items-center gap-2 mb-3">
+          <Calendar className="h-4 w-4 text-neutral-500" />
+          <h4 className="text-sm font-semibold text-neutral-900">Expected return schedule</h4>
+        </div>
+        <Field label="Expected return date and time" htmlFor="expected-due">
+          <TextInput
+            id="expected-due"
+            type="datetime-local"
+            value={due}
+            min={localDateTimeMin()}
+            onChange={(e) => setDue(e.target.value)}
+            required
+          />
         </Field>
-        <fieldset>
-          <legend className="label">Institutional ID surrendered?</legend>
-          <div className="flex gap-4 text-sm" role="radiogroup" aria-label="ID surrendered">
-            {([true, false] as const).map((v) => (
-              <label key={String(v)} className="flex items-center gap-1.5"><input type="radio" name="idS" checked={idSurrendered === v} onChange={() => setIdSurrendered(v)} /> {v ? 'Yes' : 'No'}</label>
-            ))}
-          </div>
-          <p className="mt-1 text-xs text-slate-500">Status only — no ID photographs are ever stored.</p>
-        </fieldset>
+        <p className="mt-1.5 text-xs text-neutral-500">
+          The borrower must return all listed equipment and apparatus on or before this time.
+        </p>
       </div>
-      <div className="flex justify-between">
+
+      {/* Modal Actions */}
+      <div className="flex items-center justify-between border-t border-neutral-100 pt-4">
         <Button variant="secondary" onClick={onBack}>Back</Button>
-        <Button onClick={onConfirm} disabled={busy}>{busy ? 'Saving borrowing transaction…' : 'Confirm borrowing'}</Button>
+        <Button onClick={onConfirm} disabled={busy}>
+          {busy ? 'Saving borrowing transaction…' : 'Confirm borrowing'}
+        </Button>
       </div>
     </div>
   );

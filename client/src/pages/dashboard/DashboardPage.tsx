@@ -28,9 +28,10 @@ export function DashboardPage() {
   return (
     <div>
       <PageHeader title="Dashboard" subtitle="Laboratory operations at a glance" action={<Link to="/borrow" className="btn-primary">New borrowing</Link>} />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <Stat label="Equipment types" value={overview.data?.totalEquipmentTypes ?? 0} tone="text-ink" />
-        <Stat label="Units out on loan" value={overview.data?.borrowedUnits ?? 0} tone="text-lab-700" />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Equipment entries" value={overview.data?.totalEquipment ?? 0} tone="text-ink" />
+        <Stat label="Apparatus registered" value={overview.data?.totalApparatus ?? 0} tone="text-ink" />
+        <Stat label="Items out on loan" value={overview.data?.borrowedItems ?? 0} tone="text-lab-700" />
         <Stat label="Overdue" value={overdue} tone={overdue > 0 ? 'text-red-700' : 'text-ink'} />
       </div>
       {overdue > 0 && (

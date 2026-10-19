@@ -18,6 +18,8 @@ const badgeVariants = cva(
           "border-transparent bg-emerald-100 text-emerald-800 border-emerald-200",
         warning:
           "border-transparent bg-amber-100 text-amber-800 border-amber-200",
+        info:
+          "border-transparent bg-blue-100 text-blue-800 border-blue-200",
       },
     },
     defaultVariants: {
@@ -36,17 +38,29 @@ function Badge({ className, variant, ...props }: BadgeProps) {
   );
 }
 
-const TXN_TONES: Record<string, "default" | "secondary" | "destructive" | "outline" | "success" | "warning"> = {
-  ACTIVE: "default",
-  RETURNED: "success",
+const TXN_TONES: Record<string, "default" | "secondary" | "destructive" | "outline" | "success" | "warning" | "info"> = {
+  ACTIVE: "warning",
+  RETURNED: "info",
+  COMPLETED: "info",
   OVERDUE: "destructive",
   CANCELLED: "outline",
   PARTIAL: "warning",
+  PARTIALLY_RETURNED: "warning",
 };
 
 export function TxnBadge({ status }: { status: string }) {
   const variant = TXN_TONES[status] ?? "outline";
-  return <Badge variant={variant}>{status}</Badge>;
+  const label =
+    status === "COMPLETED" || status === "RETURNED"
+      ? "Returned"
+      : status === "PARTIALLY_RETURNED"
+      ? "Partly returned"
+      : status === "ACTIVE"
+      ? "Borrowed"
+      : status === "OVERDUE"
+      ? "Overdue"
+      : status;
+  return <Badge variant={variant}>{label}</Badge>;
 }
 
 const UNIT_TONES: Record<string, "default" | "secondary" | "destructive" | "outline" | "success" | "warning"> = {

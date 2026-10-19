@@ -1,4 +1,4 @@
-import type { TxnStatus, UnitStatus } from '../types';
+import type { TxnStatus, UnitStatus, CatalogStatus } from '../types';
 
 // Status → badge vocabulary. Text + icon always; never color alone.
 export const UNIT_STATUS_META: Record<UnitStatus, { label: string; classes: string; borrowable: boolean; hint: string }> = {
@@ -7,15 +7,41 @@ export const UNIT_STATUS_META: Record<UnitStatus, { label: string; classes: stri
   MAINTENANCE: { label: 'Maintenance', classes: 'bg-amber-100 text-amber-800', borrowable: false, hint: 'Under maintenance — cannot be borrowed.' },
   DAMAGED: { label: 'Damaged', classes: 'bg-red-100 text-red-800', borrowable: false, hint: 'Reported damaged — cannot be borrowed.' },
   LOST: { label: 'Lost', classes: 'bg-red-100 text-red-800', borrowable: false, hint: 'Reported missing.' },
-  RETIRED: { label: 'Retired', classes: 'bg-slate-200 text-slate-600', borrowable: false, hint: 'Retired — QR no longer allows borrowing.' },
+  RETIRED: { label: 'Retired', classes: 'bg-slate-200 text-slate-600', borrowable: false, hint: 'Retired — its barcode no longer allows borrowing.' },
+};
+
+// A catalog row reports the rollup across its units, and EMPTY is the normal
+// state between registering a name and adding the first items to it.
+export const CATALOG_STATUS_META: Record<CatalogStatus, { label: string; classes: string }> = {
+  ...Object.fromEntries(
+    Object.entries(UNIT_STATUS_META).map(([k, v]) => [k, { label: v.label, classes: v.classes }]),
+  ) as Record<UnitStatus, { label: string; classes: string }>,
+  EMPTY: { label: 'No items yet', classes: 'bg-slate-100 text-slate-500' },
 };
 
 export const TXN_STATUS_META: Record<TxnStatus, { label: string; classes: string }> = {
-  ACTIVE: { label: 'Active', classes: 'bg-blue-100 text-blue-800' },
-  PARTIALLY_RETURNED: { label: 'Partially returned', classes: 'bg-amber-100 text-amber-800' },
-  COMPLETED: { label: 'Completed', classes: 'bg-green-100 text-green-800' },
+  ACTIVE: { label: 'Active', classes: 'bg-amber-100 text-amber-900' },
+  PARTIALLY_RETURNED: { label: 'Partially returned', classes: 'bg-orange-100 text-orange-800' },
+  COMPLETED: { label: 'Returned', classes: 'bg-blue-100 text-blue-800' },
   CANCELLED: { label: 'Cancelled', classes: 'bg-slate-200 text-slate-600' },
 };
+
+// Borrower vocabulary. Hard-coded because it mirrors the university's academic
+// structure, not lab inventory — unlike apparatus categories, which live in the
+// database because staff can add to them at runtime.
+export const COLLEGES = [
+  'College of Arts and Sciences',
+  'College of Business Administration',
+  'College of Engineering',
+  'College of Education',
+  'College of Computer Studies',
+  'College of Nursing',
+  'College of Agriculture',
+  'College of Law',
+] as const;
+export const DEFAULT_COLLEGE = COLLEGES[0];
+
+export const YEAR_LEVELS = ['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'] as const;
 
 // Backend code → staff-friendly sentence. Raw codes/stacks never reach the screen.
 export const ERROR_MESSAGES: Record<string, string> = {
@@ -28,11 +54,14 @@ export const ERROR_MESSAGES: Record<string, string> = {
   USER_LAST_ADMIN: 'This is the last active admin — it cannot be disabled.',
   USER_CANNOT_CHANGE_OWN_ROLE: 'You cannot change your own role.',
   EMAIL_SEND_FAILED: 'Could not send the reset email. Try again later.',
-  EQUIPMENT_UNAVAILABLE: 'This equipment is currently unavailable.',
-  INVALID_QUANTITY: 'The requested quantity is invalid.',
+  EQUIPMENT_UNAVAILABLE: 'That item is currently unavailable.',
+  EQUIPMENT_NOT_FOUND: 'That item is no longer in the inventory.',
+  APPARATUS_CATEGORY_INVALID: 'That category is not in the list. Ask an administrator to add it.',
+  INVALID_QUANTITY: 'The number of items is invalid.',
   RETURN_EXCEEDS_BORROWED: 'Return quantity exceeds the outstanding quantity.',
   TRANSACTION_NOT_FOUND: 'Transaction not found.',
-  INVALID_QR: 'Invalid QR format. Expected LT-UNIT-XXXXXX.',
+  INVALID_BARCODE: 'That code is not an item label. Scan the barcode sticker on the item itself.',
+  FORBIDDEN: 'You do not have permission to do that.',
   SYNC_FAILED: 'Saved locally — cloud synchronization is pending.',
   VALIDATION_ERROR: 'Please check the highlighted fields.',
 };

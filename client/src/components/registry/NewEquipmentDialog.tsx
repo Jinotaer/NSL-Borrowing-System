@@ -1,0 +1,104 @@
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { equipmentSchema } from '../../schemas';
+import { equipmentApi } from '../../features/queries';
+import { toError } from '../../services/api/client';
+import { friendlyError } from '../../constants';
+import { useUiStore } from '../../stores/uiStore';
+import { Field, TextInput, TextArea, Button } from '../ui/controls';
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle,
+  DialogBody, DialogFooter, DialogClose,
+} from '../ui/dialog';
+import type { RegistryUnit } from '../../types';
+import type { EqForm } from './types';
+
+export function NewEquipmentDialog({
+  onClose,
+  onDone,
+}: {
+  onClose: () => void;
+  onDone: (result: { itemId: string; code: string; name: string; units: RegistryUnit[] }) => void;
+}) {
+  const push = useUiStore((s) => s.push);
+
+  const {
+    register, handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<EqForm>({
+    resolver: zodResolver(equipmentSchema),
+    defaultValues: { name: '', description: '', serialNumber: '' },
+  });
+
+  const onSubmit = async (v: EqForm) => {
+    try {
+      // One request: the catalog and its first physical item commit together, so
+      // a duplicate serial never leaves an empty catalog behind.
+      const catalog = await equipmentApi.create({
+        name: v.name,
+        description: v.description || undefined,
+        initialUnit: { serialNumber: v.serialNumber },
+      });
+      push({ kind: 'success', title: `${catalog.code} registered.` });
+      onDone({
+        itemId: catalog.equipmentId,
+        code: catalog.code,
+        name: catalog.name,
+        units: catalog.units ?? [],
+      });
+    } catch (e) {
+      push({ kind: 'error', title: friendlyError(toError(e).code, toError(e).message) });
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(v) => { if (!v) onClose(); }}>
+      <DialogContent className="max-w-xl">
+        <form onSubmit={handleSubmit(onSubmit)} aria-label="New equipment form">
+          <DialogHeader className="border-b border-neutral-100 pb-4">
+            <DialogTitle>Register Equipment</DialogTitle>
+            <DialogClose onClose={onClose} />
+          </DialogHeader>
+
+          <DialogBody className="pt-2">
+            <div className="rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5 space-y-4">
+              <Field label="Name" error={errors.name?.message}>
+                <TextInput {...register('name')} placeholder="Name" autoFocus />
+              </Field>
+
+              <Field
+                label="Serial Number"
+                error={errors.serialNumber?.message}
+                hint="Manufacturer serial or asset tag. Must be unique across all equipment."
+              >
+                <TextInput
+                  {...register('serialNumber')}
+                  placeholder="e.g. SN-2026-0142"
+                  autoComplete="off"
+                  className="font-mono"
+                />
+              </Field>
+
+              <Field
+                label="Description (Optional)"
+                error={errors.description?.message}
+                hint="Set a description to the equipment for better visibility."
+              >
+                <TextArea {...register('description')} placeholder="Description" rows={3} />
+              </Field>
+            </div>
+          </DialogBody>
+
+          <DialogFooter className="mt-6 border-t border-neutral-100 pt-4">
+            <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isSubmitting}>
+              {isSubmitting ? 'Registering…' : 'Register Equipment'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

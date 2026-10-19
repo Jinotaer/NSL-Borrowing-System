@@ -26,7 +26,10 @@ export const UserController = {
 
 export const InventoryController = {
   overview: asyncHandler(async (_req: Request, res: Response) => { ok(res, await InventoryService.overview()); }),
-  movements: asyncHandler(async (req: Request, res: Response) => { ok(res, await InventoryService.movements(req.params.id)); }),
+  movements: asyncHandler(async (req: Request, res: Response) => {
+    const unitId = req.query.unitId ? String(req.query.unitId) : undefined;
+    ok(res, await InventoryService.movements(req.params.id, 50, unitId));
+  }),
 };
 
 export const ReportController = {

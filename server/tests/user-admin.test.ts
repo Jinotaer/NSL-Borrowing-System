@@ -20,12 +20,12 @@ beforeAll(async () => {
   await mongoose.connect(URI);
   await mongoose.connection.db!.dropDatabase();
   const admin = await UserModel.create({
-    publicId: newId(), fullName: 'Edit Admin', username: 'editadmin', email: 'edit.admin@labtrack.local',
+    publicId: newId(), fullName: 'Edit Admin', idNumber: 'EDITADMIN', email: 'edit.admin@labtrack.local',
     passwordHash: await hashPassword('password123'), role: 'ADMIN', active: true,
   });
   adminPublicId = admin.publicId;
   const staff = await UserModel.create({
-    publicId: newId(), fullName: 'Edit Staff', username: 'editstaff', email: 'edit.staff@labtrack.local',
+    publicId: newId(), fullName: 'Edit Staff', idNumber: 'EDITSTAFF', email: 'edit.staff@labtrack.local',
     passwordHash: await hashPassword('password123'), role: 'STAFF', active: true,
   });
   staffPublicId = staff.publicId;
@@ -59,6 +59,28 @@ describe('admin user edit', () => {
       .send({ email: 'edit.admin@labtrack.local' });
     expect(r.status).toBe(409);
     expect(r.body.error.code).toBe('CONFLICT');
+  });
+  test('update ID number → 200, normalized, and usable for login', async () => {
+    const r = await auth(request(app).put(`/api/users/${staffPublicId}`))
+      .send({ idNumber: 'edit-9001' });
+    expect(r.status).toBe(200);
+    expect(r.body.data.idNumber).toBe('EDIT-9001');
+    const login = await request(app).post('/api/auth/login')
+      .send({ idNumber: 'EDIT-9001', password: 'password123' });
+    expect(login.status).toBe(200);
+    expect(login.body.data.user.idNumber).toBe('EDIT-9001');
+  });
+  test('duplicate ID number → 409 CONFLICT', async () => {
+    const r = await auth(request(app).put(`/api/users/${staffPublicId}`))
+      .send({ idNumber: 'editadmin' });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe('CONFLICT');
+  });
+  test('invalid ID number → 400 VALIDATION_ERROR', async () => {
+    const r = await auth(request(app).put(`/api/users/${staffPublicId}`))
+      .send({ idNumber: 'bad id!' });
+    expect(r.status).toBe(400);
+    expect(r.body.error.code).toBe('VALIDATION_ERROR');
   });
   test('unknown user → 404', async () => {
     const r = await auth(request(app).put('/api/users/no-such-id')).send({ fullName: 'Ghost' });

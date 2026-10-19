@@ -1,27 +1,80 @@
 import { BorrowingTransactionModel } from '../models/BorrowingTransaction';
 import { EquipmentModel } from '../models/Equipment';
+import { ApparatusModel } from '../models/Apparatus';
 import { ConditionLogModel } from '../models/ConditionLog';
 import ExcelJS from 'exceljs';
 
 // All reports aggregate from stored records — no hardcoded values.
 export const ReportService = {
+  // Totals count physical items (units) rather than catalog rows — the lab owns
+  // nine microscopes, not one "microscope" catalog.
   async summary() {
     const now = new Date();
-    const [totalTypes, active, overdue] = await Promise.all([
-      EquipmentModel.countDocuments({ active: true }),
+    const [equipmentAgg, apparatusAgg, active, overdue] = await Promise.all([
+      EquipmentModel.aggregate<{ total: number }>([
+        { $match: { active: true } },
+        { $project: { total: { $size: { $ifNull: ['$units', []] } } } },
+        { $group: { _id: null, total: { $sum: '$total' } } },
+      ]),
+      ApparatusModel.aggregate<{ total: number }>([
+        { $project: { total: { $size: { $ifNull: ['$units', []] } } } },
+        { $group: { _id: null, total: { $sum: '$total' } } },
+      ]),
       BorrowingTransactionModel.countDocuments({ status: { $in: ['ACTIVE', 'PARTIALLY_RETURNED'] } }),
       BorrowingTransactionModel.countDocuments({ status: { $in: ['ACTIVE', 'PARTIALLY_RETURNED'] }, expectedReturnAt: { $lt: now } }),
     ]);
-    return { totalTypes, activeTransactions: active, overdueTransactions: overdue, generatedAt: now };
+    return {
+      totalEquipment: equipmentAgg[0]?.total ?? 0,
+      totalApparatus: apparatusAgg[0]?.total ?? 0,
+      activeTransactions: active,
+      overdueTransactions: overdue,
+      generatedAt: now,
+    };
   },
-  mostBorrowed(limit = 10) {
-    return BorrowingTransactionModel.aggregate([
+  // Grouped by the catalog record so a lab sees "this microscope type is the
+  // most borrowed". A borrow line carries itemKind + itemId (the catalog), so
+  // grouping on `$items.equipmentId` — as this once did — collapses every line
+  // into one null bucket. Names are resolved in JS rather than with two
+  // cross-collection $lookups, which keeps the pipeline readable.
+  async mostBorrowed(limit = 10) {
+    const grouped = await BorrowingTransactionModel.aggregate<{
+      _id: { itemKind: string; itemId: string };
+      timesBorrowed: number;
+      totalQty: number;
+    }>([
       { $unwind: '$items' },
-      { $group: { _id: '$items.equipmentId', timesBorrowed: { $sum: 1 }, totalQty: { $sum: '$items.quantity' } } },
+      {
+        $group: {
+          _id: { itemKind: '$items.itemKind', itemId: '$items.itemId' },
+          timesBorrowed: { $sum: 1 },
+          totalQty: { $sum: '$items.quantity' },
+        },
+      },
       { $sort: { timesBorrowed: -1 } },
       { $limit: limit },
-      { $lookup: { from: 'equipment', localField: '_id', foreignField: 'equipmentId', as: 'eq' } },
     ]);
+
+    const eqIds = grouped.filter((g) => g._id.itemKind === 'EQUIPMENT').map((g) => g._id.itemId);
+    const apIds = grouped.filter((g) => g._id.itemKind === 'APPARATUS').map((g) => g._id.itemId);
+    const [eqs, aps] = await Promise.all([
+      EquipmentModel.find({ equipmentId: { $in: eqIds } }).select('equipmentId code name').lean(),
+      ApparatusModel.find({ apparatusId: { $in: apIds } }).select('apparatusId code name').lean(),
+    ]);
+    const names = new Map<string, { code: string; name: string }>();
+    for (const e of eqs as any[]) names.set(`EQUIPMENT:${e.equipmentId}`, { code: e.code, name: e.name });
+    for (const a of aps as any[]) names.set(`APPARATUS:${a.apparatusId}`, { code: a.code, name: a.name });
+
+    return grouped.map((g) => {
+      const hit = names.get(`${g._id.itemKind}:${g._id.itemId}`);
+      return {
+        itemKind: g._id.itemKind,
+        itemId: g._id.itemId,
+        code: hit?.code ?? '—',
+        name: hit?.name ?? 'Unknown item',
+        timesBorrowed: g.timesBorrowed,
+        totalQty: g.totalQty,
+      };
+    });
   },
   borrowingByMonth(year: number) {
     return BorrowingTransactionModel.aggregate([
@@ -58,7 +111,7 @@ export const ReportService = {
     for (const t of txns) {
       ws.addRow({
         transactionId: t.transactionId, borrower: (t.borrower as any)?.fullName,
-        idNumber: (t.borrower as any)?.institutionalIdNumber, items: t.items.length,
+        idNumber: (t.borrower as any)?.studentId, items: t.items.length,
         borrowedAt: t.borrowedAt, expected: t.expectedReturnAt, status: t.status,
       });
     }

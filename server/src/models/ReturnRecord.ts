@@ -2,8 +2,10 @@ import { Schema, model, Document } from 'mongoose';
 import { Condition } from '../types/domain';
 
 export interface ReturnedItem {
-  equipmentId: string;
-  unitId?: string;
+  itemKind: 'EQUIPMENT' | 'APPARATUS';
+  itemId: string;
+  unitId: string;
+  code: string;
   quantity: number;
   conditionAfter: Condition;
   note?: string;
@@ -22,8 +24,10 @@ export interface ReturnRecordDoc extends Document {
 
 const returnedItemSchema = new Schema<ReturnedItem>(
   {
-    equipmentId: { type: String, required: true },
-    unitId: String,
+    itemKind: { type: String, enum: ['EQUIPMENT', 'APPARATUS'], required: true },
+    itemId: { type: String, required: true },
+    unitId: { type: String, required: true },
+    code: { type: String, required: true },
     quantity: { type: Number, required: true, min: 1 },
     conditionAfter: { type: String, enum: ['GOOD', 'FAIR', 'DAMAGED', 'MISSING'], default: 'GOOD' },
     note: String,

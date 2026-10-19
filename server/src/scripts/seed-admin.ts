@@ -1,8 +1,8 @@
-// Usage: npm run seed:admin -- --username admin --email admin@labtrack.local --password <secret> --name "Lab Admin"
+// Usage: npm run seed:admin -- --id EMP-0001 --email admin@labtrack.local --password <secret> --name "Lab Admin"
 // Creates the first ADMIN user. Re-running backfills the email on the existing admin.
 import mongoose from 'mongoose';
 import { env } from '../config/env';
-import { UserModel } from '../models/User';
+import { UserModel, normalizeIdNumber } from '../models/User';
 import { hashPassword } from '../auth/password';
 import { newId } from '../utils/ids';
 
@@ -13,7 +13,7 @@ async function main() {
       return acc;
     }, []),
   );
-  const username = (args.username || 'admin').toLowerCase();
+  const idNumber = normalizeIdNumber(args.id || process.env.SEED_ID || 'admin');
   const email = (args.email || process.env.SEED_EMAIL || 'admin@labtrack.local').toLowerCase().trim();
   const password = args.password || process.env.SEED_PASSWORD || '';
   const fullName = args.name || 'Laboratory Administrator';
@@ -41,7 +41,7 @@ async function main() {
     process.exit(1);
   }
   const user = await UserModel.create({
-    publicId: newId(), fullName, username, email,
+    publicId: newId(), fullName, idNumber, email,
     passwordHash: await hashPassword(password), role: 'ADMIN', active: true,
   });
   console.log(`Admin created: ${user.email} (${user.publicId})`);

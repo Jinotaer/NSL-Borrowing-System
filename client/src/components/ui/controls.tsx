@@ -6,12 +6,13 @@ export function Button({ className = '', variant = 'primary', ...p }: ButtonHTML
   return <button className={`${v} ${className}`} {...p} />;
 }
 
-export function Field({ label, error, children, htmlFor }: { label: string; error?: string; children: React.ReactNode; htmlFor?: string }) {
+export function Field({ label, error, hint, children, htmlFor }: { label: string; error?: string; hint?: string; children: React.ReactNode; htmlFor?: string }) {
   return (
     <div>
       <label htmlFor={htmlFor} className="label">{label}</label>
       {children}
       {error && <p role="alert" className="mt-1 text-xs font-medium text-red-700">{error}</p>}
+      {!error && hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
     </div>
   );
 }
@@ -19,9 +20,13 @@ export function Field({ label, error, children, htmlFor }: { label: string; erro
 export const TextInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function TextInput(p, ref) {
   return <input ref={ref} {...p} className={`input ${p.className ?? ''}`} />;
 });
-export function Select(p: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...p} className={`input ${p.className ?? ''}`} />;
-}
-export function TextArea(p: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...p} className={`input ${p.className ?? ''}`} />;
-}
+export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(
+  function Select(p, ref) {
+    return <select ref={ref} {...p} className={`input ${p.className ?? ''}`} />;
+  },
+);
+export const TextArea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(
+  function TextArea(p, ref) {
+    return <textarea ref={ref} {...p} className={`input ${p.className ?? ''}`} />;
+  },
+);

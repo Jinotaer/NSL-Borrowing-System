@@ -46,7 +46,7 @@ Confirm in mongosh: `rs.status()` shows one member `127.0.0.1:27017` as PRIMARY.
 ```powershell
 cd server
 npm run dev
-npm run seed:admin -- --username admin --password "ChangeMe123!"
+npm run seed:admin -- --id EMP-0001 --password "ChangeMe123!"
 ```
 
 If boot still fails, check: firewall on 27017, `LOCAL_MONGODB_URI` in `.env`

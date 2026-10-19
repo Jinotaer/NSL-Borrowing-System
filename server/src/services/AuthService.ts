@@ -72,16 +72,11 @@ async function registerWrongCodeAttempt(user: Awaited<ReturnType<typeof loadUser
 
 export const AuthService = {
   async login(identifier: string, password: string, workstation?: string) {
-    const normalized = identifier.toLowerCase().trim();
-    // Email-first lookup; fall back to username so pre-email accounts keep working.
-    let user = normalized.includes('@')
+    const normalized = identifier.trim().toLowerCase();
+    // One identifier per shape: an email contains '@', an ID number does not.
+    const user = normalized.includes('@')
       ? await UserRepository.findByEmail(normalized)
-      : await UserRepository.findByUsername(normalized);
-    if (!user) {
-      user = normalized.includes('@')
-        ? await UserRepository.findByUsername(normalized)
-        : await UserRepository.findByEmail(normalized);
-    }
+      : await UserRepository.findByIdNumber(normalized);
     if (!user) {
       await AuditService.record({
         actorId: 'anonymous', action: 'AUTH_LOGIN_FAILED', entityType: 'user',
@@ -107,14 +102,14 @@ export const AuthService = {
     user.lastLoginAt = new Date();
     await user.save();
 
-    const token = signToken({ userId: user.publicId, username: user.username, role: user.role });
+    const token = signToken({ userId: user.publicId, idNumber: user.idNumber, role: user.role });
     await AuditService.record({
       actorId: user.publicId, action: 'AUTH_LOGIN', entityType: 'user',
       entityId: user.publicId, workstation,
     });
     return {
       token,
-      user: { id: user.publicId, fullName: user.fullName, username: user.username, email: user.email, role: user.role },
+      user: { id: user.publicId, fullName: user.fullName, idNumber: user.idNumber, email: user.email, role: user.role },
     };
   },
 
@@ -122,6 +117,18 @@ export const AuthService = {
     await AuditService.record({
       actorId, action: 'AUTH_LOGOUT', entityType: 'user', entityId: actorId,
     });
+  },
+
+  // Same shape login returns, so the client can refresh the persisted user
+  // (name, email, role) instead of trusting a profile cached before a role
+  // change. authenticate() has already verified the token and active flag.
+  async me(actorId: string) {
+    const user = await UserRepository.findByPublicId(actorId);
+    if (!user) throw new AppError(ErrorCodes.AUTH_TOKEN_INVALID, 'User no longer exists', 401);
+    return {
+      id: user.publicId, fullName: user.fullName, idNumber: user.idNumber,
+      email: user.email, role: user.role,
+    };
   },
 
   // Step 1: issue a 6-digit code by email. Always returns the same message so

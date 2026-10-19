@@ -1,30 +1,35 @@
-import { useNavigate, useLocation } from 'react-router-dom';
-import { Search, Bell, Menu, Settings, LogOut, ChevronDown } from 'lucide-react';
+import { useNavigate, useLocation, NavLink } from 'react-router-dom';
+import { Search, Bell, PanelLeft, ChevronRight, Settings, LogOut, X } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useEffect, useRef, useState } from 'react';
 
 // Maps route paths to human-readable page titles
 const PAGE_TITLES: Record<string, string> = {
-  '/dashboard': 'DASHBOARD',
-  '/borrow': 'BORROW EQUIPMENT',
-  '/returns': 'RETURNS',
-  '/inventory': 'INVENTORY',
-  '/reports': 'REPORTS',
-  '/audit': 'AUDIT LOGS',
-  '/sync': 'SYNC CENTER',
-  '/users': 'USERS',
-  // '/settings': 'SETTINGS',
+  '/dashboard': 'Overview',
+  '/borrow': 'Borrow',
+  '/returns': 'Returns',
+  '/inventory': 'Inventory',
+  '/equipment': 'Equipment',
+  '/apparatus': 'Apparatus',
+  '/reports': 'Reports',
+  '/audit': 'Audit Logs',
+  '/sync': 'Sync Center',
+  '/users': 'Users',
+  '/settings': 'Settings',
 };
 
 export function Navbar() {
   const { user, logout } = useAuthStore();
+  const sidebarOpen = useUiStore((s) => s.sidebarOpen);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
   const location = useLocation();
   const nav = useNavigate();
-  const [searchFocused, setSearchFocused] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Close account menu on outside click / Escape / route change
   useEffect(() => { 
@@ -49,9 +54,15 @@ export function Navbar() {
     setMenuOpen(false);
   }, [location.pathname]);
 
+  useEffect(() => {
+    if (searchOpen && searchInputRef.current) {
+      searchInputRef.current.focus();
+    }
+  }, [searchOpen]);
+
   // Resolve page title from current path
   const basePath = '/' + (location.pathname.split('/')[1] ?? 'dashboard');
-  const pageTitle = PAGE_TITLES[basePath] ?? 'LabTrack';
+  const pageTitle = PAGE_TITLES[basePath] ?? 'Overview';
 
   // User initials for avatar
   const initials = user?.fullName
@@ -62,106 +73,134 @@ export function Navbar() {
     .toUpperCase() ?? '?';
 
   return (
-    <header className="flex items-center gap-4 border-b border-slate-200/80 bg-white px-5 py-3">
-      {/* Mobile hamburger */}
-      <button
-        onClick={toggleSidebar}
-        className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 lg:hidden"
-        aria-label="Toggle sidebar"
-      >
-        <Menu className="h-5 w-5" />
-      </button>
-
-      {/* Page title + Greeting */}
-      <div className="min-w-0 flex-1">
-        <h2 className="text-base font-bold text-slate-800">{pageTitle}</h2>
-      </div>
-
-      {/* Search bar */}
-      <div className={`hidden sm:flex items-center gap-2 rounded-xl border bg-slate-50 px-3 py-2 transition-all duration-200 ${
-        searchFocused
-          ? 'border-teal-300 bg-white ring-2 ring-teal-100 w-72'
-          : 'border-slate-200 w-56 hover:border-slate-300'
-      }`}>
-        <Search className="h-4 w-4 shrink-0 text-slate-400" />
-        <input
-          type="text"
-          placeholder="Search anything..."
-          className="w-full bg-transparent text-sm text-slate-700 placeholder:text-slate-400 outline-none"
-          onFocus={() => setSearchFocused(true)}
-          onBlur={() => setSearchFocused(false)}
-        />
-      </div>
-
-      {/* Notification bell */}
-      <button
-        className="relative flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
-        aria-label="Notifications"
-      >
-        <Bell className="h-[18px] w-[18px]" />
-      </button>
-
-      {/* Divider */}
-      <div className="hidden md:block h-8 w-px bg-slate-200" />
-
-      {/* User account menu */}
-      <div ref={menuRef} className="relative">
+    <header className="flex h-14 items-center justify-between border-b border-neutral-200 bg-white px-5">
+      {/* Left: Sidebar toggle + divider + breadcrumbs */}
+      <div className="flex items-center gap-3 min-w-0">
         <button
-          onClick={() => setMenuOpen((v) => !v)}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          aria-label="Account menu"
-          className={`flex items-center gap-2.5 rounded-xl p-1 pr-1 transition-colors hover:bg-slate-100 md:pl-1 md:pr-2 ${
-            menuOpen ? 'bg-slate-100' : ''
-          }`}
+          onClick={toggleSidebar}
+          className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-900 focus:outline-none"
+          aria-label="Toggle sidebar"
+          title={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
         >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-400 to-teal-600 text-xs font-bold text-white shadow-sm">
-            {initials}
-          </div>
-          <div className="hidden min-w-0 text-left md:block">
-            <p className="truncate text-sm font-semibold leading-tight text-slate-700">{user?.fullName}</p>
-            <p className="truncate text-[11px] leading-tight text-slate-400">{user?.role}</p>
-          </div>
-          <ChevronDown className={`hidden h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 md:block ${menuOpen ? 'rotate-180' : ''}`} />
+          <PanelLeft className="h-4.5 w-4.5" />
         </button>
 
-        {menuOpen && (
-          <div
-            role="menu"
-            className="absolute right-0 top-full z-50 mt-2 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg shadow-slate-900/5"
+        <div className="h-5 w-px bg-neutral-200" />
+
+        <nav aria-label="Breadcrumbs" className="flex items-center gap-2 text-sm min-w-0">
+          <NavLink
+            to="/dashboard"
+            className="truncate text-neutral-500 transition-colors hover:text-neutral-900"
           >
-            {/* Mobile-only identity (name already visible on md+) */}
-            <div className="border-b border-slate-100 px-4 py-2.5 md:hidden">
-              <p className="truncate text-sm font-semibold text-slate-700">{user?.fullName}</p>
-              <p className="truncate text-[11px] text-slate-400">{user?.role}</p>
-            </div>
-            {user?.role === 'ADMIN' && (
+            Dashboard
+          </NavLink>
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-neutral-400 stroke-[2]" />
+          <span className="truncate font-medium text-neutral-900">
+            {pageTitle}
+          </span>
+        </nav>
+      </div>
+
+      {/* Right: Search, Notification Bell with dot, Avatar (message icon excluded as requested) */}
+      <div className="flex items-center gap-2.5 shrink-0">
+        {/* Search */}
+        {searchOpen ? (
+          <div className="flex items-center gap-2 rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 transition-all">
+            <Search className="h-4 w-4 text-neutral-400" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              placeholder="Search..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-36 sm:w-52 bg-transparent text-sm text-neutral-800 placeholder:text-neutral-400 outline-none"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setSearchOpen(false);
+                }
+              }}
+              onBlur={() => {
+                if (!searchQuery) setSearchOpen(false);
+              }}
+            />
+            {searchQuery && (
               <button
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
-                  nav('/settings');
-                }}
-                className="flex w-full items-center gap-2.5 px-4 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+                onClick={() => setSearchQuery('')}
+                className="text-neutral-400 hover:text-neutral-600"
+                aria-label="Clear search"
               >
-                <Settings className="h-4 w-4 text-slate-400" />
-                Settings
+                <X className="h-3.5 w-3.5" />
               </button>
             )}
-            <button
-              role="menuitem"
-              onClick={async () => {
-                setMenuOpen(false);
-                await logout();
-                nav('/login');
-              }}
-              className="flex w-full items-center gap-2.5 px-4 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-red-50 hover:text-red-600"
-            >
-              <LogOut className="h-4 w-4 text-slate-400" />
-              Log out
-            </button>
           </div>
+        ) : (
+          <button
+            onClick={() => setSearchOpen(true)}
+            className="flex h-8 w-8 items-center justify-center rounded-md text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-900 focus:outline-none"
+            aria-label="Search"
+          >
+            <Search className="h-4.5 w-4.5" />
+          </button>
         )}
+
+        {/* Bell notification with dot */}
+        <button
+          className="relative flex h-8 w-8 items-center justify-center rounded-md text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-900 focus:outline-none"
+          aria-label="Notifications"
+        >
+          <Bell className="h-4.5 w-4.5" />
+          <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-neutral-900 ring-2 ring-white" />
+        </button>
+
+        {/* User avatar dropdown */}
+        <div ref={menuRef} className="relative ml-1">
+          <button
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-label="Account menu"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#0F5C6E] text-xs font-semibold text-white ring-1 ring-neutral-200 transition-all hover:ring-2 hover:ring-neutral-400 focus:outline-none"
+          >
+            {initials}
+          </button>
+
+          {menuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 top-full z-50 mt-2 w-52 overflow-hidden rounded-lg border border-neutral-200 bg-white py-1 shadow-lg shadow-neutral-900/5"
+            >
+              <div className="border-b border-neutral-100 px-3 py-2">
+                <p className="truncate text-xs font-semibold text-neutral-800">{user?.fullName}</p>
+                <p className="truncate text-[11px] text-neutral-400">{user?.role}</p>
+              </div>
+              {user?.role === 'ADMIN' && (
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    nav('/settings');
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3 py-1.5 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-50 hover:text-neutral-900"
+                >
+                  <Settings className="h-3.5 w-3.5 text-neutral-400" />
+                  Settings
+                </button>
+              )}
+              <button
+                role="menuitem"
+                onClick={async () => {
+                  setMenuOpen(false);
+                  await logout();
+                  nav('/login');
+                }}
+                className="flex w-full items-center gap-2.5 px-3 py-1.5 text-xs font-medium text-neutral-600 transition-colors hover:bg-red-50 hover:text-red-600"
+              >
+                <LogOut className="h-3.5 w-3.5 text-neutral-400" />
+                Log out
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </header>
   );

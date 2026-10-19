@@ -39,8 +39,9 @@ export function ReportsPage() {
     <div>
       <PageHeader title="Reports" subtitle="Generated from stored records" action={<Button onClick={exportExcel} disabled={busy}><Download className="h-4 w-4" /> {busy ? 'Generating…' : 'Export Excel'}</Button>} />
       {summary.isPending ? <TableSkeleton /> : summary.isError ? <ErrorBanner message="Cannot load reports." onRetry={() => summary.refetch()} /> : (
-        <div className="grid grid-cols-3 gap-3">
-          <div className="card p-4"><p className="tnum text-2xl font-bold">{summary.data?.totalTypes}</p><p className="text-sm text-slate-500">Equipment types</p></div>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="card p-4"><p className="tnum text-2xl font-bold">{summary.data?.totalEquipment}</p><p className="text-sm text-slate-500">Equipment entries</p></div>
+          <div className="card p-4"><p className="tnum text-2xl font-bold">{summary.data?.totalApparatus}</p><p className="text-sm text-slate-500">Apparatus registered</p></div>
           <div className="card p-4"><p className="tnum text-2xl font-bold">{summary.data?.activeTransactions}</p><p className="text-sm text-slate-500">Active transactions</p></div>
           <div className="card p-4"><p className={`tnum text-2xl font-bold ${(summary.data?.overdueTransactions ?? 0) > 0 ? 'text-red-700' : ''}`}>{summary.data?.overdueTransactions}</p><p className="text-sm text-slate-500">Overdue</p></div>
         </div>
@@ -50,8 +51,14 @@ export function ReportsPage() {
           <h2 className="font-bold">Most borrowed</h2>
           {most.isPending ? <TableSkeleton rows={4} cols={2} /> : (most.data ?? []).length === 0 ? <EmptyState title="No borrowing data yet" /> : (
             <ul className="mt-2 divide-y divide-slate-100 text-sm">
-              {most.data!.map((m) => (
-                <li key={m._id} className="tnum flex justify-between py-1.5"><span className="font-mono text-xs">{m._id.slice(0, 8)}…</span><span>{m.timesBorrowed} transactions · {m.totalQty} units</span></li>
+              {most.data!.map((m: any) => (
+                <li key={m.itemId} className="tnum flex justify-between gap-2 py-1.5">
+                  <span className="truncate">
+                    {m.name ?? 'Unknown equipment'}
+                    {m.code && <span className="ml-1.5 font-mono text-xs text-slate-500">{m.code}</span>}
+                  </span>
+                  <span className="shrink-0 text-slate-600">{m.timesBorrowed} transactions · {m.totalQty} items</span>
+                </li>
               ))}
             </ul>
           )}

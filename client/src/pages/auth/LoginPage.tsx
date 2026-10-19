@@ -8,7 +8,6 @@ import {
   Mail,
   Eye,
   EyeOff,
-  HelpCircle,
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
@@ -43,12 +42,6 @@ export function LoginPage() {
       password: "",
     },
   });
-
-  const handleQuickFill = (email: string, pass: string) => {
-    setValue("email", email, { shouldValidate: true });
-    setValue("password", pass, { shouldValidate: true });
-    setServerError("");
-  };
 
   const onSubmit = handleSubmit(async (values) => {
     setServerError("");
@@ -272,7 +265,7 @@ export function LoginPage() {
                       Email
                     </label>
                     <div className="relative group">
-                      <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400 transition-colors group-hover:text-[#3B92A5] group-focus-within:text-[#0F5C6E]">
+                      <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-600 transition-colors group-hover:text-[#3B92A5] group-focus-within:text-[#0F5C6E]">
                         <Mail className="h-4 w-4" />
                       </div>
                       <input
@@ -281,7 +274,7 @@ export function LoginPage() {
                         autoComplete="email"
                         placeholder="Enter your email"
                         {...register("email")}
-                        className={`w-full rounded-xl border bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors duration-150 focus:outline-none ${
+                        className={`w-full min-h-11 rounded-xl border bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 transition-colors duration-150 ${
                           errors.email
                             ? "border-rose-400 focus:border-rose-500"
                             : "border-slate-300 hover:border-[#3B92A5] focus:border-[#0F5C6E]"
@@ -309,7 +302,7 @@ export function LoginPage() {
                       </label>
                     </div>
                     <div className="relative group">
-                      <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400 transition-colors group-hover:text-[#3B92A5] group-focus-within:text-[#0F5C6E]">
+                      <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-600 transition-colors group-hover:text-[#3B92A5] group-focus-within:text-[#0F5C6E]">
                         <Lock className="h-4 w-4" />
                       </div>
                       <input
@@ -318,7 +311,7 @@ export function LoginPage() {
                         autoComplete="current-password"
                         placeholder="Enter your password"
                         {...register("password")}
-                        className={`w-full rounded-xl border bg-white pl-10 pr-10 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors duration-150 focus:outline-none ${
+                        className={`w-full min-h-11 rounded-xl border bg-white pl-10 pr-10 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 transition-colors duration-150 ${
                           errors.password
                             ? "border-rose-400 focus:border-rose-500"
                             : "border-slate-300 hover:border-[#3B92A5] focus:border-[#0F5C6E]"
@@ -327,7 +320,7 @@ export function LoginPage() {
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
-                        className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 hover:text-slate-700 transition"
+                        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-slate-600 transition hover:text-slate-800"
                         aria-label={
                           showPassword ? "Hide password" : "Show password"
                         }
@@ -343,11 +336,11 @@ export function LoginPage() {
                       <button
                         type="button"
                         onClick={openForgot}
-                        className="text-xs font-bold text-[#0F5C6E] hover:underline cursor-pointer"
+                        className="inline-flex min-h-11 items-center text-xs font-bold text-[#0F5C6E] hover:underline cursor-pointer"
                       >
                         Forgot password?
                       </button>
-                    </div>  
+                    </div>
                     {errors.password?.message && (
                       <p
                         role="alert"
@@ -379,14 +372,6 @@ export function LoginPage() {
                     </button>
                   </div>
                 </form>
-
-                {/* Bottom Register / Support Link (matching 2.png) */}
-                <div className="mt-6 text-center text-xs text-slate-600">
-                  Need an account?{" "}
-                  <span className="font-bold text-[#0F5C6E] hover:underline cursor-pointer">
-                    Register
-                  </span>
-                </div>
               </>
             ) : (
               <ForgotPasswordFlow

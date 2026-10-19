@@ -6,8 +6,8 @@ import { asyncHandler } from '../middleware/errorHandler.middleware';
 // Thin controllers: parse input → call service → respond. No business logic here.
 export const AuthController = {
   login: asyncHandler(async (req: Request, res: Response) => {
-    const { email, username, password } = req.body;
-    const result = await AuthService.login(email ?? username, password, req.ip);
+    const { email, idNumber, password } = req.body;
+    const result = await AuthService.login(email ?? idNumber, password, req.ip);
     ok(res, result, 'Login successful');
   }),
   logout: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
@@ -15,7 +15,7 @@ export const AuthController = {
     ok(res, {}, 'Logged out');
   }),
   me: asyncHandler(async (req: Request, res: Response) => {
-    ok(res, { user: req.user });
+    ok(res, { user: await AuthService.me(req.user!.userId) });
   }),
   forgotPassword: asyncHandler(async (req: Request, res: Response) => {
     ok(res, await AuthService.requestPasswordReset(req.body.email));

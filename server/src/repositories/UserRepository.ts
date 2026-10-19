@@ -1,9 +1,9 @@
-import { UserModel, UserDoc } from '../models/User';
+import { UserModel, UserDoc, normalizeIdNumber } from '../models/User';
 
 // All Mongo access for users lives here — services never import Mongoose directly.
 export const UserRepository = {
-  findByUsername(username: string) {
-    return UserModel.findOne({ username: username.toLowerCase() }).select('+passwordHash').exec();
+  findByIdNumber(idNumber: string) {
+    return UserModel.findOne({ idNumber: normalizeIdNumber(idNumber) }).select('+passwordHash').exec();
   },
   findByEmail(email: string) {
     return UserModel.findOne({ email: email.toLowerCase().trim() }).select('+passwordHash').exec();

@@ -19,7 +19,7 @@ export async function borrowingHistoryWorkbook(rows: any[]): Promise<Buffer> {
   for (const t of rows) {
     ws.addRow({
       transactionId: t.transactionId, borrower: t.borrower?.fullName,
-      idNumber: t.borrower?.institutionalIdNumber, items: t.items?.length,
+      idNumber: t.borrower?.studentId, items: t.items?.length,
       borrowedAt: t.borrowedAt, expected: t.expectedReturnAt, status: t.status,
     });
   }

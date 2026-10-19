@@ -20,6 +20,9 @@ interface ForgotPasswordFlowProps {
   onDone: (email: string) => void;
 }
 
+const LINK =
+  "inline-flex min-h-11 items-center gap-1.5 text-xs font-bold text-[#0F5C6E] hover:underline cursor-pointer";
+
 // Three distinct steps: 1) send the code to email, 2) confirm the code,
 // 3) input the new password. The server re-verifies the code on reset,
 // so the confirmed code is carried between steps 2 and 3.
@@ -137,7 +140,7 @@ export function ForgotPasswordFlow({ initialEmail = "", onBack, onDone }: Forgot
                 Email
               </label>
               <div className="relative group">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400 transition-colors group-hover:text-[#3B92A5] group-focus-within:text-[#0F5C6E]">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-600 transition-colors group-hover:text-[#3B92A5] group-focus-within:text-[#0F5C6E]">
                   <Mail className="h-4 w-4" />
                 </div>
                 <input
@@ -146,7 +149,7 @@ export function ForgotPasswordFlow({ initialEmail = "", onBack, onDone }: Forgot
                   autoComplete="email"
                   placeholder="Enter your email"
                   {...forgotForm.register("email")}
-                  className={`w-full rounded-xl border bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors duration-150 focus:outline-none ${
+                  className={`w-full min-h-11 rounded-xl border bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 transition-colors duration-150 ${
                     forgotForm.formState.errors.email
                       ? "border-rose-400 focus:border-rose-500"
                       : "border-slate-300 hover:border-[#3B92A5] focus:border-[#0F5C6E]"
@@ -177,11 +180,7 @@ export function ForgotPasswordFlow({ initialEmail = "", onBack, onDone }: Forgot
           </form>
 
           <div className="mt-6 text-center">
-            <button
-              type="button"
-              onClick={onBack}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F5C6E] hover:underline cursor-pointer"
-            >
+            <button type="button" onClick={onBack} className={LINK}>
               <ArrowLeft className="h-3.5 w-3.5" />
               Back to login
             </button>
@@ -228,7 +227,7 @@ export function ForgotPasswordFlow({ initialEmail = "", onBack, onDone }: Forgot
                 maxLength={6}
                 placeholder="123456"
                 {...codeForm.register("code")}
-                className={`w-full rounded-xl border bg-white px-4 py-2.5 text-center font-mono text-lg tracking-[0.5em] text-slate-900 placeholder:text-slate-300 transition-colors duration-150 focus:outline-none tnum ${
+                className={`w-full min-h-11 rounded-xl border bg-white px-4 py-2.5 text-center font-mono text-lg tracking-[0.5em] text-slate-900 placeholder:text-slate-500 transition-colors duration-150 tnum ${
                   codeForm.formState.errors.code
                     ? "border-rose-400 focus:border-rose-500"
                     : "border-slate-300 hover:border-[#3B92A5] focus:border-[#0F5C6E]"
@@ -258,18 +257,14 @@ export function ForgotPasswordFlow({ initialEmail = "", onBack, onDone }: Forgot
           </form>
 
           <div className="mt-6 flex items-center justify-between text-xs">
-            <button
-              type="button"
-              onClick={onBack}
-              className="inline-flex items-center gap-1.5 font-bold text-[#0F5C6E] hover:underline cursor-pointer"
-            >
+            <button type="button" onClick={onBack} className={LINK}>
               <ArrowLeft className="h-3.5 w-3.5" />
               Back to login
             </button>
             <button
               type="button"
               onClick={resendCode}
-              className="font-bold text-[#0F5C6E] hover:underline cursor-pointer"
+              className="inline-flex min-h-11 items-center font-bold text-[#0F5C6E] hover:underline cursor-pointer"
             >
               Resend code
             </button>
@@ -309,7 +304,7 @@ export function ForgotPasswordFlow({ initialEmail = "", onBack, onDone }: Forgot
                 New password
               </label>
               <div className="relative group">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400 transition-colors group-hover:text-[#3B92A5] group-focus-within:text-[#0F5C6E]">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-600 transition-colors group-hover:text-[#3B92A5] group-focus-within:text-[#0F5C6E]">
                   <Lock className="h-4 w-4" />
                 </div>
                 <input
@@ -318,7 +313,7 @@ export function ForgotPasswordFlow({ initialEmail = "", onBack, onDone }: Forgot
                   autoComplete="new-password"
                   placeholder="Minimum 8 characters"
                   {...passwordForm.register("password")}
-                  className={`w-full rounded-xl border bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors duration-150 focus:outline-none ${
+                  className={`w-full min-h-11 rounded-xl border bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 transition-colors duration-150 ${
                     passwordForm.formState.errors.password
                       ? "border-rose-400 focus:border-rose-500"
                       : "border-slate-300 hover:border-[#3B92A5] focus:border-[#0F5C6E]"
@@ -343,7 +338,7 @@ export function ForgotPasswordFlow({ initialEmail = "", onBack, onDone }: Forgot
                 Confirm password
               </label>
               <div className="relative group">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400 transition-colors group-hover:text-[#3B92A5] group-focus-within:text-[#0F5C6E]">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-600 transition-colors group-hover:text-[#3B92A5] group-focus-within:text-[#0F5C6E]">
                   <Lock className="h-4 w-4" />
                 </div>
                 <input
@@ -352,7 +347,7 @@ export function ForgotPasswordFlow({ initialEmail = "", onBack, onDone }: Forgot
                   autoComplete="new-password"
                   placeholder="Repeat the new password"
                   {...passwordForm.register("confirmPassword")}
-                  className={`w-full rounded-xl border bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors duration-150 focus:outline-none ${
+                  className={`w-full min-h-11 rounded-xl border bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 transition-colors duration-150 ${
                     passwordForm.formState.errors.confirmPassword
                       ? "border-rose-400 focus:border-rose-500"
                       : "border-slate-300 hover:border-[#3B92A5] focus:border-[#0F5C6E]"
@@ -383,11 +378,7 @@ export function ForgotPasswordFlow({ initialEmail = "", onBack, onDone }: Forgot
           </form>
 
           <div className="mt-6 text-center">
-            <button
-              type="button"
-              onClick={onBack}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F5C6E] hover:underline cursor-pointer"
-            >
+            <button type="button" onClick={onBack} className={LINK}>
               <ArrowLeft className="h-3.5 w-3.5" />
               Back to login
             </button>

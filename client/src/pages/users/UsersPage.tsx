@@ -10,11 +10,10 @@ import { Button } from '../../components/ui/controls';
 import { EmptyState, TableSkeleton, ErrorBanner } from '../../components/ui/states';
 import { ConfirmDialog } from '../../components/dialogs/ConfirmDialog';
 import { Pagination } from '../../components/ui/Pagination';
-import { Dialog, DialogContent } from '../../components/ui/dialog';
 import { UsersToolbar } from '../../components/users/UsersToolbar';
 import { UsersTable } from '../../components/users/UsersTable';
-import { NewStaffModal } from '../../components/users/NewStaffModal';
-import { EditStaffModal } from '../../components/users/EditStaffModal';
+import { NewStaffDialog } from '../../components/users/NewStaffDialog';
+import { EditStaffDialog } from '../../components/users/EditStaffDialog';
 import type { SortField, SortOrder, StatusFilter, RoleFilter } from '../../components/users/types';
 
 export function UsersPage() {
@@ -62,7 +61,7 @@ export function UsersPage() {
         const matchesQuery =
           u.fullName?.toLowerCase().includes(q) ||
           u.email?.toLowerCase().includes(q) ||
-          u.username?.toLowerCase().includes(q);
+          u.idNumber?.toLowerCase().includes(q);
         if (!matchesQuery) return false;
       }
       if (roleFilter && u.role !== roleFilter) return false;
@@ -121,18 +120,17 @@ export function UsersPage() {
           </p>
         </div>
 
-        <button
-          type="button"
+        <Button
           onClick={() => setShowNew(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F5C6E] px-4 py-3 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#105967] active:bg-[#0c4b57] self-start sm:self-auto "
+          className="self-start sm:self-auto"
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-4 w-4" aria-hidden />
           <span>Create staff</span>
-        </button>
+        </Button>
       </div>
 
       {/* Main Unified Card Container */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
+      <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden">
         <UsersToolbar
           search={search}
           onSearchChange={(v) => {
@@ -218,37 +216,29 @@ export function UsersPage() {
         />
       </div>
 
-      {/* New Staff Dialog Modal */}
-      <Dialog open={showNew} onOpenChange={setShowNew}>
-        <DialogContent className="max-w-lg">
-          {showNew && (
-            <NewStaffModal
-              onClose={() => setShowNew(false)}
-              onDone={() => {
-                setShowNew(false);
-                qc.invalidateQueries({ queryKey: ['users'] });
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      {/* Create a staff account */}
+      {showNew && (
+        <NewStaffDialog
+          onClose={() => setShowNew(false)}
+          onDone={() => {
+            setShowNew(false);
+            qc.invalidateQueries({ queryKey: ['users'] });
+          }}
+        />
+      )}
 
-      {/* Edit Staff Dialog Modal */}
-      <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null); }}>
-        <DialogContent className="max-w-lg">
-          {editing && (
-            <EditStaffModal
-              user={editing}
-              readOnlyRole={editing.id === me?.id}
-              onClose={() => setEditing(null)}
-              onDone={() => {
-                setEditing(null);
-                qc.invalidateQueries({ queryKey: ['users'] });
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      {/* Edit a staff account */}
+      {editing && (
+        <EditStaffDialog
+          user={editing}
+          readOnlyRole={editing.id === me?.id}
+          onClose={() => setEditing(null)}
+          onDone={() => {
+            setEditing(null);
+            qc.invalidateQueries({ queryKey: ['users'] });
+          }}
+        />
+      )}
 
       {/* Enable / Disable Confirmation Dialog */}
       {toggling && (

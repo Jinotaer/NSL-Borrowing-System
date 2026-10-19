@@ -20,6 +20,9 @@ export const BorrowingController = {
   active: asyncHandler(async (_req: Request, res: Response) => {
     ok(res, await BorrowingService.getActive());
   }),
+  returned: asyncHandler(async (_req: Request, res: Response) => {
+    ok(res, await BorrowingService.getReturned());
+  }),
   returnItems: asyncHandler(async (req: Request, res: Response) => {
     const record = await ReturnService.processReturn(req.params.transactionId, req.body, req.user!.userId);
     created(res, record, 'Return recorded successfully');

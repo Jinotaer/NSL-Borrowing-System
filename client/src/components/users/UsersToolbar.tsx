@@ -48,12 +48,12 @@ export function UsersToolbar({
             <input
               type="text"
               aria-label="Search users"
-              placeholder="Search users by name, email, or username…"
+              placeholder="Search users by name, email, or ID number…"
               value={search}
               onChange={(e) => {
                 onSearchChange(e.target.value);
               }}
-              className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-8 text-sm text-slate-800 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+              className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-8 text-sm text-slate-800 placeholder:text-slate-400 focus:border-[#0F5C6E] focus:outline-none focus:ring-1 focus:ring-[#0F5C6E]"
             />
             {search && (
               <button
@@ -98,7 +98,7 @@ export function UsersToolbar({
               }}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${
                 statusFilter === 'ACTIVE'
-                  ? 'bg-white text-slate-900 shadow-sm'
+                  ? 'bg-white text-slate-900'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -114,7 +114,7 @@ export function UsersToolbar({
               }}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${
                 statusFilter === 'DISABLED'
-                  ? 'bg-white text-slate-900 shadow-sm'
+                  ? 'bg-white text-slate-900'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -151,7 +151,7 @@ export function UsersToolbar({
 
             {roleMenuOpen && (
               <div
-                className="absolute right-0 z-30 mt-1 max-h-72 w-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+                className="absolute right-0 z-30 mt-1 max-h-72 w-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5"
                 role="menu"
                 aria-label="Filter by role"
               >

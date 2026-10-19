@@ -4,36 +4,43 @@ import { AppError, ConflictError, NotFoundError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
 import { newId } from '../utils/ids';
 import { Role } from '../types/domain';
+import { normalizeIdNumber } from '../models/User';
 
 export const UserService = {
-  async createStaff(input: { fullName: string; username: string; email: string; password: string; role: Role }, actorId: string) {
-    const existing = await UserRepository.findByUsername(input.username);
-    if (existing) throw new ConflictError(ErrorCodes.CONFLICT, 'Username already exists');
+  async createStaff(input: { fullName: string; idNumber: string; email: string; password: string; role: Role }, actorId: string) {
+    const existing = await UserRepository.findByIdNumber(input.idNumber);
+    if (existing) throw new ConflictError(ErrorCodes.CONFLICT, 'ID number already exists');
     const emailTaken = await UserRepository.findByEmail(input.email);
     if (emailTaken) throw new ConflictError(ErrorCodes.CONFLICT, 'Email already exists');
     const passwordHash = await hashPassword(input.password);
     const user = await UserRepository.create({
       publicId: newId(),
       fullName: input.fullName,
-      username: input.username.toLowerCase(),
+      idNumber: input.idNumber,
       email: input.email.toLowerCase().trim(),
       passwordHash,
       role: input.role,
       active: true,
     } as any);
     const { AuditService } = await import('./AuditService');
-    await AuditService.record({ actorId, action: 'USER_CREATE', entityType: 'user', entityId: user.publicId, newValues: { username: user.username, email: user.email, role: user.role } });
+    await AuditService.record({ actorId, action: 'USER_CREATE', entityType: 'user', entityId: user.publicId, newValues: { idNumber: user.idNumber, email: user.email, role: user.role } });
     return sanitize(user);
   },
   async list(page = 1, limit = 20) {
     const [items, total] = await Promise.all([UserRepository.list(page, limit), UserRepository.count()]);
     return { items: items.map(sanitize), total };
   },
-  async updateStaff(publicId: string, patch: { fullName?: string; email?: string; role?: Role }, actorId: string) {
+  async updateStaff(publicId: string, patch: { fullName?: string; email?: string; role?: Role; idNumber?: string }, actorId: string) {
     const target = await UserRepository.findByPublicId(publicId);
     if (!target) throw new NotFoundError(ErrorCodes.NOT_FOUND, 'User not found');
-    const update: Partial<{ fullName: string; email: string; role: Role }> = {};
+    const update: Partial<{ fullName: string; email: string; role: Role; idNumber: string }> = {};
     if (patch.fullName !== undefined) update.fullName = patch.fullName;
+    if (patch.idNumber !== undefined) {
+      const idNumber = normalizeIdNumber(patch.idNumber);
+      const taken = await UserRepository.findByIdNumber(idNumber);
+      if (taken && taken.publicId !== publicId) throw new ConflictError(ErrorCodes.CONFLICT, 'ID number already exists');
+      update.idNumber = idNumber;
+    }
     if (patch.email !== undefined) {
       const email = patch.email.toLowerCase().trim();
       const taken = await UserRepository.findByEmail(email);
@@ -80,5 +87,5 @@ export const UserService = {
 };
 
 function sanitize(u: any) {
-  return { id: u.publicId, fullName: u.fullName, username: u.username, email: u.email, role: u.role, active: u.active, lastLoginAt: u.lastLoginAt, createdAt: u.createdAt };
+  return { id: u.publicId, fullName: u.fullName, idNumber: u.idNumber, email: u.email, role: u.role, active: u.active, lastLoginAt: u.lastLoginAt, createdAt: u.createdAt };
 }

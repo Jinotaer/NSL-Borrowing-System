@@ -15,7 +15,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     const user = await UserModel.findOne({ publicId: payload.userId }).select('+passwordHash active');
     if (!user) throw new AppError(ErrorCodes.AUTH_TOKEN_INVALID, 'User no longer exists', 401);
     if (!user.active) throw new AppError(ErrorCodes.AUTH_ACCOUNT_DISABLED, 'Account is disabled', 403);
-    req.user = { userId: payload.userId, role: payload.role, username: payload.username };
+    req.user = { userId: payload.userId, role: payload.role, idNumber: payload.idNumber ?? '' };
     next();
   } catch (err: any) {
     if (err instanceof AppError) return next(err);

@@ -4,7 +4,7 @@ import { Role } from '../types/domain';
 
 export interface TokenPayload {
   userId: string; // User.publicId
-  username: string;
+  idNumber: string;
   role: Role;
 }
 

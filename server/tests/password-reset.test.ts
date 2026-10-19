@@ -27,16 +27,16 @@ beforeAll(async () => {
   await mongoose.connection.db!.dropDatabase();
   sendMock.mockResolvedValue(undefined);
   const admin = await UserModel.create({
-    publicId: newId(), fullName: 'Reset Admin', username: 'resetadmin', email: ADMIN_EMAIL,
+    publicId: newId(), fullName: 'Reset Admin', idNumber: 'RESETADMIN', email: ADMIN_EMAIL,
     passwordHash: await hashPassword('password123'), role: 'ADMIN', active: true,
   });
   adminPublicId = admin.publicId;
   await UserModel.create({
-    publicId: newId(), fullName: 'Reset Staff', username: 'resetstaff', email: STAFF_EMAIL,
+    publicId: newId(), fullName: 'Reset Staff', idNumber: 'RESETSTAFF', email: STAFF_EMAIL,
     passwordHash: await hashPassword('password123'), role: 'STAFF', active: true,
   });
   await UserModel.create({
-    publicId: newId(), fullName: 'Locked Staff', username: 'lockedstaff', email: 'locked@labtrack.local',
+    publicId: newId(), fullName: 'Locked Staff', idNumber: 'LOCKEDSTAFF', email: 'locked@labtrack.local',
     passwordHash: await hashPassword('password123'), role: 'STAFF', active: false,
   });
 });

@@ -1,12 +1,17 @@
 import { create } from 'zustand';
-import type { Condition } from '../types';
+import type { Condition, ItemKind } from '../types';
 
 export interface CartItem {
-  key: string; // unitId (prevents duplicate individual units)
-  equipmentId: string;
-  equipmentName: string;
+  // One physical item per line. `itemId` is the catalog the unit belongs to and
+  // `unitId` the exact item — an equipmentId and an apparatusId can never
+  // collide but must not be conflated either, and two units of one catalog are
+  // distinct objects that may both be borrowed on the same transaction.
+  key: string;
+  itemKind: ItemKind;
+  itemId: string;
   unitId: string;
-  qrCode?: string;
+  code: string;
+  name: string;
   quantity: 1;
   conditionBefore: Exclude<Condition, 'DAMAGED' | 'MISSING'>;
   notes?: string;
@@ -19,14 +24,20 @@ interface TxnState {
   clear: () => void;
 }
 
-// Guards mirror backend rules so mistakes surface before submit:
-// no duplicate units, one QR-tracked unit per line.
+/** Catalog id plus unit id: what uniquely identifies a physical item. */
+export const cartKey = (itemKind: ItemKind, itemId: string, unitId: string) =>
+  `${itemKind}:${itemId}:${unitId}`;
+
+// Guards mirror backend rules so mistakes surface before submit: each physical
+// unit can appear at most once per transaction, whichever registry it is in.
+// Units are keyed by unitId, not itemId, so borrowing two beakers from the same
+// catalog in one visit is allowed.
 export const useTransactionStore = create<TxnState>()((set, get) => ({
   items: [],
   addItem: (item) => {
     const { items } = get();
-    if (items.some((i) => i.unitId === item.unitId)) {
-      return { ok: false, reason: 'This unit is already in the transaction.' };
+    if (items.some((i) => i.key === item.key)) {
+      return { ok: false, reason: 'This item is already in the transaction.' };
     }
     set({ items: [...items, item] });
     return { ok: true };

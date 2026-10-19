@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Ban, Check, MoreVertical, Pencil, ChevronDown, ChevronUp } from 'lucide-react';
 import type { SortField, SortOrder } from './types';
@@ -18,17 +18,30 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
   // fixed) so it floats outside the table's scroll container instead of being
   // clipped by it. Closes on scroll, resize, Escape, or outside click.
   const [menu, setMenu] = useState<{ id: string; top: number; bottom: number; left: number; right: number } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+
+  // Scroll and resize dismissal must not move focus: the trigger may have
+  // scrolled away. Escape and item activation return to the trigger.
+  const dismiss = () => setMenu(null);
+  const close = () => {
+    setMenu(null);
+    triggerRef.current?.focus();
+  };
 
   useEffect(() => {
     if (!menu) return;
-    const close = () => setMenu(null);
+    const onDismiss = () => dismiss();
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
+    window.addEventListener('scroll', onDismiss, true);
+    window.addEventListener('resize', onDismiss);
     window.addEventListener('keydown', onKey);
+    // Focus moves into the popover on open, so Tab continues from the menu
+    // rather than jumping to the end of the document behind it.
+    popoverRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
     return () => {
-      window.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', onDismiss, true);
+      window.removeEventListener('resize', onDismiss);
       window.removeEventListener('keydown', onKey);
     };
   }, [menu]);
@@ -52,53 +65,58 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
       : <ChevronDown className="h-3.5 w-3.5 text-blue-600" />;
   };
 
+  // aria-sort is what tells a screen reader which column is sorted; the button
+  // inside each sortable header is what makes the sort reachable by keyboard.
+  const ariaSort = (field: SortField) =>
+    sortField !== field ? 'none' : sortOrder === 'asc' ? 'ascending' : 'descending';
+
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[760px] border-collapse text-left">
         <thead>
           <tr className="border-b border-slate-100 bg-slate-50/50 text-left select-none">
             {/* NAME Column - First Column */}
-            <th
-              scope="col"
-              onClick={() => onSort('name')}
-              className="py-4.5 pl-6 pr-4 text-xs font-bold uppercase tracking-wider text-slate-500 cursor-pointer hover:text-slate-800 transition-colors"
-            >
-              <div className="flex items-center gap-1.5">
+            <th scope="col" aria-sort={ariaSort('name')} className="py-4.5 pl-6 pr-4">
+              <button
+                type="button"
+                onClick={() => onSort('name')}
+                className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 transition-colors hover:text-slate-800"
+              >
                 <span>Name</span>
                 {sortIcon('name')}
-              </div>
+              </button>
             </th>
 
             {/* EMAIL Column */}
-            <th
-              scope="col"
-              onClick={() => onSort('email')}
-              className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500 cursor-pointer hover:text-slate-800 transition-colors"
-            >
-              <div className="flex items-center gap-1.5">
+            <th scope="col" aria-sort={ariaSort('email')} className="py-4.5 px-4">
+              <button
+                type="button"
+                onClick={() => onSort('email')}
+                className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 transition-colors hover:text-slate-800"
+              >
                 <span>Email</span>
                 {sortIcon('email')}
-              </div>
+              </button>
             </th>
 
-            {/* USERNAME Column */}
+            {/* ID NUMBER Column */}
             <th
               scope="col"
               className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500"
             >
-              <span>Username</span>
+              <span>ID number</span>
             </th>
 
             {/* ROLE Column */}
-            <th
-              scope="col"
-              onClick={() => onSort('role')}
-              className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500 cursor-pointer hover:text-slate-800 transition-colors"
-            >
-              <div className="flex items-center gap-1.5">
+            <th scope="col" aria-sort={ariaSort('role')} className="py-4.5 px-4">
+              <button
+                type="button"
+                onClick={() => onSort('role')}
+                className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 transition-colors hover:text-slate-800"
+              >
                 <span>Role</span>
                 {sortIcon('role')}
-              </div>
+              </button>
             </th>
 
             {/* STATUS Column */}
@@ -147,11 +165,11 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
                   </span>
                 </td>
 
-                {/* Username - identifier chip, mirrors equipment code */}
+                {/* ID number - identifier chip, mirrors equipment code */}
                 <td className="py-4.5 px-4 whitespace-nowrap">
                   <span className="inline-flex items-center">
                     <span className="rounded-lg border border-slate-200 bg-slate-100/90 px-3 py-1.5 font-mono text-[11px] sm:text-xs font-semibold text-slate-800 tnum">
-                      {u.username}
+                      {u.idNumber}
                     </span>
                   </span>
                 </td>
@@ -174,7 +192,7 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
                       <span>Active</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3.5 py-1.5 text-[11px] font-semibold text-slate-500 border border-slate-200">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3.5 py-1.5 text-[11px] font-semibold text-slate-600 border border-slate-200">
                       <span
                         className="h-2 w-2 rounded-full bg-slate-400"
                         aria-hidden="true"
@@ -192,23 +210,23 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
                 {/* Action: More Options button — the menu itself is portaled to
                     document.body below so it floats outside the table */}
                 <td className="py-4.5 pr-6 pl-2 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          const r = ev.currentTarget.getBoundingClientRect();
-                          setMenu(isMenuOpen ? null : { id: u.id, top: r.top, bottom: r.bottom, left: r.left, right: r.right });
-                        }}
-                        className={`p-2 rounded-xl transition-colors ${
-                          isMenuOpen
-                            ? 'bg-slate-100 text-slate-900'
-                            : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
-                        }`}
-                        title="More options"
-                        aria-label={`More options for ${u.fullName}`}
-                        aria-expanded={isMenuOpen}
-                        aria-haspopup="menu"
-                      >
+<button
+                      type="button"
+                      ref={triggerRef}
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        const r = ev.currentTarget.getBoundingClientRect();
+                        setMenu(isMenuOpen ? null : { id: u.id, top: r.top, bottom: r.bottom, left: r.left, right: r.right });
+                      }}
+                      className={`flex h-11 w-11 items-center justify-center rounded-xl transition-colors ${
+                        isMenuOpen
+                          ? 'bg-slate-100 text-slate-900'
+                          : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                      }`}
+                      title="More options"
+                      aria-label={`More options for ${u.fullName}`}
+                      aria-expanded={isMenuOpen}
+                    >
                         <MoreVertical className="h-4.5 w-4.5" />
                       </button>
                 </td>
@@ -223,21 +241,24 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
           flips above when there is no room below. */}
       {menu && menuRow && menuStyle && createPortal(
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} aria-hidden="true" />
+          <div className="fixed inset-0 z-40" onClick={dismiss} aria-hidden="true" />
+          {/* Plain buttons in a named group, not role="menu": the APG menu
+              pattern promises arrow-key navigation and a roving tabindex,
+              which this two-item popover does not implement. */}
           <div
-            className="fixed z-50 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+            ref={popoverRef}
+            className="fixed z-50 w-48 rounded-xl border border-slate-200 bg-white p-1.5"
             style={menuStyle}
-            role="menu"
+            role="group"
             aria-label={`Options for ${menuRow.fullName}`}
           >
             <button
               type="button"
               onClick={() => {
-                setMenu(null);
+                close();
                 onEdit(menuRow);
               }}
               className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors text-left"
-              role="menuitem"
             >
               <Pencil className="h-4 w-4 text-slate-400" />
               <span>Edit details</span>
@@ -246,7 +267,7 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
               <button
                 type="button"
                 onClick={() => {
-                  setMenu(null);
+                  close();
                   onToggle(menuRow.id, !menuRow.active);
                 }}
                 className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors text-left ${
@@ -254,7 +275,6 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
                     ? 'text-red-600 hover:bg-red-50 hover:text-red-700'
                     : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                 }`}
-                role="menuitem"
               >
                 {menuRow.active ? (
                   <Ban className="h-4 w-4 text-red-500" />
@@ -264,14 +284,23 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
                 <span>{menuRow.active ? 'Disable account' : 'Enable account'}</span>
               </button>
             ) : (
-              <div
-                title="You cannot disable your own account"
+              // Focusable and aria-disabled rather than `disabled`, so the
+              // reason stays reachable by keyboard. The reason is on screen,
+              // not in a title attribute.
+              <button
+                type="button"
                 aria-disabled="true"
-                className="flex w-full cursor-not-allowed items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300"
+                onClick={(e) => e.preventDefault()}
+                className="flex w-full cursor-not-allowed items-start gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-600"
               >
-                <Ban className="h-4 w-4 text-slate-300" />
-                <span>Disable account</span>
-              </div>
+                <Ban className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                <span>
+                  Disable account
+                  <span className="mt-0.5 block text-xs font-normal text-slate-500">
+                    Your own account
+                  </span>
+                </span>
+              </button>
             )}
           </div>
         </>,

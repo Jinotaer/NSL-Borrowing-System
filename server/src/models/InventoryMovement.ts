@@ -1,13 +1,14 @@
 import { Schema, model, Document } from 'mongoose';
 import { MovementType } from '../types/domain';
 
-// Every borrow/return MUST write a movement. Unit status is never edited directly.
+// Every borrow/return MUST write a movement. Status is never edited directly.
 export interface InventoryMovementDoc extends Document {
   movementId: string;
-  equipmentId: string;
-  unitId?: string;
+  itemKind: 'EQUIPMENT' | 'APPARATUS';
+  itemId: string; // catalog record
+  unitId: string; // the exact physical item that moved
   type: MovementType;
-  quantityDelta: number; // +in / -out (individual units: -1 / +1)
+  quantityDelta: number; // +in / -out (one physical item per record: -1 / +1)
   balanceAfter?: number; // legacy bulk field, kept for stored-record compat
   transactionId?: string;
   reason?: string;
@@ -18,8 +19,9 @@ export interface InventoryMovementDoc extends Document {
 const schema = new Schema<InventoryMovementDoc>(
   {
     movementId: { type: String, required: true, unique: true },
-    equipmentId: { type: String, required: true, index: true },
-    unitId: { type: String, index: true, sparse: true },
+    itemKind: { type: String, enum: ['EQUIPMENT', 'APPARATUS'], required: true },
+    itemId: { type: String, required: true, index: true },
+    unitId: { type: String, required: true, index: true },
     type: {
       type: String,
       enum: ['INITIAL_STOCK', 'BORROW', 'RETURN', 'DAMAGED', 'LOST', 'ADJUSTMENT', 'RETIRED'],
@@ -35,6 +37,6 @@ const schema = new Schema<InventoryMovementDoc>(
   { timestamps: false },
 );
 
-schema.index({ equipmentId: 1, timestamp: -1 });
+schema.index({ itemId: 1, timestamp: -1 });
 
 export const InventoryMovementModel = model<InventoryMovementDoc>('InventoryMovement', schema);

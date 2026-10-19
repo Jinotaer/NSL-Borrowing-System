@@ -6,7 +6,7 @@ export { Skeleton, BoneyardSkeleton, BoneSuspense } from './skeleton';
 // Empty states teach the next action; tables are never left blank.
 export function EmptyState({ title, body, action }: { title: string; body?: string; action?: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-card bg-white px-6 py-12 text-center shadow-card">
+    <div className="flex flex-col items-center gap-2 bg-white px-6 py-12 text-center">
       <PackageSearch className="h-8 w-8 text-slate-400" aria-hidden />
       <h3 className="text-base font-bold text-ink">{title}</h3>
       {body && <p className="max-w-md text-sm text-slate-500">{body}</p>}

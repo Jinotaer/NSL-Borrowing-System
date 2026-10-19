@@ -64,7 +64,7 @@ export function Pagination({
                 onPageSizeChange(Number(e.target.value));
                 onPageChange(1);
               }}
-              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-ink focus:border-lab-700 focus:outline-none"
+              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-ink focus:border-lab-700"
             >
               {pageSizeOptions.map((opt) => (
                 <option key={opt} value={opt}>
@@ -101,14 +101,14 @@ export function Pagination({
                   aria-current={p === safePage ? 'page' : undefined}
                   className={`inline-flex h-8 w-8 items-center justify-center rounded-md text-xs font-semibold tnum transition-colors ${
                     p === safePage
-                      ? 'bg-lab-950 text-white shadow-sm'
+                      ? 'bg-lab-950 text-white'
                       : 'border border-transparent text-slate-700 hover:border-slate-200 hover:bg-slate-50'
                   }`}
                 >
                   {p}
                 </button>
               ) : (
-                <span key={i} className="px-1 text-xs text-slate-400 select-none">
+                <span key={i} className="px-1 text-xs text-slate-500 select-none">
                   …
                 </span>
               )

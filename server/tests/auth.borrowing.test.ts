@@ -2,6 +2,8 @@ import request from 'supertest';
 import mongoose from 'mongoose';
 import { buildApp } from '../src/app';
 import { UserModel } from '../src/models/User';
+import { EquipmentModel } from '../src/models/Equipment';
+import { BorrowingTransactionModel } from '../src/models/BorrowingTransaction';
 import { hashPassword } from '../src/auth/password';
 import { newId } from '../src/utils/ids';
 
@@ -15,11 +17,11 @@ beforeAll(async () => {
   await mongoose.connect(URI);
   await mongoose.connection.db!.dropDatabase();
   await UserModel.create({
-    publicId: newId(), fullName: 'Test Admin', username: 'admin', email: 'admin@labtrack.local',
+    publicId: newId(), fullName: 'Test Admin', idNumber: 'ADMIN', email: 'admin@labtrack.local',
     passwordHash: await hashPassword('password123'), role: 'ADMIN', active: true,
   });
   await UserModel.create({
-    publicId: newId(), fullName: 'Disabled Staff', username: 'disabled', email: 'disabled@labtrack.local',
+    publicId: newId(), fullName: 'Disabled Staff', idNumber: 'DISABLED', email: 'disabled@labtrack.local',
     passwordHash: await hashPassword('password123'), role: 'STAFF', active: false,
   });
 });
@@ -27,7 +29,7 @@ beforeAll(async () => {
 afterAll(async () => { await mongoose.disconnect(); });
 
 async function loginAs(identifier: string, password = 'password123') {
-  const body = identifier.includes('@') ? { email: identifier, password } : { username: identifier, password };
+  const body = identifier.includes('@') ? { email: identifier, password } : { idNumber: identifier, password };
   const r = await request(app).post('/api/auth/login').send(body);
   return r;
 }
@@ -44,6 +46,19 @@ describe('auth', () => {
     expect(r.status).toBe(200);
     expect(r.body.success).toBe(true);
     expect(r.body.data.token).toBeDefined();
+  });
+  // The client hydrates its persisted profile from /auth/me on boot. It must
+  // return the login shape (id/fullName/email), not the raw JWT payload.
+  test('me returns the login user shape', async () => {
+    const login = await loginAs('admin');
+    const r = await request(app).get('/api/auth/me')
+      .set('Authorization', `Bearer ${login.body.data.token}`);
+    expect(r.status).toBe(200);
+    expect(r.body.data.user).toMatchObject({
+      fullName: 'Test Admin', idNumber: 'ADMIN', email: 'admin@labtrack.local', role: 'ADMIN',
+    });
+    expect(r.body.data.user.id).toBeDefined();
+    expect(r.body.data.user.userId).toBeUndefined();
   });
   test('missing identifier → 400 VALIDATION_ERROR', async () => {
     const r = await request(app).post('/api/auth/login').send({ password: 'password123' });
@@ -64,7 +79,7 @@ describe('auth', () => {
     const admin = await loginAs('admin');
     const token = admin.body.data.token;
     await request(app).post('/api/users').set('Authorization', `Bearer ${token}`)
-      .send({ fullName: 'Staff One', username: 'staff1', email: 'staff1@labtrack.local', password: 'password123', role: 'STAFF' });
+      .send({ fullName: 'Staff One', idNumber: 'STAFF1', email: 'staff1@labtrack.local', password: 'password123', role: 'STAFF' });
     const staff = await loginAs('staff1');
     const r = await request(app).get('/api/audit').set('Authorization', `Bearer ${staff.body.data.token}`);
     expect(r.status).toBe(403);
@@ -83,5 +98,73 @@ describe('borrowing guards', () => {
       .send({ borrower: {}, items: [] });
     expect(r.status).toBe(400);
     expect(r.body.error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('borrowing and returning', () => {
+  test('a returned unit becomes available and leaves the active list', async () => {
+    const admin = await loginAs('admin');
+    const token = admin.body.data.token;
+    const auth = (r: request.Test) => r.set('Authorization', `Bearer ${token}`);
+
+    const equipment = await auth(request(app).post('/api/equipment')).send({
+      name: 'Return Flow Microscope',
+      initialUnit: { serialNumber: 'RETURN-FLOW-001' },
+    });
+    expect(equipment.status).toBe(201);
+    const catalog = equipment.body.data;
+    const unit = catalog.units[0];
+
+    const borrowed = await auth(request(app).post('/api/borrowings')).send({
+      borrower: {
+        borrowerType: 'STUDENT',
+        studentId: '2026-0001',
+        fullName: 'Return Tester',
+        college: 'College of Nursing',
+      },
+      items: [{
+        itemKind: 'EQUIPMENT',
+        itemId: catalog.equipmentId,
+        unitId: unit.unitId,
+        quantity: 1,
+        conditionBefore: 'GOOD',
+      }],
+      expectedReturnAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      idSurrendered: true,
+    });
+    expect(borrowed.status).toBe(201);
+    const transactionId = borrowed.body.data.transactionId;
+
+    const afterBorrow = await EquipmentModel.findOne({ equipmentId: catalog.equipmentId });
+    expect(afterBorrow!.units[0].status).toBe('BORROWED');
+
+    const returned = await auth(
+      request(app).post(`/api/borrowings/${transactionId}/returns`),
+    ).send({
+      items: [{
+        itemKind: 'EQUIPMENT',
+        itemId: catalog.equipmentId,
+        unitId: unit.unitId,
+        quantity: 1,
+        conditionAfter: 'GOOD',
+      }],
+      idReturned: true,
+    });
+    expect(returned.status).toBe(201);
+
+    const afterReturn = await EquipmentModel.findOne({ equipmentId: catalog.equipmentId });
+    expect(afterReturn!.units[0].status).toBe('AVAILABLE');
+    expect(afterReturn!.units[0].condition).toBe('GOOD');
+
+    const txn = await BorrowingTransactionModel.findOne({ transactionId });
+    expect(txn!.status).toBe('COMPLETED');
+    expect(txn!.items[0].returnedQuantity).toBe(1);
+    expect(txn!.returnedAt).toBeDefined();
+
+    const active = await auth(request(app).get('/api/borrowings/active'));
+    expect(active.body.data.map((t: any) => t.transactionId)).not.toContain(transactionId);
+
+    const returnedList = await auth(request(app).get('/api/borrowings/returned'));
+    expect(returnedList.body.data.map((t: any) => t.transactionId)).toContain(transactionId);
   });
 });

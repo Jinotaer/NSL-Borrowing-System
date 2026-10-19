@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { AuthController } from '../controllers/AuthController';
 import { BorrowingController } from '../controllers/BorrowingController';
 import { EquipmentController } from '../controllers/EquipmentController';
-import { QRController } from '../controllers/QRController';
+import { ApparatusController, ApparatusCategoryController, InventoryItemsController } from '../controllers/ApparatusController';
 import {
   UserController, InventoryController, ReportController,
   AuditController, SyncController, SettingsController, BackupController,
@@ -12,7 +12,7 @@ import { requireRole } from '../middleware/role.middleware';
 import { validate } from '../middleware/validate.middleware';
 import { loginLimiter, passwordResetLimiter } from '../middleware/rateLimit.middleware';
 import { loginSchema, createUserSchema, forgotPasswordSchema, resetPasswordSchema, verifyResetCodeSchema, updateUserSchema } from '../validators/auth.validator';
-import { createEquipmentSchema, qrLookupSchema } from '../validators/equipment.validator';
+import { createEquipmentSchema, createApparatusSchema, createApparatusCategorySchema, addUnitsSchema, updateRegistryItemSchema, barcodeLookupSchema } from '../validators/equipment.validator';
 import { createBorrowingSchema, createReturnSchema } from '../validators/borrowing.validator';
 
 export const router = Router();
@@ -32,21 +32,50 @@ router.get('/auth/me', AuthController.me);
 router.post('/borrowings', requireRole('STAFF', 'ADMIN'), validate(createBorrowingSchema), BorrowingController.create);
 router.get('/borrowings/active', requireRole('STAFF', 'ADMIN'), BorrowingController.active);
 router.get('/borrowings/overdue', requireRole('STAFF', 'ADMIN'), BorrowingController.overdue);
+router.get('/borrowings/returned', requireRole('STAFF', 'ADMIN'), BorrowingController.returned);
 router.get('/borrowings/:transactionId', requireRole('STAFF', 'ADMIN'), BorrowingController.getOne);
 router.post('/borrowings/:transactionId/returns', requireRole('STAFF', 'ADMIN'), validate(createReturnSchema), BorrowingController.returnItems);
 
-// Inventory reads (STAFF + ADMIN)
+// Two peer registries, each a catalog of named batches. Equipment = instruments
+// and machines (EQG-#### catalog, EQ-#### per item). Apparatus = containers and
+// tools (APPG-#### catalog, APP-#### per item). Neither is a child of the other.
 router.get('/equipment', requireRole('STAFF', 'ADMIN'), EquipmentController.list);
-router.get('/equipment/:id/units', requireRole('STAFF', 'ADMIN'), EquipmentController.unitsOf);
-router.get('/equipment/units/qr/:qrCode', requireRole('STAFF', 'ADMIN'), validate(qrLookupSchema), QRController.lookup);
-router.get('/qr/:qrCode/label', requireRole('STAFF', 'ADMIN'), QRController.label);
+router.get('/apparatus', requireRole('STAFF', 'ADMIN'), ApparatusController.list);
+
+// Combined lendable-items view: both registries merged, filtered and paged.
+router.get('/inventory/items', requireRole('STAFF', 'ADMIN'), InventoryItemsController.list);
+// Correct one item, including moving it to the peer registry. A move mints a
+// new catalog and unit code, so the old barcode stops resolving.
+router.patch(
+  '/inventory/items/:itemKind/:itemId/units/:unitId',
+  requireRole('STAFF', 'ADMIN'),
+  validate(updateRegistryItemSchema),
+  InventoryItemsController.updateUnit,
+);
+// Barcode lookup resolves either prefix; the label PNG encodes the item's own code.
+router.get('/inventory/barcode/:code', requireRole('STAFF', 'ADMIN'), validate(barcodeLookupSchema), InventoryItemsController.lookup);
+router.get('/inventory/barcode/:code/label', requireRole('STAFF', 'ADMIN'), InventoryItemsController.label);
 router.get('/inventory/overview', requireRole('STAFF', 'ADMIN'), InventoryController.overview);
 router.get('/inventory/:id/movements', requireRole('STAFF', 'ADMIN'), InventoryController.movements);
 
-// Equipment management (ADMIN only)
-router.post('/equipment', requireRole('ADMIN'), validate(createEquipmentSchema), EquipmentController.create);
+// Registering is routine front-desk work, so STAFF may create catalogs and add
+// units to them in both registries. Archiving equipment is destructive and stays
+// ADMIN-only. The equipment form registers one serialized item atomically with
+// its catalog; correcting or moving an item is also STAFF work. Apparatus keeps
+// the two-step catalog-then-count flow. Units are lendable immediately.
+router.post('/equipment', requireRole('STAFF', 'ADMIN'), validate(createEquipmentSchema), EquipmentController.create);
+router.post('/equipment/:id/units', requireRole('STAFF', 'ADMIN'), validate(addUnitsSchema), EquipmentController.addUnits);
+router.get('/equipment/:id', requireRole('STAFF', 'ADMIN'), EquipmentController.getById);
 router.patch('/equipment/:id/archive', requireRole('ADMIN'), EquipmentController.archive);
-router.post('/equipment/:id/units', requireRole('ADMIN'), EquipmentController.addUnit);
+router.post('/apparatus', requireRole('STAFF', 'ADMIN'), validate(createApparatusSchema), ApparatusController.create);
+router.post('/apparatus/:id/units', requireRole('STAFF', 'ADMIN'), validate(addUnitsSchema), ApparatusController.addUnits);
+router.get('/apparatus/:id', requireRole('STAFF', 'ADMIN'), ApparatusController.getById);
+
+// Apparatus categories are a controlled vocabulary. Everyone who registers
+// apparatus can read the list; only an ADMIN can add or retire one.
+router.get('/apparatus-categories', requireRole('STAFF', 'ADMIN'), ApparatusCategoryController.list);
+router.post('/apparatus-categories', requireRole('ADMIN'), validate(createApparatusCategorySchema), ApparatusCategoryController.create);
+router.patch('/apparatus-categories/:id/deactivate', requireRole('ADMIN'), ApparatusCategoryController.deactivate);
 
 // Reports (role-scoped: staff see operational, admin see all incl. audit)
 router.get('/reports/summary', requireRole('STAFF', 'ADMIN'), ReportController.summary);

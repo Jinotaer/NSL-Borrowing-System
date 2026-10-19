@@ -1,10 +1,124 @@
-import { apiClient, unwrap } from './client';
+import { apiClient, unwrap, unwrapPage } from './client';
 import type {
-  AuthUser, BorrowingTransaction, Equipment, EquipmentUnit, SyncStatus,
+  AuthUser, BorrowingTransaction, Equipment, Apparatus, ApparatusCategory, InventoryItem,
+  ItemKind, RegistryUnit, BarcodeLookup, SyncStatus,
 } from '../../types';
 
-// One function per backend route (see server/src/routes). Pages use TanStack
-// Query over these; mutations invalidate the matching query keys.
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pages: number;
+}
+
+// A catalog is just the name — codes are server-generated (EQG-#### / APPG-####).
+export type CatalogInput = {
+  name: string;
+  description?: string;
+  notes?: string;
+};
+
+// Equipment is registered per physical item, so the catalog and its first unit
+// are created in the same request. Apparatus still names the catalog first and
+// mints stock afterwards.
+export type EquipmentCatalogInput = CatalogInput & {
+  initialUnit?: { serialNumber: string; condition?: string };
+};
+
+// Adding stock to a catalog. `serials` is positional: index 0 belongs to the
+// first item minted, index 1 to the second, and so on.
+export type AddUnitsInput = {
+  count: number;
+  serials?: (string | undefined)[];
+  condition?: string;
+  notes?: string;
+};
+
+// Correcting one physical item. `targetKind` is the selected Registry: when it
+// differs from the item's current registry the server mints a new catalog and
+// unit code, so the old barcode stops resolving.
+export type UpdateRegistryItemInput = {
+  name: string;
+  targetKind: ItemKind;
+  serialNumber?: string;
+  categoryId?: string;
+  otherCategory?: string;
+};
+
+export type UpdateRegistryItemResult = {
+  moved: boolean;
+  itemKind: ItemKind;
+  itemId: string;
+  unitId: string;
+  code: string;
+  catalogCode: string;
+  name: string;
+  serialNumber?: string;
+};
+
+// Two peer registries. Equipment = instruments/machines (EQG-#### → EQ-####).
+// Apparatus = containers/tools (APPG-#### → APP-####).
+export const equipmentApi = {
+  list: (params?: Record<string, string | number>) =>
+    unwrapPage<Equipment>(apiClient.get('/equipment', { params })),
+  create: (body: EquipmentCatalogInput) => unwrap<Equipment>(apiClient.post('/equipment', body)),
+  addUnits: (id: string, body: AddUnitsInput) =>
+    unwrap<RegistryUnit[]>(apiClient.post(`/equipment/${id}/units`, body)),
+  get: (equipmentId: string) => unwrap<Equipment>(apiClient.get(`/equipment/${equipmentId}`)),
+  archive: (id: string) => unwrap<Equipment>(apiClient.patch(`/equipment/${id}/archive`)),
+};
+
+export const apparatusApi = {
+  list: (params?: Record<string, string | number>) =>
+    unwrapPage<Apparatus>(apiClient.get('/apparatus', { params })),
+  create: (body: CatalogInput & { categoryId: string }) =>
+    unwrap<Apparatus>(apiClient.post('/apparatus', body)),
+  addUnits: (id: string, body: AddUnitsInput) =>
+    unwrap<RegistryUnit[]>(apiClient.post(`/apparatus/${id}/units`, body)),
+  get: (apparatusId: string) => unwrap<Apparatus>(apiClient.get(`/apparatus/${apparatusId}`)),
+};
+
+// Both registries are merged as physical items, so every row can be borrowed
+// and printed without accidentally sending a catalog code to the barcode endpoint.
+export const inventoryItemsApi = {
+  list: (params?: Record<string, string | number>) =>
+    unwrapPage<InventoryItem>(apiClient.get('/inventory/items', { params })),
+  updateUnit: (
+    itemKind: ItemKind,
+    itemId: string,
+    unitId: string,
+    body: UpdateRegistryItemInput,
+  ) =>
+    unwrap<UpdateRegistryItemResult>(
+      apiClient.patch(`/inventory/items/${itemKind}/${itemId}/units/${unitId}`, body),
+    ),
+  lookupBarcode: (code: string) =>
+    unwrap<BarcodeLookup>(apiClient.get(`/inventory/barcode/${encodeURIComponent(code)}`)),
+  // The label endpoint sits behind authenticate + requireRole, so a plain
+  // <img src="/api/..."> would 401 — the browser never sends our Bearer header.
+  // Fetch as a blob through axios (which does attach it) and hand back an
+  // object URL the caller must revoke.
+  barcodeLabelBlobUrl: async (code: string): Promise<string> => {
+    const res = await apiClient.get(`/inventory/barcode/${encodeURIComponent(code)}/label`, {
+      responseType: 'blob',
+    });
+    return URL.createObjectURL(res.data as Blob);
+  },
+};
+
+// Apparatus categories are a controlled vocabulary: everyone who registers
+// apparatus reads it, only an ADMIN writes it.
+export const apparatusCategoriesApi = {
+  list: (includeInactive = false) =>
+    unwrap<ApparatusCategory[]>(
+      apiClient.get('/apparatus-categories', { params: includeInactive ? { includeInactive: 'true' } : undefined }),
+    ),
+  create: (body: { name: string; description?: string }) =>
+    unwrap<ApparatusCategory>(apiClient.post('/apparatus-categories', body)),
+  deactivate: (id: string) =>
+    unwrap<ApparatusCategory>(apiClient.patch(`/apparatus-categories/${id}/deactivate`)),
+};
+
 export const authApi = {
   login: (email: string, password: string) =>
     unwrap<{ token: string; user: AuthUser }>(apiClient.post('/auth/login', { email, password })),
@@ -18,22 +132,6 @@ export const authApi = {
     unwrap<{ message: string }>(apiClient.post('/auth/reset-password', { email, code, password })),
 };
 
-export const equipmentApi = {
-  list: (params?: Record<string, string>) =>
-    unwrap<Equipment[]>(apiClient.get('/equipment', { params })),
-  create: (body: unknown) => unwrap<Equipment>(apiClient.post('/equipment', body)),
-  archive: (id: string) => unwrap<Equipment>(apiClient.patch(`/equipment/${id}/archive`)),
-  units: (equipmentId: string) =>
-    unwrap<EquipmentUnit[]>(apiClient.get(`/equipment/${equipmentId}/units`)),
-  addUnit: (equipmentId: string, body: unknown) =>
-    unwrap<EquipmentUnit>(apiClient.post(`/equipment/${equipmentId}/units`, body)),
-  lookupQr: (qrCode: string) =>
-    unwrap<{ unit: EquipmentUnit; equipment: Equipment | null; borrowable: boolean; retired: boolean }>(
-      apiClient.get(`/equipment/units/qr/${encodeURIComponent(qrCode)}`),
-    ),
-  qrLabelUrl: (qrCode: string) => `/api/qr/${encodeURIComponent(qrCode)}/label`,
-};
-
 export const borrowingApi = {
   create: (body: unknown) =>
     unwrap<BorrowingTransaction>(apiClient.post('/borrowings', body)),
@@ -41,48 +139,68 @@ export const borrowingApi = {
     unwrap<BorrowingTransaction>(apiClient.get(`/borrowings/${transactionId}`)),
   active: () => unwrap<BorrowingTransaction[]>(apiClient.get('/borrowings/active')),
   overdue: () => unwrap<BorrowingTransaction[]>(apiClient.get('/borrowings/overdue')),
+  returned: () => unwrap<BorrowingTransaction[]>(apiClient.get('/borrowings/returned')),
   returnItems: (transactionId: string, body: unknown) =>
     unwrap<unknown>(apiClient.post(`/borrowings/${transactionId}/returns`, body)),
 };
 
 export const inventoryApi = {
-  overview: () => unwrap<{ totalEquipmentTypes: number; borrowedUnits: number; activeTransactions: number }>(apiClient.get('/inventory/overview')),
-  movements: (equipmentId: string) => unwrap<unknown[]>(apiClient.get(`/inventory/${equipmentId}/movements`)),
+  overview: () =>
+    unwrap<{ totalEquipment: number; totalApparatus: number; borrowedItems: number; activeTransactions: number }>(
+      apiClient.get('/inventory/overview'),
+    ),
+  movements: (itemId: string, unitId?: string) =>
+    unwrap<unknown[]>(
+      apiClient.get(`/inventory/${itemId}/movements`, unitId ? { params: { unitId } } : undefined),
+    ),
 };
 
 export const reportApi = {
-  summary: () => unwrap<{ totalTypes: number; activeTransactions: number; overdueTransactions: number }>(apiClient.get('/reports/summary')),
-  mostBorrowed: () => unwrap<{ _id: string; timesBorrowed: number; totalQty: number }[]>(apiClient.get('/reports/most-borrowed')),
-  overdue: () => unwrap<BorrowingTransaction[]>(apiClient.get('/reports/overdue')),
+  summary: () =>
+    unwrap<{ totalEquipment: number; totalApparatus: number; activeTransactions: number; overdueTransactions: number }>(
+      apiClient.get('/reports/summary'),
+    ),
+  mostBorrowed: () =>
+    unwrap<{ itemKind: string; itemId: string; code: string; name: string; timesBorrowed: number; totalQty: number }[]>(
+      apiClient.get('/reports/most-borrowed'),
+    ),  overdue: () => unwrap<BorrowingTransaction[]>(apiClient.get('/reports/overdue')),
   // Excel is generated server-side from stored records; renderer just downloads the blob.
-  downloadHistory: async () => {
-    const res = await apiClient.get('/reports/borrowing-history', { responseType: 'blob' });
-    return res.data as Blob;
-  },
+  downloadHistory: () =>
+    apiClient
+      .get('/reports/borrowing-history', { responseType: 'blob' })
+      .then((r) => new Blob([r.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })),
 };
 
 export const auditApi = {
   list: (params?: Record<string, string>) => unwrap<unknown[]>(apiClient.get('/audit', { params })),
 };
 
+// Shapes below match what SettingsPage/SyncPage/UsersPage already consume.
+export interface SettingsMap { [key: string]: unknown }
+export interface BackupEntry { name: string; path: string }
+
 export const userApi = {
-  list: () => unwrap<{ items: AuthUser[]; total: number }>(apiClient.get('/users')),
-  create: (body: unknown) => unwrap<AuthUser>(apiClient.post('/users', body)),
-  update: (id: string, body: unknown) => unwrap<AuthUser>(apiClient.put(`/users/${id}`, body)),
-  setActive: (id: string, active: boolean) => unwrap<AuthUser>(apiClient.patch(`/users/${id}/active`, { active })),
+  list: () => unwrap<{ items: unknown[] }>(apiClient.get('/users')),
+  create: (body: unknown) => unwrap<unknown>(apiClient.post('/users', body)),
+  update: (id: string, body: unknown) => unwrap<unknown>(apiClient.put(`/users/${id}`, body)),
+  setActive: (id: string, active: boolean) =>
+    unwrap<unknown>(apiClient.patch(`/users/${id}/active`, { active })),
 };
 
 export const settingsApi = {
-  get: () => unwrap<Record<string, unknown>>(apiClient.get('/settings')),
+  get: () => unwrap<SettingsMap>(apiClient.get('/settings')),
+  set: (key: string, value: unknown) => unwrap<unknown>(apiClient.put(`/settings/${key}`, { value })),
   update: (key: string, value: unknown) => unwrap<unknown>(apiClient.put(`/settings/${key}`, { value })),
 };
 
 export const syncApi = {
   status: () => unwrap<SyncStatus>(apiClient.get('/sync/status')),
   retry: () => unwrap<{ requeued: number }>(apiClient.post('/sync/retry')),
+  tick: () => unwrap<unknown>(apiClient.post('/sync/tick')),
 };
 
 export const backupApi = {
-  list: () => unwrap<{ name: string; path: string }[]>(apiClient.get('/backups')),
+  list: () => unwrap<BackupEntry[]>(apiClient.get('/backups')),
   run: () => unwrap<{ dir: string }>(apiClient.post('/backups')),
+  create: () => unwrap<{ dir: string }>(apiClient.post('/backups')),
 };
