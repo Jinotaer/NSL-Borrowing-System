@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, test, expect } from 'vitest';
-import { borrowerSchema, cartItemSchema, updateStaffSchema, equipmentSchema, editItemSchema } from '../src/schemas';
+import { borrowerSchema, cartItemSchema, updateStaffSchema, equipmentSchema, editItemSchema, returnItemSchema } from '../src/schemas';
 import { friendlyError } from '../src/constants';
 import { toError } from '../src/services/api/client';
 
@@ -17,8 +17,14 @@ describe('borrower validation (UX mirror of backend)', () => {
     const r = borrowerSchema.safeParse({ borrowerType: 'FACULTY', fullName: 'Dr. Reyes', studentId: 'F-001', college: 'College of Arts and Sciences' });
     expect(r.success).toBe(true);
   });
-  test('rejects zero cart quantity', () => {
-    expect(cartItemSchema.safeParse({ equipmentId: 'x', quantity: 0, conditionBefore: 'GOOD' }).success).toBe(false);
+  test('rejects a cart line with no unit', () => {
+    expect(cartItemSchema.safeParse({
+      itemKind: 'EQUIPMENT', itemId: 'x', unitId: '', quantity: 1, conditionBefore: 'GOOD',
+    }).success).toBe(false);
+  });
+  test('a return body names only the condition of the item', () => {
+    expect(returnItemSchema.safeParse({ conditionAfter: 'GOOD' }).success).toBe(true);
+    expect(returnItemSchema.safeParse({ conditionAfter: 'SHREDDED' }).success).toBe(false);
   });
 });
 

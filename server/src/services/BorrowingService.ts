@@ -4,11 +4,12 @@ import { EquipmentRepository } from '../repositories/EquipmentRepository';
 import { ApparatusRepository } from '../repositories/ApparatusRepository';
 import { AppError, NotFoundError, ValidationError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
-import { newId, ItemKind } from '../utils/ids';
+import { newId, nextCode, nextCodes, ItemKind } from '../utils/ids';
 import { InventoryMovementModel } from '../models/InventoryMovement';
-import { IdCustodyModel } from '../models/IdCustody';
 import { SyncQueueRepository } from '../repositories/SyncQueueRepository';
 import { AuditService } from './AuditService';
+import { BarcodeService } from './BarcodeService';
+import { BatchStatus, TxnStatus } from '../types/domain';
 
 interface BorrowInput {
   borrower: {
@@ -20,11 +21,18 @@ interface BorrowInput {
     college: string;
     instructor?: string;
   };
-  // `itemId` is the catalog record and `unitId` the exact physical item — staff
-  // scans a unit's barcode, so the unit is the thing being claimed.
-  items: { itemKind: ItemKind; itemId: string; unitId: string; conditionBefore?: any; notes?: string }[];
+  // `itemId` is the catalog record and `unitId` the exact physical item -- staff
+  // scans a unit's barcode, so the unit is the thing being claimed. Each item
+  // becomes its own BorrowingTransaction; every transaction inherits the batch's
+  // staff-set expectedReturnAt.
+  items: {
+    itemKind: ItemKind;
+    itemId: string;
+    unitId: string;
+    conditionBefore?: any;
+    notes?: string;
+  }[];
   expectedReturnAt: string;
-  idSurrendered: boolean;
 }
 
 // Prefer naming the exact unit that could not be claimed, so the counter says
@@ -34,21 +42,46 @@ function claimedLabel(catalog: any, unitId: string): string {
   return unit?.code ?? catalog?.code ?? 'That item';
 }
 
+function futureDate(value: string, label: string): Date {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime()) || date <= new Date()) {
+    throw new ValidationError(`${label} must be in the future`);
+  }
+  return date;
+}
+
+/** Roll the item transactions of a batch into the receipt-level status. */
+export function deriveBatchStatus(statuses: TxnStatus[]): BatchStatus {
+  if (statuses.length === 0) return 'CANCELLED';
+  if (statuses.every((s) => s === 'CANCELLED')) return 'CANCELLED';
+  if (statuses.every((s) => s === 'COMPLETED')) return 'COMPLETED';
+  if (statuses.some((s) => s === 'COMPLETED')) return 'PARTIALLY_RETURNED';
+  return 'ACTIVE';
+}
+
 // Both registries are lendable, so the claim is dispatched on itemKind. The
-// whole thing runs in one MongoDB transaction: if it fails part-way, no item is
-// left marked BORROWED with no transaction recording it.
+// whole borrow -- batch, every item transaction, every unit claim -- runs in one
+// MongoDB transaction: if it fails part-way, no item is left marked BORROWED
+// with no transaction recording it.
 export const BorrowingService = {
   async create(input: BorrowInput, processedBy: string, workstation?: string) {
-    const expectedReturnAt = new Date(input.expectedReturnAt);
-    if (expectedReturnAt <= new Date()) throw new ValidationError('Expected return must be in the future');
+    if (!input.items?.length) throw new ValidationError('At least one item is required');
+    const expectedReturnAt = futureDate(input.expectedReturnAt, 'Expected return');
 
     const session = await mongoose.startSession();
     try {
-      let txn: any;
+      let batch: any;
+      let transactions: any[] = [];
       await session.withTransaction(async () => {
-        const items: any[] = [];
+        const borrowedAt = new Date();
+        // Mint every code on the caller's session: a rollback must also unwind
+        // the counters, otherwise a failed borrow burns transaction numbers.
+        const batchId = await nextCode('BRW', session);
+        const transactionIds = await nextCodes('TXN', input.items.length, session);
 
-        for (const req of input.items) {
+        transactions = [];
+        for (let index = 0; index < input.items.length; index += 1) {
+          const req = input.items[index];
           let claimed: any;
           let catalog: any;
 
@@ -81,18 +114,16 @@ export const BorrowingService = {
             throw new AppError(ErrorCodes.BARCODE_RETIRED, `${claimed.unit.code} is retired`, 409);
           }
 
-          items.push({
+          const item = {
             itemKind: req.itemKind,
             itemId: req.itemId,
             unitId: req.unitId,
             code: claimed.unit.code,
             catalogCode: catalog.code,
             name: catalog.name,
-            quantity: 1,
             conditionBefore: req.conditionBefore || 'GOOD',
             notes: req.notes,
-            returnedQuantity: 0,
-          });
+          };
 
           await InventoryMovementModel.create(
             [{
@@ -104,65 +135,129 @@ export const BorrowingService = {
               quantityDelta: -1,
               reason: 'Borrow',
               performedBy: processedBy,
-              timestamp: new Date(),
+              timestamp: borrowedAt,
             }],
             { session },
           );
+
+          const txn = await BorrowingRepository.create(
+            {
+              transactionId: transactionIds[index],
+              batchId,
+              borrower: input.borrower,
+              item,
+              borrowedAt,
+              expectedReturnAt,
+              status: 'ACTIVE',
+              processedBy,
+            },
+            session,
+          );
+          transactions.push(txn);
+
+          await SyncQueueRepository.enqueue(
+            {
+              operationId: newId(),
+              entityType: 'borrowingTransaction',
+              entityId: txn.transactionId,
+              operation: 'CREATE',
+              payload: txn.toObject(),
+              status: 'PENDING',
+              attempts: 0,
+            },
+            session,
+          );
         }
 
-        const transactionId = newId();
-        txn = await BorrowingRepository.create(
+        batch = await BorrowingRepository.createBatch(
           {
-            transactionId,
+            batchId,
             borrower: input.borrower,
-            items,
-            borrowedAt: new Date(),
+            borrowedAt,
             expectedReturnAt,
-            status: 'ACTIVE',
             processedBy,
+            itemCount: transactions.length,
           },
           session,
         );
 
-        await IdCustodyModel.create(
-          [{
-            transactionId,
-            surrendered: input.idSurrendered,
-            surrenderedAt: input.idSurrendered ? new Date() : undefined,
-            returned: false,
-            recordedBy: processedBy,
-          }],
-          { session },
+        await SyncQueueRepository.enqueue(
+          {
+            operationId: newId(),
+            entityType: 'borrowBatch',
+            entityId: batch.batchId,
+            operation: 'CREATE',
+            payload: batch.toObject(),
+            status: 'PENDING',
+            attempts: 0,
+          },
+          session,
         );
-
-        await SyncQueueRepository.enqueue({
-          operationId: newId(),
-          entityType: 'borrowingTransaction',
-          entityId: transactionId,
-          operation: 'CREATE',
-          payload: txn.toObject(),
-          status: 'PENDING',
-          attempts: 0,
-        });
       });
 
       await AuditService.record({
         actorId: processedBy,
         action: 'BORROW_CREATE',
-        entityType: 'borrowingTransaction',
-        entityId: txn.transactionId,
-        newValues: { items: txn.items.length },
+        entityType: 'borrowBatch',
+        entityId: batch.batchId,
+        newValues: { transactions: transactions.map((t) => t.transactionId) },
         workstation,
       });
-      return txn;
+      return { batch, transactions };
     } finally {
       await session.endSession();
     }
   },
 
-  getById(transactionId: string) {
-    return BorrowingRepository.findByTransactionId(transactionId);
+  async getById(transactionId: string) {
+    const txn = await BorrowingRepository.findByTransactionId(transactionId);
+    if (!txn) return null;
+    const batch = await BorrowingRepository.findBatch(txn.batchId);
+    return {
+      ...txn.toObject(),
+      batch: batch
+        ? {
+            batchId: batch.batchId,
+            borrowedAt: batch.borrowedAt,
+            expectedReturnAt: batch.expectedReturnAt,
+            itemCount: batch.itemCount,
+          }
+        : null,
+    };
   },
+
+  async getBatch(batchId: string) {
+    const batch = await BorrowingRepository.findBatch(batchId);
+    if (!batch) return null;
+    const transactions = await BorrowingRepository.findByBatchId(batchId);
+    return {
+      ...batch.toObject(),
+      status: deriveBatchStatus(transactions.map((t) => t.status)),
+      transactions,
+    };
+  },
+
+  // Returns desk: scan the physical item, not the transaction. The barcode
+  // resolves the unit; the loan record supplies the TXN and borrower. A settled
+  // record is returned too, so an already-returned item is shown as history
+  // rather than looking like an unknown barcode.
+  async lookupReturnByCode(code: string) {
+    const item = await BarcodeService.lookup(code);
+    const unitId = item.kind === 'EQUIPMENT' ? item.equipment.unitId : item.apparatus.unitId;
+    const active = await BorrowingRepository.findActiveByUnit(unitId);
+    const latest = active ?? (await BorrowingRepository.findLatestByUnit(unitId));
+    return {
+      item,
+      latestTransaction: latest
+        ? {
+            transactionId: latest.transactionId,
+            status: latest.status,
+            returnedAt: latest.returnedAt ?? null,
+          }
+        : null,
+    };
+  },
+
   getOverdue() {
     return BorrowingRepository.findOverdue();
   },
@@ -172,12 +267,8 @@ export const BorrowingService = {
   getReturned() {
     return BorrowingRepository.findReturned();
   },
-  // Derived overdue check used by reports and UI badges.
+  // Derived overdue check used by reports and UI badges. One item per txn.
   isOverdue(txn: any, now = new Date()) {
-    const outstanding = txn.items.reduce(
-      (s: number, i: any) => s + (i.quantity - (i.returnedQuantity || 0)),
-      0,
-    );
-    return outstanding > 0 && new Date(txn.expectedReturnAt) < now;
+    return txn?.status === 'ACTIVE' && new Date(txn.expectedReturnAt) < now;
   },
 };

@@ -21,6 +21,8 @@ import { connectLocalMongo, disconnectMongo } from '../config/database';
 import { EquipmentModel } from '../models/Equipment';
 import { ApparatusModel } from '../models/Apparatus';
 import { ApparatusCategoryModel } from '../models/ApparatusCategory';
+import { BorrowingTransactionModel } from '../models/BorrowingTransaction';
+import { BorrowBatchModel } from '../models/BorrowBatch';
 
 async function main() {
   await connectLocalMongo();
@@ -29,6 +31,8 @@ async function main() {
     ['equipment', EquipmentModel],
     ['apparatus', ApparatusModel],
     ['apparatus categories', ApparatusCategoryModel],
+    ['borrowing transactions', BorrowingTransactionModel],
+    ['borrow batches', BorrowBatchModel],
   ] as const;
 
   for (const [label, model] of models) {

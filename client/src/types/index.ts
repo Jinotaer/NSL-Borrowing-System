@@ -9,7 +9,10 @@ export type UnitStatus =
   | 'LOST'
   | 'RETIRED';
 export type Condition = 'GOOD' | 'FAIR' | 'DAMAGED' | 'MISSING';
-export type TxnStatus = 'ACTIVE' | 'PARTIALLY_RETURNED' | 'COMPLETED' | 'CANCELLED';
+// One BorrowingTransaction is exactly one physical item. Partial returns are a
+// batch-level rollup, so an item transaction can only be open or settled.
+export type TxnStatus = 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+export type BatchStatus = 'ACTIVE' | 'PARTIALLY_RETURNED' | 'COMPLETED' | 'CANCELLED';
 /**
  * INDIVIDUAL mints one coded unit per physical piece. QUANTITY tracks a stock
  * balance and is not built yet, so the picker offers it disabled rather than
@@ -113,16 +116,33 @@ export interface Borrower {
   college: string; instructor?: string;
 }
 
+/** One physical item on one transaction. Each borrow line becomes its own TXN. */
 export interface BorrowingItem {
   itemKind: ItemKind; itemId: string; unitId: string;
   code: string; catalogCode: string; name: string;
-  quantity: number; conditionBefore: Condition; notes?: string; returnedQuantity: number;
+  conditionBefore: Condition; notes?: string;
+}
+
+/** The parent batch, trimmed to what a transaction read needs to show. */
+export interface BorrowBatchSummary {
+  batchId: string; borrowedAt: string; expectedReturnAt: string; itemCount: number;
+}
+
+export interface BorrowBatchRecord extends BorrowBatchSummary {
+  borrower: Borrower; processedBy: string;
 }
 
 export interface BorrowingTransaction {
-  transactionId: string; borrower: Borrower; items: BorrowingItem[];
+  transactionId: string; batchId: string; borrower: Borrower; item: BorrowingItem;
   borrowedAt: string; expectedReturnAt: string; returnedAt?: string;
   status: TxnStatus; processedBy: string;
+  /** Present on a single-transaction read; absent on list responses. */
+  batch?: BorrowBatchSummary | null;
+}
+
+export interface BorrowBatch extends BorrowBatchRecord {
+  status: BatchStatus;
+  transactions: BorrowingTransaction[];
 }
 
 // What a barcode scan resolves to: the catalog it belongs to, plus the exact unit.
@@ -153,6 +173,16 @@ export interface BarcodeLookup {
   apparatus: ScannedApparatus | null;
   borrowable: boolean;
   retired: boolean;
+}
+
+/** Returns-desk result: the scanned item plus its newest loan record, if any. */
+export interface ReturnLookup {
+  item: BarcodeLookup;
+  latestTransaction: {
+    transactionId: string;
+    status: TxnStatus;
+    returnedAt: string | null;
+  } | null;
 }
 
 export interface SyncStatus { pending: number; failed: number; conflict: number; lastSync: string | null; cloudConfigured: boolean }

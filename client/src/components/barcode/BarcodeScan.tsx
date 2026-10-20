@@ -10,25 +10,42 @@ import { TextInput } from '../ui/controls';
 import { ErrorBanner } from '../ui/states';
 import { StatusPill } from '../registry/StatusPill';
 
-// Shared scanner field: autofocus on mount, Enter submits (HID wedge), lookup
-// hits GET /inventory/barcode/:code and reports borrowability + reason. The
-// decoded string is the code printed on the label — EQ-#### for equipment,
-// APP-#### for apparatus.
-export function BarcodeScanInput({ onResult }: { onResult: (r: BarcodeLookup) => void }) {
+// Shared scanner field: autofocus on mount, Enter submits (HID wedge). The
+// caller supplies the lookup — returns uses the loan lookup so one scan
+// resolves the transaction instead of asking staff to type it.
+export function BarcodeScanInput<T>({
+  onResult,
+  lookup,
+  focusSignal,
+}: {
+  onResult: (r: T) => void;
+  lookup: (code: string) => Promise<T>;
+  /** Increment to put the cursor back in the scan field (e.g. after a return). */
+  focusSignal?: number;
+}) {
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const ref = useBarcodeScannerFocus<HTMLInputElement>();
   const mut = useMutation({
-    mutationFn: (code: string) => inventoryItemsApi.lookupBarcode(code),
+    mutationFn: lookup,
     onSuccess: (r) => {
       setError('');
       onResult(r);
       setValue('');
       ref.current?.focus();
     },
-    onError: (e) => setError(friendlyError(toError(e).code, toError(e).message)),
+    onError: (e) => {
+      setError(friendlyError(toError(e).code, toError(e).message));
+      // Clear the failed code so the next scan starts clean instead of
+      // appending to the previous value (HID scanners type at the cursor).
+      setValue('');
+      ref.current?.focus();
+    },
   });
   const submit = useBarcodeSubmit((code) => mut.mutate(code));
+  useEffect(() => {
+    if (focusSignal !== undefined) ref.current?.focus();
+  }, [focusSignal, ref]);
   return (
     <div className="rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5">
       <label htmlFor="barcode-scan" className="label flex items-center gap-2">

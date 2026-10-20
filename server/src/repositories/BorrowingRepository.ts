@@ -1,17 +1,43 @@
 import { ClientSession } from 'mongoose';
 import { BorrowingTransactionModel } from '../models/BorrowingTransaction';
+import { BorrowBatchModel } from '../models/BorrowBatch';
 
 export const BorrowingRepository = {
   create(data: Record<string, unknown>, session?: ClientSession) {
     return BorrowingTransactionModel.create([{ ...data }], { session }).then((r) => r[0]);
   },
+  createBatch(data: Record<string, unknown>, session?: ClientSession) {
+    return BorrowBatchModel.create([{ ...data }], { session }).then((r) => r[0]);
+  },
   findByTransactionId(transactionId: string, session?: ClientSession) {
     return BorrowingTransactionModel.findOne({ transactionId }).session(session || null).exec();
   },
-  // Overdue is DERIVED, never stored: outstanding items + past expectedReturnAt.
+  // Return-desk lookup: the exact unit is out on at most one active transaction.
+  // `item.unitId` is already indexed, so this is a single indexed query.
+  findActiveByUnit(unitId: string) {
+    return BorrowingTransactionModel.findOne({ 'item.unitId': unitId, status: 'ACTIVE' })
+      .sort({ borrowedAt: -1 })
+      .exec();
+  },
+  // Fallback for an already-returned item: newest record for the unit, whatever
+  // its status, so the desk can show the previous TXN instead of "no record".
+  findLatestByUnit(unitId: string) {
+    return BorrowingTransactionModel.findOne({ 'item.unitId': unitId })
+      .sort({ borrowedAt: -1, createdAt: -1 })
+      .exec();
+  },
+  findBatch(batchId: string, session?: ClientSession) {
+    return BorrowBatchModel.findOne({ batchId }).session(session || null).exec();
+  },
+  // Children of a batch, oldest first, so the receipt keeps the order in which
+  // staff scanned the items.
+  findByBatchId(batchId: string) {
+    return BorrowingTransactionModel.find({ batchId }).sort({ borrowedAt: 1, createdAt: 1 }).exec();
+  },
+  // Overdue is DERIVED, never stored: an ACTIVE item + past expectedReturnAt.
   findOverdue(now = new Date(), limit = 100) {
     return BorrowingTransactionModel.find({
-      status: { $in: ['ACTIVE', 'PARTIALLY_RETURNED'] },
+      status: 'ACTIVE',
       expectedReturnAt: { $lt: now },
     })
       .sort({ expectedReturnAt: 1 })
@@ -19,7 +45,7 @@ export const BorrowingRepository = {
       .exec();
   },
   findActive(limit = 100) {
-    return BorrowingTransactionModel.find({ status: { $in: ['ACTIVE', 'PARTIALLY_RETURNED'] } })
+    return BorrowingTransactionModel.find({ status: 'ACTIVE' })
       .sort({ borrowedAt: -1 })
       .limit(limit)
       .exec();

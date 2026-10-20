@@ -17,7 +17,6 @@ export interface ReturnRecordDoc extends Document {
   returnedItems: ReturnedItem[];
   returnedAt: Date;
   processedBy: string;
-  idReturned?: boolean;
   notes?: string;
   createdAt: Date;
 }
@@ -42,7 +41,6 @@ const returnSchema = new Schema<ReturnRecordDoc>(
     returnedItems: { type: [returnedItemSchema], required: true },
     returnedAt: { type: Date, default: Date.now },
     processedBy: { type: String, required: true },
-    idReturned: Boolean,
     notes: String,
   },
   { timestamps: { createdAt: true, updatedAt: false } },

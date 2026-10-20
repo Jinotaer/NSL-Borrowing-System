@@ -19,6 +19,7 @@ export const qk = {
   overview: ['inventory', 'overview'] as const,
   movements: (id: string, unitId?: string) => ['inventory', id, 'movements', unitId ?? 'all'] as const,
   txn: (id: string) => ['txn', id] as const,
+  batch: (id: string) => ['batch', id] as const,
   activeTxns: ['txns', 'active'] as const,
   overdueTxns: ['txns', 'overdue'] as const,
   returnedTxns: ['txns', 'returned'] as const,
@@ -129,19 +130,22 @@ export function useApparatusCategoryMutations() {
 export function useBorrowingMutations() {
   const qc = useQueryClient();
   const invalidate = useInvalidateInventory();
+  // A borrow touches transaction lists, the batch receipt, and every inventory
+  // view. Invalidating by prefix catches whichever batch pages are open.
+  const invalidateBorrowingViews = () => {
+    qc.invalidateQueries({ queryKey: ['txns'] });
+    qc.invalidateQueries({ queryKey: ['batch'] });
+    invalidate();
+  };
   const create = useMutation({
     mutationFn: borrowingApi.create,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.activeTxns });
-      invalidate();
-    },
+    onSuccess: invalidateBorrowingViews,
   });
   const returnItems = useMutation({
     mutationFn: ({ id, body }: { id: string; body: unknown }) => borrowingApi.returnItems(id, body),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.activeTxns });
-      qc.invalidateQueries({ queryKey: qk.overdueTxns });
-      invalidate();
+    onSuccess: (_data, { id }) => {
+      qc.invalidateQueries({ queryKey: qk.txn(id) });
+      invalidateBorrowingViews();
     },
   });
   return { create, returnItems };

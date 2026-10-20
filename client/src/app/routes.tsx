@@ -6,6 +6,7 @@ import { LoginPage } from '../pages/auth/LoginPage';
 import { DashboardPage } from '../pages/dashboard/DashboardPage';
 import { BorrowPage } from '../pages/borrowing/BorrowPage';
 import { BorrowDetailPage } from '../pages/borrowing/BorrowDetailPage';
+import { BatchDetailPage } from '../pages/borrowing/BatchDetailPage';
 import { ReturnsPage } from '../pages/returns/ReturnsPage';
 import { InventoryPage } from '../pages/inventory/InventoryPage';
 import { ReportsPage } from '../pages/reports/ReportsPage';
@@ -25,6 +26,8 @@ export const router = createBrowserRouter([
           { path: '/', element: <Navigate to="/dashboard" replace /> },
           { path: '/dashboard', element: <DashboardPage /> },
           { path: '/borrow', element: <BorrowPage /> },
+          // Static segment first: "batches" must not be read as a transactionId.
+          { path: '/borrow/batches/:batchId', element: <BatchDetailPage /> },
           { path: '/borrow/:transactionId', element: <BorrowDetailPage /> },
           { path: '/returns', element: <ReturnsPage /> },
           { path: '/returns/:transactionId', element: <ReturnsPage /> },

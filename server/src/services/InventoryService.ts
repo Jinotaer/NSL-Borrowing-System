@@ -17,10 +17,9 @@ export const InventoryService = {
     ]);
     let borrowedItems = 0;
     for (const t of activeTxns as any[]) {
-      for (const i of t.items) {
-        const outstanding = i.quantity - (i.returnedQuantity || 0);
-        if (outstanding > 0) borrowedItems += 1;
-      }
+      // One BorrowingTransaction is one physical unit. Counting active
+      // transactions is therefore the same as counting items out on loan.
+      if (t.status === 'ACTIVE') borrowedItems += 1;
     }
     return {
       totalEquipment: equipment,

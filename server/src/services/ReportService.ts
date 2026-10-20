@@ -1,13 +1,15 @@
 import { BorrowingTransactionModel } from '../models/BorrowingTransaction';
+import { BorrowBatchModel } from '../models/BorrowBatch';
 import { EquipmentModel } from '../models/Equipment';
 import { ApparatusModel } from '../models/Apparatus';
 import { ConditionLogModel } from '../models/ConditionLog';
 import ExcelJS from 'exceljs';
 
-// All reports aggregate from stored records — no hardcoded values.
+// All reports aggregate from stored records -- no hardcoded values.
 export const ReportService = {
-  // Totals count physical items (units) rather than catalog rows — the lab owns
-  // nine microscopes, not one "microscope" catalog.
+  // Totals count physical items (units) rather than catalog rows -- the lab owns
+  // nine microscopes, not one "microscope" catalog. One BorrowingTransaction is
+  // one physical item, so counting active transactions counts items out.
   async summary() {
     const now = new Date();
     const [equipmentAgg, apparatusAgg, active, overdue] = await Promise.all([
@@ -20,8 +22,8 @@ export const ReportService = {
         { $project: { total: { $size: { $ifNull: ['$units', []] } } } },
         { $group: { _id: null, total: { $sum: '$total' } } },
       ]),
-      BorrowingTransactionModel.countDocuments({ status: { $in: ['ACTIVE', 'PARTIALLY_RETURNED'] } }),
-      BorrowingTransactionModel.countDocuments({ status: { $in: ['ACTIVE', 'PARTIALLY_RETURNED'] }, expectedReturnAt: { $lt: now } }),
+      BorrowingTransactionModel.countDocuments({ status: 'ACTIVE' }),
+      BorrowingTransactionModel.countDocuments({ status: 'ACTIVE', expectedReturnAt: { $lt: now } }),
     ]);
     return {
       totalEquipment: equipmentAgg[0]?.total ?? 0,
@@ -32,9 +34,8 @@ export const ReportService = {
     };
   },
   // Grouped by the catalog record so a lab sees "this microscope type is the
-  // most borrowed". A borrow line carries itemKind + itemId (the catalog), so
-  // grouping on `$items.equipmentId` — as this once did — collapses every line
-  // into one null bucket. Names are resolved in JS rather than with two
+  // most borrowed". One transaction now carries `item` directly, so there is no
+  // array to unwind. Names are resolved in JS rather than with two
   // cross-collection $lookups, which keeps the pipeline readable.
   async mostBorrowed(limit = 10) {
     const grouped = await BorrowingTransactionModel.aggregate<{
@@ -42,12 +43,11 @@ export const ReportService = {
       timesBorrowed: number;
       totalQty: number;
     }>([
-      { $unwind: '$items' },
       {
         $group: {
-          _id: { itemKind: '$items.itemKind', itemId: '$items.itemId' },
+          _id: { itemKind: '$item.itemKind', itemId: '$item.itemId' },
           timesBorrowed: { $sum: 1 },
-          totalQty: { $sum: '$items.quantity' },
+          totalQty: { $sum: 1 },
         },
       },
       { $sort: { timesBorrowed: -1 } },
@@ -69,15 +69,17 @@ export const ReportService = {
       return {
         itemKind: g._id.itemKind,
         itemId: g._id.itemId,
-        code: hit?.code ?? '—',
+        code: hit?.code ?? '--',
         name: hit?.name ?? 'Unknown item',
         timesBorrowed: g.timesBorrowed,
         totalQty: g.totalQty,
       };
     });
   },
+  // Borrowing events per month: one row per batch, not per item. The batch is
+  // the thing staff think of as "a borrowing".
   borrowingByMonth(year: number) {
-    return BorrowingTransactionModel.aggregate([
+    return BorrowBatchModel.aggregate([
       { $match: { borrowedAt: { $gte: new Date(year, 0, 1), $lt: new Date(year + 1, 0, 1) } } },
       { $group: { _id: { $month: '$borrowedAt' }, count: { $sum: 1 } } },
       { $sort: { _id: 1 } },
@@ -91,7 +93,7 @@ export const ReportService = {
   },
   overdueList(limit = 100) {
     return BorrowingTransactionModel.find({
-      status: { $in: ['ACTIVE', 'PARTIALLY_RETURNED'] },
+      status: 'ACTIVE',
       expectedReturnAt: { $lt: new Date() },
     }).sort({ expectedReturnAt: 1 }).limit(limit);
   },
@@ -100,19 +102,28 @@ export const ReportService = {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Borrowing History');
     ws.columns = [
-      { header: 'Transaction ID', key: 'transactionId', width: 38 },
+      { header: 'Transaction ID', key: 'transactionId', width: 16 },
+      { header: 'Batch', key: 'batchId', width: 16 },
       { header: 'Borrower', key: 'borrower', width: 24 },
       { header: 'ID Number', key: 'idNumber', width: 16 },
-      { header: 'Items', key: 'items', width: 10 },
+      { header: 'Item', key: 'item', width: 30 },
       { header: 'Borrowed At', key: 'borrowedAt', width: 20 },
       { header: 'Expected Return', key: 'expected', width: 20 },
-      { header: 'Status', key: 'status', width: 18 },
+      { header: 'Returned At', key: 'returnedAt', width: 20 },
+      { header: 'Status', key: 'status', width: 14 },
     ];
     for (const t of txns) {
+      const item = (t as any).item;
       ws.addRow({
-        transactionId: t.transactionId, borrower: (t.borrower as any)?.fullName,
-        idNumber: (t.borrower as any)?.studentId, items: t.items.length,
-        borrowedAt: t.borrowedAt, expected: t.expectedReturnAt, status: t.status,
+        transactionId: t.transactionId,
+        batchId: t.batchId,
+        borrower: (t.borrower as any)?.fullName,
+        idNumber: (t.borrower as any)?.studentId,
+        item: item ? `${item.code} - ${item.name}` : '',
+        borrowedAt: t.borrowedAt,
+        expected: t.expectedReturnAt,
+        returnedAt: t.returnedAt,
+        status: t.status,
       });
     }
     return Buffer.from(await wb.xlsx.writeBuffer());

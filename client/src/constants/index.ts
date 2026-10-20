@@ -1,4 +1,4 @@
-import type { TxnStatus, UnitStatus, CatalogStatus } from '../types';
+import type { BatchStatus, TxnStatus, UnitStatus, CatalogStatus } from '../types';
 
 // Status → badge vocabulary. Text + icon always; never color alone.
 export const UNIT_STATUS_META: Record<UnitStatus, { label: string; classes: string; borrowable: boolean; hint: string }> = {
@@ -20,10 +20,15 @@ export const CATALOG_STATUS_META: Record<CatalogStatus, { label: string; classes
 };
 
 export const TXN_STATUS_META: Record<TxnStatus, { label: string; classes: string }> = {
-  ACTIVE: { label: 'Active', classes: 'bg-amber-100 text-amber-900' },
-  PARTIALLY_RETURNED: { label: 'Partially returned', classes: 'bg-orange-100 text-orange-800' },
+  ACTIVE: { label: 'Borrowed', classes: 'bg-amber-100 text-amber-900' },
   COMPLETED: { label: 'Returned', classes: 'bg-blue-100 text-blue-800' },
   CANCELLED: { label: 'Cancelled', classes: 'bg-slate-200 text-slate-600' },
+};
+
+// The batch rollup adds the one status an item can never have on its own.
+export const BATCH_STATUS_META: Record<BatchStatus, { label: string; classes: string }> = {
+  ...TXN_STATUS_META,
+  PARTIALLY_RETURNED: { label: 'Partially returned', classes: 'bg-orange-100 text-orange-800' },
 };
 
 // Borrower vocabulary. Hard-coded because it mirrors the university's academic
@@ -60,6 +65,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   INVALID_QUANTITY: 'The number of items is invalid.',
   RETURN_EXCEEDS_BORROWED: 'Return quantity exceeds the outstanding quantity.',
   TRANSACTION_NOT_FOUND: 'Transaction not found.',
+  BATCH_NOT_FOUND: 'Borrow batch not found.',
   INVALID_BARCODE: 'That code is not an item label. Scan the barcode sticker on the item itself.',
   FORBIDDEN: 'You do not have permission to do that.',
   SYNC_FAILED: 'Saved locally — cloud synchronization is pending.',

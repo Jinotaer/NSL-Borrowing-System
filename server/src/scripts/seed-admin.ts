@@ -20,19 +20,31 @@ async function main() {
   await mongoose.connect(env.LOCAL_MONGODB_URI);
   const existing = await UserModel.findOne({ role: 'ADMIN' });
   if (existing) {
-    if (existing.email && existing.email.toLowerCase() === email) {
-      console.log(`Admin already has email: ${existing.email} (${existing.publicId})`);
-      await mongoose.disconnect();
-      return;
+    let updated = false;
+    if (email && existing.email !== email) {
+      const clash = await UserModel.findOne({ email });
+      if (clash && clash.publicId !== existing.publicId) {
+        console.error(`Email ${email} is already used by another account.`);
+        process.exit(1);
+      }
+      existing.email = email;
+      updated = true;
     }
-    const clash = await UserModel.findOne({ email });
-    if (clash && clash.publicId !== existing.publicId) {
-      console.error(`Email ${email} is already used by another account.`);
-      process.exit(1);
+    if (password && password.length >= 8) {
+      existing.passwordHash = await hashPassword(password);
+      updated = true;
+      console.log(`Admin password updated.`);
     }
-    existing.email = email;
-    await existing.save();
-    console.log(`Admin email set: ${existing.email} (${existing.publicId})`);
+    if (idNumber && existing.idNumber !== idNumber) {
+      existing.idNumber = idNumber;
+      updated = true;
+    }
+    if (updated) {
+      await existing.save();
+      console.log(`Admin updated: ${existing.email} (${existing.publicId})`);
+    } else {
+      console.log(`Admin already exists: ${existing.email} (${existing.publicId})`);
+    }
     await mongoose.disconnect();
     return;
   }

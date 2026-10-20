@@ -1,10 +1,10 @@
 import { Schema, model, Document } from 'mongoose';
 import { BorrowerSnapshot, TxnStatus, Condition } from '../types/domain';
 
-// A borrow line points at ONE physical unit. `itemId` is the catalog record
-// (equipmentId or apparatusId) so history groups by what was borrowed; `unitId`
-// identifies which specific item is out. Both registries are borrowable, so the
-// line is tagged with itemKind and carries a snapshot of the unit's own code.
+// ONE transaction is ONE physical unit. Staff return it as a single action;
+// the borrow action that produced it is a BorrowBatch, which groups these.
+// `itemId` is the catalog record (equipmentId or apparatusId) so history groups
+// by what was borrowed; `unitId` identifies the exact item that is out.
 export interface BorrowingItem {
   itemKind: 'EQUIPMENT' | 'APPARATUS';
   itemId: string; // catalog record this unit belongs to
@@ -12,16 +12,15 @@ export interface BorrowingItem {
   code: string; // snapshot of the UNIT code at borrow time (EQ-0001)
   catalogCode: string; // snapshot of the catalog code (EQG-0001), for the receipt
   name: string; // snapshot, so history survives later renames
-  quantity: number; // always 1 (one physical item per line)
   conditionBefore: Condition;
   notes?: string;
-  returnedQuantity: number; // runs 0 -> quantity across partial returns
 }
 
 export interface BorrowingTransactionDoc extends Document {
-  transactionId: string; // UUID
+  transactionId: string; // TXN-00001
+  batchId: string; // BRW-00001
   borrower: BorrowerSnapshot;
-  items: BorrowingItem[];
+  item: BorrowingItem;
   borrowedAt: Date;
   expectedReturnAt: Date;
   returnedAt?: Date;
@@ -41,10 +40,8 @@ const itemSchema = new Schema<BorrowingItem>(
     code: { type: String, required: true },
     catalogCode: { type: String, required: true },
     name: { type: String, required: true },
-    quantity: { type: Number, required: true, min: 1 },
     conditionBefore: { type: String, enum: ['GOOD', 'FAIR', 'DAMAGED', 'MISSING'], default: 'GOOD' },
     notes: String,
-    returnedQuantity: { type: Number, default: 0, min: 0 },
   },
   { _id: false },
 );
@@ -52,6 +49,7 @@ const itemSchema = new Schema<BorrowingItem>(
 const txnSchema = new Schema<BorrowingTransactionDoc>(
   {
     transactionId: { type: String, required: true, unique: true },
+    batchId: { type: String, required: true, index: true },
     borrower: {
       borrowerType: { type: String, enum: ['STUDENT', 'FACULTY'], required: true },
       studentId: { type: String, required: true, index: true },
@@ -61,13 +59,13 @@ const txnSchema = new Schema<BorrowingTransactionDoc>(
       college: { type: String, required: true },
       instructor: String,
     },
-    items: { type: [itemSchema], validate: [(v: unknown[]) => v.length > 0, 'At least one item required'] },
+    item: { type: itemSchema, required: true },
     borrowedAt: { type: Date, default: Date.now, index: true },
     expectedReturnAt: { type: Date, required: true, index: true },
     returnedAt: Date,
     status: {
       type: String,
-      enum: ['ACTIVE', 'PARTIALLY_RETURNED', 'COMPLETED', 'CANCELLED'],
+      enum: ['ACTIVE', 'COMPLETED', 'CANCELLED'],
       default: 'ACTIVE',
       index: true,
     },
@@ -79,8 +77,9 @@ const txnSchema = new Schema<BorrowingTransactionDoc>(
 );
 
 // transactionId (unique:true) and borrower.studentId (index:true)
-// above already create their indexes — do not redeclare them here.
+// above already create their indexes -- do not redeclare them here.
 txnSchema.index({ status: 1, expectedReturnAt: 1 });
+txnSchema.index({ batchId: 1, borrowedAt: 1 });
 
 export const BorrowingTransactionModel = model<BorrowingTransactionDoc>(
   'BorrowingTransaction',

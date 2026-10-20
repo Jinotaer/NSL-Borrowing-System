@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -11,6 +11,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  X,
 } from "lucide-react";
 import labIllustration from "../../assets/icon.png";
 import logo from "../../assets/logo.png";
@@ -28,6 +29,15 @@ export function LoginPage() {
   const [mode, setMode] = useState<"login" | "forgot">("login");
   const [notice, setNotice] = useState("");
   const [forgotEmail, setForgotEmail] = useState("");
+
+  // Automatically dismiss the error popup after 6 seconds
+  useEffect(() => {
+    if (!serverError) return;
+    const timer = setTimeout(() => {
+      setServerError("");
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [serverError]);
 
   const {
     register,
@@ -221,21 +231,6 @@ export function LoginPage() {
               )}
             </div>
 
-            {/* Server Error Alert */}
-            {serverError && (
-              <div
-                role="alert"
-                className="mb-5 flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 shadow-sm"
-              >
-                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
-                <div className="space-y-0.5">
-                  <p className="font-semibold text-rose-900">
-                    Sign-in Verification Error
-                  </p>
-                  <p className="leading-relaxed text-rose-700">{serverError}</p>
-                </div>
-              </div>
-            )}
 
             {/* Success Notice */}
             {mode === "login" && notice && (
@@ -390,6 +385,31 @@ export function LoginPage() {
           </div>
         </div>
       </div>
+
+      {/* Bottom-right Sign-in Verification Error Pop-up */}
+      {serverError && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="fixed bottom-6 right-6 z-50 flex max-w-sm items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50/95 p-4 text-xs text-rose-900 shadow-xl backdrop-blur-sm transition-all duration-200 animate-in fade-in slide-in-from-bottom-5"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+          <div className="flex-1 space-y-0.5 pr-2">
+            <p className="font-semibold text-rose-900 text-sm">
+              Sign-in Verification Error
+            </p>
+            <p className="leading-relaxed text-rose-700">{serverError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setServerError("")}
+            className="rounded-lg p-1 text-rose-400 hover:bg-rose-100 hover:text-rose-700 transition-colors -mr-1 -mt-1"
+            aria-label="Dismiss error"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

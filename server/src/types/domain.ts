@@ -17,7 +17,10 @@ export type UnitStatus =
   | 'LOST'
   | 'RETIRED';
 export type Condition = 'GOOD' | 'FAIR' | 'DAMAGED' | 'MISSING';
-export type TxnStatus = 'ACTIVE' | 'PARTIALLY_RETURNED' | 'COMPLETED' | 'CANCELLED';
+// One BorrowingTransaction is exactly one physical item, so it can only be
+// active, settled, or cancelled. Partial returns belong to the batch rollup.
+export type TxnStatus = 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+export type BatchStatus = 'ACTIVE' | 'PARTIALLY_RETURNED' | 'COMPLETED' | 'CANCELLED';
 export type BorrowerType = 'STUDENT' | 'FACULTY';
 export type MovementType =
   | 'INITIAL_STOCK' | 'BORROW' | 'RETURN' | 'DAMAGED' | 'LOST' | 'ADJUSTMENT' | 'RETIRED';

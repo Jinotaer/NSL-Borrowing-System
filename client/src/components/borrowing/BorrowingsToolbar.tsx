@@ -11,28 +11,27 @@ interface BorrowingsToolbarProps {
   onReset: () => void;
 }
 
-const SCOPES: { value: BorrowScope; label: string; dot: string }[] = [
-  { value: 'ACTIVE', label: 'Borrow', dot: 'bg-amber-500' },
+const SCOPES: { value: BorrowScope; label: string; dot?: string }[] = [
+  { value: 'ALL', label: 'All' },
+  { value: 'ACTIVE', label: 'Borrowed', dot: 'bg-amber-500' },
   { value: 'OVERDUE', label: 'Overdue', dot: 'bg-red-500' },
-  { value: 'RETURNED', label: 'Return', dot: 'bg-blue-500' },
+  { value: 'RETURNED', label: 'Returned', dot: 'bg-blue-500' },
 ];
 
-// Same shape as UsersToolbar: search and Reset on the left, the segmented scope
-// switch on the right. Overdue carries a count so a staff member can see the size
-// of the problem without switching tabs.
 export function BorrowingsToolbar({
   search, onSearchChange, scope, onScopeChange, overdueCount, filtered, onReset,
 }: BorrowingsToolbarProps) {
   return (
-    <div className="border-b border-neutral-100 p-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+    <div className="space-y-4 p-5 pb-0">
+      <h2 className="text-lg font-bold text-slate-900">Borrowing List</h2>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-1 flex-wrap items-center gap-2.5">
           <div className="relative w-full sm:w-80">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" aria-hidden />
             <input
               type="text"
               aria-label="Search borrowings"
-              placeholder="Search borrower, ID, item code or transaction…"
+              placeholder="Search guest, ID, room..."
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
               autoComplete="off"
@@ -63,7 +62,7 @@ export function BorrowingsToolbar({
         </div>
 
         <div
-          className="inline-flex items-center rounded-xl border border-neutral-200/80 bg-neutral-100 p-1"
+          className="inline-flex items-center gap-1 rounded-xl border border-neutral-200/80 bg-neutral-50 p-1"
           role="radiogroup"
           aria-label="Filter borrowings by status"
         >
@@ -76,11 +75,13 @@ export function BorrowingsToolbar({
                 role="radio"
                 aria-checked={active}
                 onClick={() => onScopeChange(s.value)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                  active ? 'bg-white text-neutral-900' : 'text-neutral-600 hover:text-neutral-900'
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 ${
+                  active
+                    ? 'bg-white text-neutral-900 shadow-sm'
+                    : 'text-neutral-500 hover:text-neutral-800'
                 }`}
               >
-                <span className={`h-2 w-2 rounded-full ${s.dot}`} aria-hidden="true" />
+                {s.dot && <span className={`h-2 w-2 rounded-full ${s.dot}`} aria-hidden="true" />}
                 <span>{s.label}</span>
                 {s.value === 'OVERDUE' && overdueCount > 0 && (
                   <span className="tnum font-bold text-red-700">{overdueCount}</span>

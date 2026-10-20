@@ -1,44 +1,39 @@
-import type { BorrowingItem, BorrowingTransaction } from '../types';
+import type { BatchStatus, BorrowingTransaction, TxnStatus } from '../types';
 
-type ReturnLine = Pick<BorrowingItem, 'quantity' | 'returnedQuantity'>;
-type ReturnState = Pick<BorrowingTransaction, 'status'> & { items: ReturnLine[] };
-
-/** What is still out for one borrowed unit. */
-export function outstandingQuantity(item: ReturnLine): number {
-  return Math.max(0, item.quantity - (item.returnedQuantity || 0));
-}
-
-/** Total physical units still outstanding on a transaction. */
-export function outstandingUnits(transaction: { items: ReturnLine[] } | null | undefined): number {
-  return transaction?.items.reduce((sum, item) => sum + outstandingQuantity(item), 0) ?? 0;
-}
+type TxnState = Pick<BorrowingTransaction, 'status'>;
 
 /**
  * A settled transaction is history, not a return job. The server status is the
- * authority; the outstanding count is a fallback for a stale/incomplete record.
+ * authority; the outstanding count below is a mirror of it.
  */
-export function isTransactionSettled(transaction: ReturnState | null | undefined): boolean {
+export function isTransactionSettled(transaction: TxnState | null | undefined): boolean {
   if (!transaction) return false;
-  return (
-    transaction.status === 'COMPLETED' ||
-    transaction.status === 'CANCELLED' ||
-    outstandingUnits(transaction) === 0
-  );
+  return transaction.status === 'COMPLETED' || transaction.status === 'CANCELLED';
 }
 
-/** Only an open transaction with units still out may offer the return flow. */
-export function canProcessReturn(transaction: ReturnState | null | undefined): boolean {
-  if (!transaction) return false;
-  return (
-    (transaction.status === 'ACTIVE' || transaction.status === 'PARTIALLY_RETURNED') &&
-    outstandingUnits(transaction) > 0
-  );
+/** Only an active item transaction may be handed back. */
+export function canProcessReturn(transaction: TxnState | null | undefined): boolean {
+  return !!transaction && transaction.status === 'ACTIVE';
 }
 
-/** Remaining units after the just-submitted return, without re-reading stale cache. */
-export function remainingAfterReturn(
-  transaction: { items: ReturnLine[] } | null | undefined,
-  returnedNow: number,
-): number {
-  return Math.max(0, outstandingUnits(transaction) - Math.max(0, returnedNow));
+/** Each transaction is one physical unit: 1 while active, 0 once settled. */
+export function outstandingUnits(transaction: TxnState | null | undefined): number {
+  return transaction?.status === 'ACTIVE' ? 1 : 0;
+}
+
+/**
+ * Roll a batch's child statuses into the receipt-level label. The server
+ * computes the same value on read; this mirror keeps the client honest when a
+ * response is missing the derived field.
+ */
+export function batchStatusOf(statuses: TxnStatus[]): BatchStatus {
+  if (statuses.length === 0) return 'CANCELLED';
+  if (statuses.every((s) => s === 'CANCELLED')) return 'CANCELLED';
+  if (statuses.every((s) => s === 'COMPLETED')) return 'COMPLETED';
+  if (statuses.some((s) => s === 'COMPLETED')) return 'PARTIALLY_RETURNED';
+  return 'ACTIVE';
+}
+
+export function batchStatusOfTransactions(transactions: TxnState[]): BatchStatus {
+  return batchStatusOf(transactions.map((t) => t.status));
 }

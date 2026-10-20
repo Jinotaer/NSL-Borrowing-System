@@ -69,16 +69,14 @@ export const borrowingSchema = z.object({
   borrower: borrowerSchema,
   items: z.array(cartItemSchema).min(1, 'Add at least one item'),
   expectedReturnAt: z.string().min(1, 'Expected return date is required'),
-  idSurrendered: z.boolean(),
 });
 
+// A return names only what happened to the item: the transaction already
+// identifies the single physical object being handed back.
 export const returnItemSchema = z.object({
-  itemKind: z.enum(['EQUIPMENT', 'APPARATUS']),
-  itemId: z.string().min(1),
-  unitId: z.string().min(1),
-  quantity: z.number().int().min(0),
   conditionAfter: z.enum(['GOOD', 'FAIR', 'DAMAGED', 'MISSING']),
-  note: z.string().optional(),
+  note: z.string().max(500).optional(),
+  notes: z.string().max(1000).optional(),
 });
 
 // Registering a catalog: the NAME only. `code` is server-generated (EQG-#### /

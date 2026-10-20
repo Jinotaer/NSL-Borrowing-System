@@ -20,7 +20,7 @@ import { EmptyState, TableSkeleton, ErrorBanner } from '../../components/ui/stat
 import { Pagination } from '../../components/ui/Pagination';
 import { StatusPill } from '../../components/registry/StatusPill';
 import { useBarcodeScannerFocus } from '../../hooks/useBarcodeScanner';
-import { BorrowingsTable, unitCount } from '../../components/borrowing/BorrowingsTable';
+import { BorrowingsTable } from '../../components/borrowing/BorrowingsTable';
 import { BorrowingsToolbar } from '../../components/borrowing/BorrowingsToolbar';
 import {
   PAGE_SIZES,
@@ -40,7 +40,6 @@ const FIELD_LABELS: Record<string, string> = {
   'body.borrower.college': 'College',
   'body.borrower.instructor': 'Instructor',
   'body.expectedReturnAt': 'Expected return date',
-  'body.idSurrendered': 'ID surrendered',
   'body.items': 'Items',
 };
 const fieldLabel = (field: string) => FIELD_LABELS[field] ?? field;
@@ -57,7 +56,7 @@ const localDateTimeMin = () => {
 export function BorrowPage() {
   const [wizardOpen, setWizardOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [scope, setScope] = useState<BorrowScope>('ACTIVE');
+  const [scope, setScope] = useState<BorrowScope>('ALL');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [sortField, setSortField] = useState<BorrowSortField>('due');
@@ -77,14 +76,26 @@ export function BorrowPage() {
     queryFn: borrowingApi.returned,
   });
 
-  // Scope drives which list is shown: active borrowings, overdue, or returned.
-  const source =
-    scope === 'OVERDUE'
-      ? overdueTxns
-      : scope === 'RETURNED'
-      ? returnedTxns
-      : activeTxns;
-  const raw: BorrowingTransaction[] = source.data ?? [];
+  // Scope drives which list is shown: all, active borrowings, overdue, or returned.
+  const raw: BorrowingTransaction[] = useMemo(() => {
+    if (scope === 'ALL') {
+      const all = [
+        ...(activeTxns.data ?? []),
+        ...(overdueTxns.data ?? []),
+        ...(returnedTxns.data ?? []),
+      ];
+      // Deduplicate: overdue items also appear in the active list.
+      const seen = new Set<string>();
+      return all.filter((t) => {
+        if (seen.has(t.transactionId)) return false;
+        seen.add(t.transactionId);
+        return true;
+      });
+    }
+    if (scope === 'OVERDUE') return overdueTxns.data ?? [];
+    if (scope === 'RETURNED') return returnedTxns.data ?? [];
+    return activeTxns.data ?? [];
+  }, [scope, activeTxns.data, overdueTxns.data, returnedTxns.data]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -95,8 +106,9 @@ export function BorrowPage() {
       if (t.transactionId?.toLowerCase().includes(q)) return true;
       if (t.borrower.college?.toLowerCase().includes(q)) return true;
       if (t.borrower.course?.toLowerCase().includes(q)) return true;
-      return t.items.some(
-        (i) => i.code?.toLowerCase().includes(q) || i.name?.toLowerCase().includes(q)
+      if (t.batchId?.toLowerCase().includes(q)) return true;
+      return (
+        t.item.code?.toLowerCase().includes(q) || t.item.name?.toLowerCase().includes(q)
       );
     });
   }, [raw, search]);
@@ -109,7 +121,7 @@ export function BorrowPage() {
       else if (sortField === 'college') cmp = (a.borrower.college || '').localeCompare(b.borrower.college || '');
       else if (sortField === 'transaction') cmp = a.transactionId.localeCompare(b.transactionId);
       else if (sortField === 'due') cmp = new Date(a.expectedReturnAt).getTime() - new Date(b.expectedReturnAt).getTime();
-      else if (sortField === 'units') cmp = unitCount(a) - unitCount(b);
+      else if (sortField === 'item') cmp = a.item.code.localeCompare(b.item.code);
       return sortOrder === 'asc' ? cmp : -cmp;
     });
   }, [filteredRows, sortField, sortOrder]);
@@ -164,7 +176,7 @@ export function BorrowPage() {
         </Button>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white">
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-none">
         <BorrowingsToolbar
           search={search}
           onSearchChange={(v) => { setSearch(v); setPage(1); }}
@@ -246,7 +258,7 @@ function BorrowWizard({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState<Step>('borrower');
   const [borrower, setBorrower] = useState<BorrowerInput | null>(null);
   const [due, setDue] = useState('');
-  const [doneId, setDoneId] = useState('');
+  const [done, setDone] = useState<null | { batchId: string; transactions: BorrowingTransaction[] }>(null);
   const [savedOfflineNote, setSavedOfflineNote] = useState(false);
   const [error, setError] = useState('');
   const items = useTransactionStore((s) => s.items);
@@ -257,15 +269,15 @@ function BorrowWizard({ onClose }: { onClose: () => void }) {
 
   const create = useMutation({
     mutationFn: borrowingApi.create,
-    onSuccess: (txn: any) => {
+    onSuccess: (result) => {
       qc.invalidateQueries({ queryKey: ['txns'] });
       qc.invalidateQueries({ queryKey: ['inventory'] });
       qc.invalidateQueries({ queryKey: ['equipment'] });
-      setDoneId(txn.transactionId);
+      setDone({ batchId: result.batch.batchId, transactions: result.transactions });
       setStep('done');
       setSavedOfflineNote(true); // local-first: cloud sync follows via queue
       clear();
-      push({ kind: 'success', title: 'Borrowing transaction created.' });
+      push({ kind: 'success', title: 'Borrowing recorded.' });
     },
     onError: (e) => {
       const n = toError(e);
@@ -321,18 +333,39 @@ function BorrowWizard({ onClose }: { onClose: () => void }) {
               onConfirm={() => {
                 if (!due) { setError('Set the expected return date.'); return; }
                 setError('');
-                create.mutate({ borrower, items: items.map((i) => ({ itemKind: i.itemKind, itemId: i.itemId, unitId: i.unitId, quantity: i.quantity, conditionBefore: i.conditionBefore, notes: i.notes })), expectedReturnAt: new Date(due).toISOString(), idSurrendered: false });
+                create.mutate({
+                  borrower,
+                  items: items.map((i) => ({
+                    itemKind: i.itemKind,
+                    itemId: i.itemId,
+                    unitId: i.unitId,
+                    conditionBefore: i.conditionBefore,
+                    notes: i.notes,
+                  })),
+                  expectedReturnAt: new Date(due).toISOString(),
+                });
               }} />
           )}
-          {step === 'done' && (
+          {step === 'done' && done && (
             <div className="rounded-xl border border-neutral-200/90 bg-white p-8 text-center">
               <h2 className="text-xl font-bold text-ink">Borrowing successful</h2>
-              <p className="tnum mt-1 font-mono text-sm text-slate-500">Transaction: {doneId}</p>
+              <p className="tnum mt-1 font-mono text-sm text-slate-500">Batch: {done.batchId}</p>
+              <ul className="mx-auto mt-4 max-w-md space-y-1.5 text-left">
+                {done.transactions.map((t) => (
+                  <li key={t.transactionId} className="flex items-center justify-between gap-3 rounded-lg border border-neutral-100 px-3 py-2 text-xs">
+                    <span className="min-w-0 truncate">
+                      <span className="font-mono text-neutral-500 tnum">{t.item.code}</span>{' '}
+                      <span className="font-medium text-neutral-900">{t.item.name}</span>
+                    </span>
+                    <span className="shrink-0 font-mono font-semibold text-neutral-800 tnum">{t.transactionId}</span>
+                  </li>
+                ))}
+              </ul>
               {savedOfflineNote && <p className="mx-auto mt-3 max-w-md rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-900">Saved locally. Cloud synchronization follows automatically — this is not a failure.</p>}
               <div className="mt-5 flex flex-wrap justify-center gap-2">
-                <Button variant="secondary" onClick={() => electron()?.print()}><Printer className="h-4 w-4" /> Print receipt</Button>
-                <Button variant="secondary" onClick={() => { setStep('borrower'); setBorrower(null); }}>New borrowing</Button>
-                <Button onClick={() => nav(`/borrow/${doneId}`)}>View transaction</Button>
+                {/* <Button variant="secondary" onClick={() => electron()?.print()}><Printer className="h-4 w-4" /> Print receipt</Button> */}
+                <Button variant="secondary" onClick={() => { setStep('borrower'); setBorrower(null); setDone(null); setDue(''); }}>New borrowing</Button>
+                <Button onClick={() => nav(`/borrow/batches/${done.batchId}`)}>View batch</Button>
                 <Button variant="secondary" onClick={onClose}>Close</Button>
               </div>
             </div>
@@ -364,10 +397,10 @@ function BorrowerForm({ initial, onNext }: { initial: BorrowerInput | null; onNe
           </Select>
         </Field>
         <Field label="Full name" htmlFor="b-name" error={errors.fullName?.message}>
-          <TextInput id="b-name" {...register('fullName')} autoComplete="off" />
+          <TextInput id="b-name" {...register('fullName')} autoComplete="off" placeholder='Ex. Juan Dela Cruz'/>
         </Field>
         <Field label={isFaculty ? 'Employee ID number' : 'Student ID number'} htmlFor="b-student-id" error={errors.studentId?.message}>
-          <TextInput id="b-student-id" {...register('studentId')} className="tnum" autoComplete="off" />
+          <TextInput id="b-student-id" {...register('studentId')} className="tnum" autoComplete="off" placeholder='Ex. 23012345' />
         </Field>
         <Field label="College" htmlFor="b-college" error={errors.college?.message}>
           <Select id="b-college" {...register('college')}>
@@ -375,7 +408,7 @@ function BorrowerForm({ initial, onNext }: { initial: BorrowerInput | null; onNe
           </Select>
         </Field>
         <Field label="Course / program" htmlFor="b-course" error={errors.course?.message}>
-          <TextInput id="b-course" {...register('course')} autoComplete="off" />
+          <TextInput id="b-course" {...register('course')} autoComplete="off" placeholder='Ex. BS in Physics'/>
         </Field>
         <Field label="Year level" htmlFor="b-year" error={errors.yearLevel?.message}>
           <Select id="b-year" {...register('yearLevel')}>
@@ -782,7 +815,6 @@ function ReviewStep({ borrower, due, setDue, busy, onBack, onConfirm }: {
                 <TableHead>Item</TableHead>
                 <TableHead>Code</TableHead>
                 <TableHead>Condition</TableHead>
-                <TableHead className="text-center">Qty</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -796,9 +828,6 @@ function ReviewStep({ borrower, due, setDue, busy, onBack, onConfirm }: {
                   </TableCell>
                   <TableCell className="text-xs text-neutral-600">
                     {i.conditionBefore === 'FAIR' ? 'Fair' : 'Good'}
-                  </TableCell>
-                  <TableCell className="tnum font-medium text-neutral-900 text-center text-xs sm:text-sm">
-                    {i.quantity}
                   </TableCell>
                 </TableRow>
               ))}
@@ -824,7 +853,7 @@ function ReviewStep({ borrower, due, setDue, busy, onBack, onConfirm }: {
           />
         </Field>
         <p className="mt-1.5 text-xs text-neutral-500">
-          The borrower must return all listed equipment and apparatus on or before this time.
+          This due date and time applies to every item in the batch.
         </p>
       </div>
 

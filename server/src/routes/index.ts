@@ -33,6 +33,11 @@ router.post('/borrowings', requireRole('STAFF', 'ADMIN'), validate(createBorrowi
 router.get('/borrowings/active', requireRole('STAFF', 'ADMIN'), BorrowingController.active);
 router.get('/borrowings/overdue', requireRole('STAFF', 'ADMIN'), BorrowingController.overdue);
 router.get('/borrowings/returned', requireRole('STAFF', 'ADMIN'), BorrowingController.returned);
+// Returns desk scans the unit barcode; the record supplies the TXN. Declared
+// before the generic transaction route even though it has two path segments.
+router.get('/borrowings/return-lookup/:code', requireRole('STAFF', 'ADMIN'), validate(barcodeLookupSchema), BorrowingController.lookupReturn);
+// Static segment first: otherwise "batches" is captured as a transactionId.
+router.get('/borrowings/batches/:batchId', requireRole('STAFF', 'ADMIN'), BorrowingController.getBatch);
 router.get('/borrowings/:transactionId', requireRole('STAFF', 'ADMIN'), BorrowingController.getOne);
 router.post('/borrowings/:transactionId/returns', requireRole('STAFF', 'ADMIN'), validate(createReturnSchema), BorrowingController.returnItems);
 

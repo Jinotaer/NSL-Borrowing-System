@@ -126,40 +126,39 @@ describe('borrowing and returning', () => {
         itemKind: 'EQUIPMENT',
         itemId: catalog.equipmentId,
         unitId: unit.unitId,
-        quantity: 1,
         conditionBefore: 'GOOD',
       }],
       expectedReturnAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-      idSurrendered: true,
     });
     expect(borrowed.status).toBe(201);
-    const transactionId = borrowed.body.data.transactionId;
+    const batch = borrowed.body.data.batch;
+    const txn = borrowed.body.data.transactions[0];
+    const transactionId = txn.transactionId;
+    expect(batch.batchId).toMatch(/^BRW-\d{5}$/);
+    expect(transactionId).toMatch(/^TXN-\d{5}$/);
+    expect(batch.itemCount).toBe(1);
 
     const afterBorrow = await EquipmentModel.findOne({ equipmentId: catalog.equipmentId });
     expect(afterBorrow!.units[0].status).toBe('BORROWED');
 
     const returned = await auth(
       request(app).post(`/api/borrowings/${transactionId}/returns`),
-    ).send({
-      items: [{
-        itemKind: 'EQUIPMENT',
-        itemId: catalog.equipmentId,
-        unitId: unit.unitId,
-        quantity: 1,
-        conditionAfter: 'GOOD',
-      }],
-      idReturned: true,
-    });
+    ).send({ conditionAfter: 'GOOD' });
     expect(returned.status).toBe(201);
 
     const afterReturn = await EquipmentModel.findOne({ equipmentId: catalog.equipmentId });
     expect(afterReturn!.units[0].status).toBe('AVAILABLE');
     expect(afterReturn!.units[0].condition).toBe('GOOD');
 
-    const txn = await BorrowingTransactionModel.findOne({ transactionId });
-    expect(txn!.status).toBe('COMPLETED');
-    expect(txn!.items[0].returnedQuantity).toBe(1);
-    expect(txn!.returnedAt).toBeDefined();
+    const saved = await BorrowingTransactionModel.findOne({ transactionId });
+    expect(saved!.status).toBe('COMPLETED');
+    expect(saved!.returnedAt).toBeDefined();
+    expect(saved!.item.unitId).toBe(unit.unitId);
+
+    const batchView = await auth(request(app).get(`/api/borrowings/batches/${batch.batchId}`));
+    expect(batchView.status).toBe(200);
+    expect(batchView.body.data.status).toBe('COMPLETED');
+    expect(batchView.body.data.transactions).toHaveLength(1);
 
     const active = await auth(request(app).get('/api/borrowings/active'));
     expect(active.body.data.map((t: any) => t.transactionId)).not.toContain(transactionId);

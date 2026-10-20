@@ -1,7 +1,7 @@
 import { apiClient, unwrap, unwrapPage } from './client';
 import type {
-  AuthUser, BorrowingTransaction, Equipment, Apparatus, ApparatusCategory, InventoryItem,
-  ItemKind, RegistryUnit, BarcodeLookup, SyncStatus,
+  AuthUser, BorrowBatch, BorrowBatchRecord, BorrowingTransaction, Equipment, Apparatus,
+  ApparatusCategory, InventoryItem, ItemKind, RegistryUnit, BarcodeLookup, SyncStatus, ReturnLookup,
 } from '../../types';
 
 export interface Page<T> {
@@ -133,10 +133,17 @@ export const authApi = {
 };
 
 export const borrowingApi = {
+  // One borrow action returns the batch receipt plus its per-item transactions.
   create: (body: unknown) =>
-    unwrap<BorrowingTransaction>(apiClient.post('/borrowings', body)),
+    unwrap<{ batch: BorrowBatchRecord; transactions: BorrowingTransaction[] }>(
+      apiClient.post('/borrowings', body),
+    ),
   get: (transactionId: string) =>
     unwrap<BorrowingTransaction>(apiClient.get(`/borrowings/${transactionId}`)),
+  getBatch: (batchId: string) =>
+    unwrap<BorrowBatch>(apiClient.get(`/borrowings/batches/${batchId}`)),
+  lookupReturn: (code: string) =>
+    unwrap<ReturnLookup>(apiClient.get(`/borrowings/return-lookup/${encodeURIComponent(code)}`)),
   active: () => unwrap<BorrowingTransaction[]>(apiClient.get('/borrowings/active')),
   overdue: () => unwrap<BorrowingTransaction[]>(apiClient.get('/borrowings/overdue')),
   returned: () => unwrap<BorrowingTransaction[]>(apiClient.get('/borrowings/returned')),
