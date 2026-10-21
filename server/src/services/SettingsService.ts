@@ -1,7 +1,7 @@
 import { SystemSettingModel } from '../models/SystemSetting';
 import { AuditService } from './AuditService';
 
-// Staff-readable settings (loanDays, finePolicy...) vs admin-only sync/backup keys.
+// Staff-readable settings (loanDays, finePolicy...) vs admin-only sync keys.
 export const SettingsService = {
   async getAll() {
     const rows = await SystemSettingModel.find().lean();

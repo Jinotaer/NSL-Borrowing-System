@@ -5,14 +5,16 @@ import { inventoryItemsApi } from '../../services/api/endpoints';
 import type { BarcodeLookup } from '../../types';
 import { toError } from '../../services/api/client';
 import { friendlyError } from '../../constants';
-import { useBarcodeScannerFocus, useBarcodeSubmit } from '../../hooks/useBarcodeScanner';
+import { isUnitCode } from '../../lib/scan';
+import { useBarcodeScannerFocus, useBarcodeSubmit, useGlobalScanFallback } from '../../hooks/useBarcodeScanner';
 import { TextInput } from '../ui/controls';
 import { ErrorBanner } from '../ui/states';
 import { StatusPill } from '../registry/StatusPill';
 
-// Shared scanner field: autofocus on mount, Enter submits (HID wedge). The
-// caller supplies the lookup — returns uses the loan lookup so one scan
-// resolves the transaction instead of asking staff to type it.
+// Shared scanner field: autofocus on mount and submit as soon as a complete
+// EQ-#### / APP-#### arrives. Enter/Tab are optional fallbacks. The caller
+// supplies the lookup — returns uses the loan lookup so one scan resolves the
+// transaction instead of asking staff to type it.
 export function BarcodeScanInput<T>({
   onResult,
   lookup,
@@ -43,21 +45,35 @@ export function BarcodeScanInput<T>({
     },
   });
   const submit = useBarcodeSubmit((code) => mut.mutate(code));
+  // Catch a scan that lands while focus is on a button (e.g. after Confirm
+  // return) instead of dropping the first scan.
+  useGlobalScanFallback(submit.submit);
   useEffect(() => {
     if (focusSignal !== undefined) ref.current?.focus();
   }, [focusSignal, ref]);
+
+  const handleChange = (raw: string) => {
+    const next = raw.toUpperCase();
+    setValue(next);
+    if (!isUnitCode(next)) return;
+    // Clear in the same update so a scanner that also sends Enter/Tab cannot
+    // append the next code to this one. The lookup already has its own copy.
+    setValue('');
+    submit.submit(next);
+  };
+
   return (
     <div className="rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5">
       <label htmlFor="barcode-scan" className="label flex items-center gap-2">
         <ScanLine className="h-4 w-4" /> Scan item barcode
       </label>
       <TextInput
-        id="barcode-scan" ref={ref} value={value} placeholder="EQ-0000 or APP-0000 — scanner types + Enter"
-        className="tnum font-mono" autoComplete="off"
-        onChange={(e) => setValue(e.target.value.toUpperCase())} onKeyDown={submit.onKeyDown}
+        id="barcode-scan" ref={ref} value={value} placeholder="Scan EQ-0000 or APP-0000 — opens automatically"
+        className="tnum font-mono" autoComplete="off" autoFocus
+        onChange={(e) => handleChange(e.target.value)} onKeyDown={submit.onKeyDown}
       />
       <p className="mt-1.5 text-xs text-neutral-500">
-        {mut.isPending ? 'Looking up…' : 'Focus stays here — scan repeatedly without touching the mouse.'}
+        {mut.isPending ? 'Looking up…' : 'Scan once — no Enter needed. Focus stays here for the next item.'}
       </p>
       {error && <div className="mt-2"><ErrorBanner message={error} onRetry={() => setError('')} /></div>}
     </div>

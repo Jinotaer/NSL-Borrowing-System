@@ -55,6 +55,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   AUTH_RESET_CODE_INVALID: 'Incorrect reset code. Check the code and try again.',
   AUTH_RESET_CODE_EXPIRED: 'This code has expired. Request a new one.',
   AUTH_RESET_TOO_MANY_ATTEMPTS: 'Too many wrong attempts. Request a new code.',
+  AUTH_CURRENT_PASSWORD_INVALID: 'Current password is incorrect.',
+  RATE_LIMITED: 'Too many attempts. Please wait a few minutes and try again.',
   USER_CANNOT_DISABLE_SELF: 'You cannot disable your own account.',
   USER_LAST_ADMIN: 'This is the last active admin — it cannot be disabled.',
   USER_CANNOT_CHANGE_OWN_ROLE: 'You cannot change your own role.',

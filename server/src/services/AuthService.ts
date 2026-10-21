@@ -1,11 +1,12 @@
 import { UserRepository } from '../repositories/UserRepository';
 import { verifyPassword, hashPassword } from '../auth/password';
 import { signToken } from '../auth/jwt';
-import { AppError } from '../errors/AppError';
+import { AppError, ConflictError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
 import { AuditService } from './AuditService';
 import { EmailService } from './EmailService';
 import { env } from '../config/env';
+import { newId } from '../utils/ids';
 import crypto from 'crypto';
 
 const RESET_SUCCESS_MESSAGE = 'If an account exists for this email, a reset code has been sent.';
@@ -113,9 +114,62 @@ export const AuthService = {
     };
   },
 
+  async register(input: { fullName: string; idNumber: string; email: string; password: string }) {
+    const idNumber = input.idNumber.trim();
+    const email = input.email.toLowerCase().trim();
+    if (await UserRepository.findByIdNumber(idNumber)) {
+      throw new ConflictError(ErrorCodes.CONFLICT, 'ID number already exists');
+    }
+    if (await UserRepository.findByEmail(email)) {
+      throw new ConflictError(ErrorCodes.CONFLICT, 'Email already exists');
+    }
+    const user = await UserRepository.create({
+      publicId: newId(),
+      fullName: input.fullName.trim(),
+      idNumber,
+      email,
+      passwordHash: await hashPassword(input.password),
+      role: 'STAFF', // Self-registration can never mint an admin.
+      active: true,
+    } as any);
+
+    const token = signToken({ userId: user.publicId, idNumber: user.idNumber, role: user.role });
+    await AuditService.record({
+      actorId: user.publicId, action: 'AUTH_REGISTER', entityType: 'user',
+      entityId: user.publicId, newValues: { idNumber: user.idNumber, email: user.email, role: user.role },
+    });
+    return {
+      token,
+      user: { id: user.publicId, fullName: user.fullName, idNumber: user.idNumber, email: user.email, role: user.role },
+    };
+  },
+
   async logout(actorId: string) {
     await AuditService.record({
       actorId, action: 'AUTH_LOGOUT', entityType: 'user', entityId: actorId,
+    });
+  },
+
+  // Changing a password requires the current one even for an authenticated
+  // session, so a stolen token cannot silently take over the account.
+  async changePassword(actorId: string, currentPassword: string, newPassword: string) {
+    const user = await UserRepository.findByPublicIdWithPassword(actorId);
+    if (!user) throw new AppError(ErrorCodes.AUTH_TOKEN_INVALID, 'User no longer exists', 401);
+    if (!(await verifyPassword(user.passwordHash, currentPassword))) {
+      await AuditService.record({
+        actorId, action: 'AUTH_PASSWORD_CHANGE_FAILED', entityType: 'user', entityId: actorId,
+        metadata: { reason: 'invalid_current_password' },
+      });
+      throw new AppError(ErrorCodes.AUTH_CURRENT_PASSWORD_INVALID, 'Current password is incorrect', 400);
+    }
+    user.passwordHash = await hashPassword(newPassword);
+    // An outstanding reset code must not be able to overwrite the new password.
+    user.passwordResetCodeHash = undefined;
+    user.passwordResetExpires = undefined;
+    user.passwordResetAttempts = 0;
+    await user.save();
+    await AuditService.record({
+      actorId, action: 'AUTH_PASSWORD_CHANGE', entityType: 'user', entityId: actorId,
     });
   },
 

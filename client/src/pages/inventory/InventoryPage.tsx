@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Plus, Search, X, RotateCcw, Filter, Check } from 'lucide-react';
 import { useInventoryItems } from '../../features/queries';
 import { useUiStore } from '../../stores/uiStore';
@@ -29,9 +30,14 @@ const KINDS: { value: RegistryKind; label: string }[] = [
 ];
 
 export function InventoryPage() {
-  const [search, setSearch] = useState('');
-  const [debounced, setDebounced] = useState('');
-  const [kind, setKind] = useState<RegistryKind>('EQUIPMENT');
+  const [searchParams] = useSearchParams();
+  const urlSearch = searchParams.get('search') ?? '';
+  const urlKind = searchParams.get('kind')?.toUpperCase();
+  const initialKind: RegistryKind = urlKind === 'APPARATUS' ? 'APPARATUS' : 'EQUIPMENT';
+
+  const [search, setSearch] = useState(urlSearch);
+  const [debounced, setDebounced] = useState(urlSearch);
+  const [kind, setKind] = useState<RegistryKind>(initialKind);
   const [status, setStatus] = useState('');
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [page, setPage] = useState(1);
@@ -54,6 +60,18 @@ export function InventoryPage() {
   const push = useUiStore((s) => s.push);
   const meta = REGISTRY_META[kind];
   const statusLabel = STATUS_OPTIONS.find((o) => o.value === status)?.label;
+
+  useEffect(() => {
+    const q = searchParams.get('search');
+    if (q !== null && q !== search) {
+      setSearch(q);
+      setDebounced(q);
+    }
+    const k = searchParams.get('kind')?.toUpperCase();
+    if (k === 'EQUIPMENT' || k === 'APPARATUS') {
+      setKind(k as RegistryKind);
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search.trim()), 300);

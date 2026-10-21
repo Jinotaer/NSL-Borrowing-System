@@ -84,6 +84,79 @@ describe('auth', () => {
     const r = await request(app).get('/api/audit').set('Authorization', `Bearer ${staff.body.data.token}`);
     expect(r.status).toBe(403);
   });
+
+  test('public registration creates an active STAFF account and ignores a supplied role', async () => {
+    const r = await request(app).post('/api/auth/register').send({
+      fullName: 'Self Registered', idNumber: 'SELF1', email: 'self1@labtrack.local',
+      password: 'password123', role: 'ADMIN',
+    });
+    expect(r.status).toBe(201);
+    expect(r.body.data.token).toBeDefined();
+    expect(r.body.data.user).toMatchObject({ idNumber: 'SELF1', role: 'STAFF' });
+    const user = await UserModel.findOne({ idNumber: 'SELF1' });
+    expect(user?.role).toBe('STAFF');
+    expect(user?.active).toBe(true);
+  });
+
+  test('public registration rejects a duplicate email', async () => {
+    const r = await request(app).post('/api/auth/register').send({
+      fullName: 'Another Person', idNumber: 'SELF2', email: 'self1@labtrack.local', password: 'password123',
+    });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe('CONFLICT');
+  });
+
+  test('public registration rejects a duplicate ID number', async () => {
+    const r = await request(app).post('/api/auth/register').send({
+      fullName: 'Another Person', idNumber: 'SELF1', email: 'self2@labtrack.local', password: 'password123',
+    });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe('CONFLICT');
+  });
+
+  test('staff can update their own name, ID, and email without changing role or active', async () => {
+    const login = await loginAs('self1@labtrack.local');
+    const r = await request(app).put('/api/users/me')
+      .set('Authorization', `Bearer ${login.body.data.token}`)
+      .send({
+        fullName: 'Self Updated', idNumber: 'self-100', email: 'self.updated@labtrack.local',
+        role: 'ADMIN', active: false,
+      });
+    expect(r.status).toBe(200);
+    expect(r.body.data).toMatchObject({
+      fullName: 'Self Updated', idNumber: 'SELF-100', email: 'self.updated@labtrack.local', role: 'STAFF',
+    });
+    const user = await UserModel.findOne({ publicId: r.body.data.id });
+    expect(user?.role).toBe('STAFF');
+    expect(user?.active).toBe(true);
+  });
+
+  test('profile update rejects another user\'s email', async () => {
+    const login = await loginAs('self.updated@labtrack.local');
+    const r = await request(app).put('/api/users/me')
+      .set('Authorization', `Bearer ${login.body.data.token}`)
+      .send({ email: 'admin@labtrack.local' });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe('CONFLICT');
+  });
+
+  test('changing a password requires the current one and accepts the new one', async () => {
+    const login = await loginAs('self.updated@labtrack.local');
+    const token = login.body.data.token;
+    const wrong = await request(app).post('/api/auth/change-password')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ currentPassword: 'wrong-password', newPassword: 'newpassword123' });
+    expect(wrong.status).toBe(400);
+    expect(wrong.body.error.code).toBe('AUTH_CURRENT_PASSWORD_INVALID');
+
+    const changed = await request(app).post('/api/auth/change-password')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ currentPassword: 'password123', newPassword: 'newpassword123' });
+    expect(changed.status).toBe(200);
+
+    expect((await loginAs('self.updated@labtrack.local', 'password123')).status).toBe(401);
+    expect((await loginAs('self.updated@labtrack.local', 'newpassword123')).status).toBe(200);
+  });
 });
 
 describe('borrowing guards', () => {

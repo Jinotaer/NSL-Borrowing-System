@@ -81,8 +81,7 @@ npm run enroll -- --revoke --device-id LAB-DESKTOP-01
 - Keep `SYNC_JWT_SECRET` stable; rotating it invalidates every device token.
 - Rotating the Atlas database password requires only a `.env` update and a
   restart of this service.
-- Back up Atlas separately; LabTrack's local backup scripts do not back up the
-  cloud database.
+- Back up Atlas separately; LabTrack does not back up the cloud database.
 
 ## Collections
 

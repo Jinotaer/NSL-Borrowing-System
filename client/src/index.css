@@ -23,10 +23,15 @@
     @apply text-ink font-sans antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     letter-spacing: -0.01em;
+    height: 100%;
   }
   body { 
     @apply bg-paper font-sans antialiased; 
     letter-spacing: -0.01em;
+    height: 100%;
+  }
+  #root {
+    height: 100%;
   }
   /* Browser surfaces carry the design: selection, caret, focus, scrollbars, numerals. */
   ::selection { background: #0F5C6E; color: #fff; }

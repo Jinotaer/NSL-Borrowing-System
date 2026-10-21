@@ -45,7 +45,7 @@ async function startLocalMongod({ app, dataRoot, resourcesPath, appPath, isPacka
   let port = stored && Number.isInteger(stored.port) ? stored.port : null;
 
   if (hasData && !port) {
-    throw new Error('The local database exists but its port record is missing. Restore mongod-port.json from backup.');
+    throw new Error('The local database exists but its port record is missing. Restore or recreate mongod-port.json before starting.');
   }
   if (!port) {
     port = await findFreePort();

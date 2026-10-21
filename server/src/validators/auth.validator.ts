@@ -24,6 +24,17 @@ export const createUserSchema = z.object({
   }),
 });
 
+// Public self-registration: deliberately has no role field. The service always
+// creates STAFF so the registration endpoint can never mint an admin.
+export const registerSchema = z.object({
+  body: z.object({
+    fullName: z.string().trim().min(2).max(120),
+    idNumber: z.string().trim().min(2).max(32).regex(/^[a-z0-9-]+$/i, 'Letters, numbers, and dashes only'),
+    email: z.string().email('Enter a valid email address').max(128),
+    password: z.string().min(8).max(128),
+  }),
+});
+
 export const forgotPasswordSchema = z.object({
   body: z.object({
     email: z.string().email('Enter a valid email address').max(128),
@@ -53,5 +64,22 @@ export const updateUserSchema = z.object({
     email: z.string().email().optional(),
     role: z.enum(['ADMIN', 'STAFF']).optional(),
     active: z.boolean().optional(),
+  }),
+});
+
+// Self-service profile update. Role and active are deliberately absent: those
+// remain ADMIN-only controls.
+export const updateOwnProfileSchema = z.object({
+  body: z.object({
+    fullName: z.string().trim().min(2).max(120).optional(),
+    idNumber: z.string().trim().min(2).max(32).regex(/^[a-z0-9-]+$/i, 'Letters, numbers, and dashes only').optional(),
+    email: z.string().email('Enter a valid email address').max(128).optional(),
+  }),
+});
+
+export const changePasswordSchema = z.object({
+  body: z.object({
+    currentPassword: z.string().min(1).max(128),
+    newPassword: z.string().min(8, 'Minimum 8 characters').max(128),
   }),
 });

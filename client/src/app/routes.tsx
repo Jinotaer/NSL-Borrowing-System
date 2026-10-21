@@ -3,6 +3,7 @@ import { AuthLayout } from '../layouts/AuthLayout';
 import { DashboardLayout } from '../layouts/DashboardLayout';
 import { ProtectedRoute, RoleRoute } from './guards';
 import { LoginPage } from '../pages/auth/LoginPage';
+import { CreateAccountPage } from '../pages/auth/CreateAccountPage';
 import { DashboardPage } from '../pages/dashboard/DashboardPage';
 import { BorrowPage } from '../pages/borrowing/BorrowPage';
 import { BorrowDetailPage } from '../pages/borrowing/BorrowDetailPage';
@@ -16,7 +17,10 @@ import { SettingsPage } from '../pages/settings/SettingsPage';
 import { SyncPage } from '../pages/sync/SyncPage';
 
 export const router = createBrowserRouter([
-  { element: <AuthLayout />, children: [{ path: '/login', element: <LoginPage /> }] },
+  { element: <AuthLayout />, children: [
+    { path: '/login', element: <LoginPage /> },
+    { path: '/register', element: <CreateAccountPage /> },
+  ] },
   {
     element: <ProtectedRoute />,
     children: [
@@ -34,11 +38,13 @@ export const router = createBrowserRouter([
           // Single inventory view over both registries, with a registry filter.
           { path: '/inventory', element: <InventoryPage /> },
           { path: '/reports', element: <ReportsPage /> },
+          // Personal settings are available to every signed-in role; the page
+          // hides system configuration unless the user is an ADMIN.
+          { path: '/settings', element: <SettingsPage /> },
           { element: <RoleRoute roles={['ADMIN']} />, children: [
             { path: '/audit', element: <AuditPage /> },
             { path: '/sync', element: <SyncPage /> },
             { path: '/users', element: <UsersPage /> },
-            { path: '/settings', element: <SettingsPage /> },
           ]},
         ],
       },

@@ -5,7 +5,6 @@ import { ReportService } from '../services/ReportService';
 import { AuditService } from '../services/AuditService';
 import { SyncService } from '../services/SyncService';
 import { SettingsService } from '../services/SettingsService';
-import { BackupService } from '../services/BackupService';
 import { created, ok } from '../utils/response';
 import { asyncHandler } from '../middleware/errorHandler.middleware';
 
@@ -21,6 +20,15 @@ export const UserController = {
   }),
   update: asyncHandler(async (req: Request, res: Response) => {
     ok(res, await UserService.updateStaff(req.params.id, req.body, req.user!.userId), 'User updated');
+  }),
+  updateMe: asyncHandler(async (req: Request, res: Response) => {
+    // Whitelist the self-service fields; role/active never pass through.
+    const { fullName, idNumber, email } = req.body;
+    ok(
+      res,
+      await UserService.updateStaff(req.user!.userId, { fullName, idNumber, email }, req.user!.userId),
+      'Profile updated',
+    );
   }),
 };
 
@@ -83,11 +91,4 @@ export const SettingsController = {
   update: asyncHandler(async (req: Request, res: Response) => {
     ok(res, await SettingsService.update(req.params.key, req.body.value, req.user!.userId));
   }),
-};
-
-export const BackupController = {
-  run: asyncHandler(async (req: Request, res: Response) => {
-    created(res, await BackupService.runBackup(req.user!.userId), 'Backup completed');
-  }),
-  list: asyncHandler(async (_req: Request, res: Response) => { ok(res, BackupService.listBackups()); }),
 };

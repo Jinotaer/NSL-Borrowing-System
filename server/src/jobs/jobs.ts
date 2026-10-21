@@ -1,5 +1,4 @@
 import { SyncService } from '../services/SyncService';
-import { BackupService } from '../services/BackupService';
 import { logger } from '../utils/logger';
 
 // Interval jobs started from server.ts. Sync job is the offline-first engine:
@@ -13,8 +12,4 @@ export function startSyncJob(intervalSeconds: number) {
       logger.error({ err }, 'Sync job failed');
     }
   }, intervalSeconds * 1000);
-}
-
-export async function runScheduledBackup() {
-  return BackupService.runBackup('scheduler');
 }

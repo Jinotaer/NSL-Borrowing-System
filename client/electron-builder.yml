@@ -13,7 +13,6 @@ files:
   - "!node_modules/labtrack-server/.env.*"
   - "!node_modules/labtrack-server/src/**"
   - "!node_modules/labtrack-server/tests/**"
-  - "!node_modules/labtrack-server/backups/**"
   - "!node_modules/labtrack-server/docs/**"
   - "!node_modules/labtrack-server/smoke-test.mjs"
   - "!node_modules/labtrack-server/README.md"

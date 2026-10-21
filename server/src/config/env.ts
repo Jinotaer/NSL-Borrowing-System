@@ -25,7 +25,6 @@ export const env = {
   SYNC_MAX_ATTEMPTS: parseInt(process.env.SYNC_MAX_ATTEMPTS || '10', 10),
   SYNC_BASE_DELAY_MS: parseInt(process.env.SYNC_BASE_DELAY_MS || '2000', 10),
   SYNC_MAX_DELAY_MS: parseInt(process.env.SYNC_MAX_DELAY_MS || '300000', 10),
-  BACKUP_DIRECTORY: process.env.BACKUP_DIRECTORY || './backups',
   FRONTEND_ORIGIN: (process.env.FRONTEND_ORIGIN || 'http://localhost:5173').split(','),
   LOG_LEVEL: process.env.LOG_LEVEL || 'info',
   // Outbound mail (Gmail SMTP). Empty SMTP_USER/SMTP_PASS = mail disabled;

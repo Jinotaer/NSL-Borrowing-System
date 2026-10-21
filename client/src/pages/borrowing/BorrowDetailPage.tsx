@@ -197,9 +197,9 @@ export function BorrowDetailPage() {
             </dd>
           </div>
           <div>
-            <dt className="text-neutral-500 font-medium">Processed By (Staff ID)</dt>
-            <dd className="mt-1 tnum font-mono font-semibold text-neutral-900">
-              {t.processedBy.slice(0, 10)}
+            <dt className="text-neutral-500 font-medium">Processed By</dt>
+            <dd className="mt-1 font-semibold text-neutral-900">
+              {t.processedByName || 'Unknown staff'}
             </dd>
           </div>
         </dl>

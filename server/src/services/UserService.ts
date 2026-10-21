@@ -34,7 +34,13 @@ export const UserService = {
     const target = await UserRepository.findByPublicId(publicId);
     if (!target) throw new NotFoundError(ErrorCodes.NOT_FOUND, 'User not found');
     const update: Partial<{ fullName: string; email: string; role: Role; idNumber: string }> = {};
-    if (patch.fullName !== undefined) update.fullName = patch.fullName;
+    if (patch.fullName !== undefined) {
+      const fullName = patch.fullName.trim();
+      if (fullName.length < 2) {
+        throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Full name is required', 400);
+      }
+      update.fullName = fullName;
+    }
     if (patch.idNumber !== undefined) {
       const idNumber = normalizeIdNumber(patch.idNumber);
       const taken = await UserRepository.findByIdNumber(idNumber);

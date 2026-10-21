@@ -8,6 +8,21 @@ export const loginSchema = z.object({
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 
+// Public self-registration. The server accepts the same fields minus the
+// confirmation box and always assigns the STAFF role.
+export const registerSchema = z.object({
+  fullName: z.string().trim().min(2, 'Full name is required').max(120, 'Maximum 120 characters'),
+  idNumber: z.string().trim().min(2, 'ID number is required').max(32, 'Maximum 32 characters')
+    .regex(/^[a-z0-9-]+$/i, 'Letters, numbers, and dashes only'),
+  email: z.string().email('Enter a valid email address'),
+  password: z.string().min(8, 'Minimum 8 characters'),
+  confirmPassword: z.string().min(8, 'Confirm your password'),
+}).refine((v) => v.password === v.confirmPassword, {
+  message: 'Passwords do not match',
+  path: ['confirmPassword'],
+});
+export type RegisterInput = z.infer<typeof registerSchema>;
+
 // Mirrors server forgotPasswordSchema / resetPasswordSchema (confirmPassword is client-only).
 export const forgotPasswordSchema = z.object({
   email: z.string().email('Enter a valid email address'),
@@ -166,3 +181,27 @@ export const updateStaffSchema = z.object({
   role: z.enum(['ADMIN', 'STAFF']).optional(),
 });
 export type UpdateStaffInput = z.infer<typeof updateStaffSchema>;
+
+// Mirrors server updateOwnProfileSchema body. Role and active are absent by
+// design: users can only edit their own name, staff ID and email here.
+export const updateProfileSchema = z.object({
+  fullName: z.string().trim().min(2, 'Full name is required').max(120, 'Maximum 120 characters'),
+  idNumber: z.string().trim().min(2, 'ID number is required').max(32, 'Maximum 32 characters')
+    .regex(/^[a-z0-9-]+$/i, 'Letters, numbers, and dashes only'),
+  email: z.string().email('Enter a valid email address').max(128),
+});
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+
+// Mirrors server changePasswordSchema; confirmation is client-only.
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Enter your current password').max(128),
+  newPassword: z.string().min(8, 'Minimum 8 characters').max(128),
+  confirmNewPassword: z.string().min(8, 'Confirm your new password').max(128),
+}).refine((v) => v.newPassword === v.confirmNewPassword, {
+  message: 'Passwords do not match',
+  path: ['confirmNewPassword'],
+}).refine((v) => v.currentPassword !== v.newPassword, {
+  message: 'New password must be different from the current password',
+  path: ['newPassword'],
+});
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;

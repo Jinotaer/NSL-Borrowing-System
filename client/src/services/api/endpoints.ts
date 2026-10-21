@@ -122,7 +122,11 @@ export const apparatusCategoriesApi = {
 export const authApi = {
   login: (email: string, password: string) =>
     unwrap<{ token: string; user: AuthUser }>(apiClient.post('/auth/login', { email, password })),
+  register: (body: { fullName: string; idNumber: string; email: string; password: string }) =>
+    unwrap<{ token: string; user: AuthUser }>(apiClient.post('/auth/register', body)),
   me: () => unwrap<{ user: AuthUser }>(apiClient.get('/auth/me')),
+  changePassword: (body: { currentPassword: string; newPassword: string }) =>
+    unwrap<unknown>(apiClient.post('/auth/change-password', body)),
   logout: () => unwrap(apiClient.post('/auth/logout')),
   forgotPassword: (email: string) =>
     unwrap<{ message: string }>(apiClient.post('/auth/forgot-password', { email })),
@@ -184,12 +188,13 @@ export const auditApi = {
 
 // Shapes below match what SettingsPage/SyncPage/UsersPage already consume.
 export interface SettingsMap { [key: string]: unknown }
-export interface BackupEntry { name: string; path: string }
 
 export const userApi = {
   list: () => unwrap<{ items: unknown[] }>(apiClient.get('/users')),
   create: (body: unknown) => unwrap<unknown>(apiClient.post('/users', body)),
   update: (id: string, body: unknown) => unwrap<unknown>(apiClient.put(`/users/${id}`, body)),
+  updateMe: (body: { fullName: string; idNumber: string; email: string }) =>
+    unwrap<AuthUser>(apiClient.put('/users/me', body)),
   setActive: (id: string, active: boolean) =>
     unwrap<unknown>(apiClient.patch(`/users/${id}/active`, { active })),
 };
@@ -208,10 +213,4 @@ export const syncApi = {
     unwrap<{ configured: boolean; enabled: boolean; intervalMs: number }>(
       apiClient.post('/sync/configure', body),
     ),
-};
-
-export const backupApi = {
-  list: () => unwrap<BackupEntry[]>(apiClient.get('/backups')),
-  run: () => unwrap<{ dir: string }>(apiClient.post('/backups')),
-  create: () => unwrap<{ dir: string }>(apiClient.post('/backups')),
 };

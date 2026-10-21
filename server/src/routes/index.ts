@@ -5,13 +5,13 @@ import { EquipmentController } from '../controllers/EquipmentController';
 import { ApparatusController, ApparatusCategoryController, InventoryItemsController } from '../controllers/ApparatusController';
 import {
   UserController, InventoryController, ReportController,
-  AuditController, SyncController, SettingsController, BackupController,
+  AuditController, SyncController, SettingsController,
 } from '../controllers/MiscControllers';
 import { authenticate } from '../middleware/auth.middleware';
 import { requireRole } from '../middleware/role.middleware';
 import { validate } from '../middleware/validate.middleware';
-import { loginLimiter, passwordResetLimiter } from '../middleware/rateLimit.middleware';
-import { loginSchema, createUserSchema, forgotPasswordSchema, resetPasswordSchema, verifyResetCodeSchema, updateUserSchema } from '../validators/auth.validator';
+import { loginLimiter, passwordResetLimiter, registrationLimiter, passwordChangeLimiter } from '../middleware/rateLimit.middleware';
+import { loginSchema, registerSchema, createUserSchema, forgotPasswordSchema, resetPasswordSchema, verifyResetCodeSchema, updateUserSchema, updateOwnProfileSchema, changePasswordSchema } from '../validators/auth.validator';
 import { createEquipmentSchema, createApparatusSchema, createApparatusCategorySchema, addUnitsSchema, updateRegistryItemSchema, barcodeLookupSchema } from '../validators/equipment.validator';
 import { createBorrowingSchema, createReturnSchema } from '../validators/borrowing.validator';
 
@@ -19,6 +19,7 @@ export const router = Router();
 
 // Public
 router.post('/auth/login', loginLimiter, validate(loginSchema), AuthController.login);
+router.post('/auth/register', registrationLimiter, validate(registerSchema), AuthController.register);
 router.post('/auth/forgot-password', passwordResetLimiter, validate(forgotPasswordSchema), AuthController.forgotPassword);
 router.post('/auth/verify-reset-code', passwordResetLimiter, validate(verifyResetCodeSchema), AuthController.verifyResetCode);
 router.post('/auth/reset-password', passwordResetLimiter, validate(resetPasswordSchema), AuthController.resetPassword);
@@ -27,6 +28,9 @@ router.post('/auth/reset-password', passwordResetLimiter, validate(resetPassword
 router.use(authenticate);
 router.post('/auth/logout', AuthController.logout);
 router.get('/auth/me', AuthController.me);
+router.post('/auth/change-password', passwordChangeLimiter, requireRole('STAFF', 'ADMIN'), validate(changePasswordSchema), AuthController.changePassword);
+// Self-service profile. Declared before /users/:id so "me" is never an id.
+router.put('/users/me', requireRole('STAFF', 'ADMIN'), validate(updateOwnProfileSchema), UserController.updateMe);
 
 // Borrowing & returns (STAFF + ADMIN)
 router.post('/borrowings', requireRole('STAFF', 'ADMIN'), validate(createBorrowingSchema), BorrowingController.create);
@@ -102,8 +106,6 @@ router.get('/sync/status', requireRole('STAFF', 'ADMIN'), SyncController.status)
 router.post('/sync/now', requireRole('ADMIN'), SyncController.now);
 router.post('/sync/retry', requireRole('ADMIN'), SyncController.retry);
 router.post('/sync/configure', requireRole('ADMIN'), SyncController.configure);
-router.post('/backups', requireRole('ADMIN'), BackupController.run);
-router.get('/backups', requireRole('ADMIN'), BackupController.list);
 
 // Health (authenticated lightness probe; unauthenticated /health at app level)
 router.get('/health', (_req, res) => res.json({ success: true, data: { ok: true } }));

@@ -8,6 +8,8 @@ interface AuthState {
   token: string | null;
   user: AuthUser | null;
   login: (email: string, password: string) => Promise<void>;
+  register: (input: { fullName: string; idNumber: string; email: string; password: string }) => Promise<void>;
+  setUser: (user: AuthUser) => void;
   logout: () => Promise<void>;
   clearSession: () => void;
   hydrate: () => Promise<void>;
@@ -25,6 +27,12 @@ export const useAuthStore = create<AuthState>()(
         localStorage.setItem(TOKEN_STORAGE_KEY, token);
         set({ token, user });
       },
+      register: async (input) => {
+        const { token, user } = await authApi.register(input);
+        localStorage.setItem(TOKEN_STORAGE_KEY, token);
+        set({ token, user });
+      },
+      setUser: (user) => set({ user }),
       logout: async () => {
         try { await authApi.logout(); } catch { /* offline logout still clears local session */ }
         get().clearSession();

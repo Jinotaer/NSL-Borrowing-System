@@ -136,6 +136,8 @@ export interface BorrowingTransaction {
   transactionId: string; batchId: string; borrower: Borrower; item: BorrowingItem;
   borrowedAt: string; expectedReturnAt: string; returnedAt?: string;
   status: TxnStatus; processedBy: string;
+  /** Staff name, resolved on a single-transaction read; absent on list responses. */
+  processedByName?: string | null;
   /** Present on a single-transaction read; absent on list responses. */
   batch?: BorrowBatchSummary | null;
 }

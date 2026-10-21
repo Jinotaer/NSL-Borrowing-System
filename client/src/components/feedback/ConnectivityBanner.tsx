@@ -39,30 +39,6 @@ export function ConnectivityBanner() {
         <span className="text-slate-500">CLOUD SYNC</span>
         <strong className={cloud.className}>{cloud.label}</strong>
       </span>
-
-      {data && (
-        <>
-          <span className="inline-flex items-center gap-1.5 text-slate-600">
-            <span className="text-slate-500">PENDING</span>
-            <strong className={data.pending > 0 ? 'text-amber-800' : 'text-slate-800'}>{data.pending}</strong>
-          </span>
-          <span className="text-slate-500">
-            Last sync <strong className="font-semibold text-slate-700">{data.lastSync ? relativeTime(data.lastSync) : 'never'}</strong>
-          </span>
-          {data.syncing && (
-            <span className="inline-flex items-center gap-1 text-lab-700">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-              {phaseText(data.phase)}
-            </span>
-          )}
-          {data.lastError && (
-            <span className="inline-flex min-w-0 items-center gap-1 text-amber-800" title={data.lastError}>
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span className="truncate">{truncate(data.lastError, 80)}</span>
-            </span>
-          )}
-        </>
-      )}
     </div>
   );
 }

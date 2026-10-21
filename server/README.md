@@ -57,12 +57,11 @@ npm run seed:admin -- --id EMP-0001 --password "ChangeMe123!" --name "Lab Admin"
 
 1. Project setup + DB connection  2. Models + indexes  3. Auth + RBAC
 4. Equipment + units + barcode  5. Borrowing (transactional)  6. Returns (per item)
-7. Audit + movements  8. Reports + Excel  9. Local-first sync metadata + cloud-sync  10. Backup
-11. Tests  12. Electron packaging + Atlas config
+7. Audit + movements  8. Reports + Excel  9. Local-first sync metadata + cloud-sync
+10. Tests  11. Electron packaging + Atlas config
 
-## Recovery (see docs/RECOVERY.md in repo root plan)
+## Recovery
 
 - App crash → reboot, Mongo replays journal; dirty documents resume on the next sync tick.
-- Mongo failure → `mongorestore` latest `backups/` dump.
 - Internet loss → keep working locally; the sync engine retries automatically.
 - Duplicate cloud push → LWW by `updatedAt`; the same `syncId` is upserted, never duplicated.

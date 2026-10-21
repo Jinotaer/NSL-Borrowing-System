@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, ArrowDownToLine, Undo2, Boxes, BarChart3,
-  ScrollText, Users, RefreshCw, X, Wrench,
+  ScrollText, Users, RefreshCw, X, Wrench, Settings,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -13,6 +13,7 @@ const MAIN_LINKS = [
   { to: '/returns', label: 'Returns', icon: Undo2, roles: ['ADMIN', 'STAFF'] },
   { to: '/inventory', label: 'Inventory', icon: Boxes, roles: ['ADMIN', 'STAFF'] },
   { to: '/reports', label: 'Reports', icon: BarChart3, roles: ['ADMIN', 'STAFF'] },
+  { to: '/settings', label: 'Settings', icon: Settings, roles: ['ADMIN', 'STAFF'] },
 ];
 
 const ADMIN_LINKS = [
@@ -89,12 +90,12 @@ export function Sidebar() {
 
       <nav
         aria-label="Primary"
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-neutral-200 bg-[#FAFAFA] transition-all duration-300 ease-in-out lg:static lg:z-auto ${
+        className={`fixed inset-y-0 left-0 z-50 flex h-full min-h-0 w-64 flex-col border-r border-neutral-200 bg-[#FAFAFA] transition-all duration-300 ease-in-out lg:static lg:z-auto ${
           sidebarOpen ? 'translate-x-0 lg:ml-0' : '-translate-x-full lg:-ml-64'
         }`}
       >
         {/* ---- Header: Logo + Close ---- */}
-        <div className="flex items-center justify-between px-4 py-4">
+        <div className="flex shrink-0 items-center justify-between px-4 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-15 w-15 shrink-0 items-center justify-center">
               <img src={logo} alt="LabTrack Logo" className="h-full w-full object-contain" />
@@ -114,7 +115,7 @@ export function Sidebar() {
         </div>
 
         {/* ---- Navigation ---- */}
-        <div className="flex-1 overflow-y-auto px-3 pt-2">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 pt-2">
           <div className="space-y-0.5">
             {mainLinks.map((l) => (
               <NavItem key={l.to} {...l} />

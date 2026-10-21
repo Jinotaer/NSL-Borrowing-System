@@ -21,9 +21,7 @@
     "migrate:user-id": "ts-node src/scripts/migrate-user-id.ts",
     "migrate:indexes": "ts-node src/scripts/migrate-indexes.ts",
     "migrate:publish-pending": "ts-node src/scripts/publish-pending-units.ts",
-    "init:replset": "ts-node src/scripts/init-replset.ts",
-    "backup": "ts-node src/scripts/backup.ts",
-    "restore": "ts-node src/scripts/restore.ts"
+    "init:replset": "ts-node src/scripts/init-replset.ts"
   },
   "dependencies": {
     "argon2": "^0.41.1",

@@ -12,6 +12,7 @@ import { useTransactionStore, cartKey } from '../../stores/transactionStore';
 import { useUiStore } from '../../stores/uiStore';
 import type { BorrowingTransaction, InventoryItem } from '../../types';
 import { electron } from '../../services/electron/bridge';
+import { isUnitCode } from '../../lib/scan';
 import { cn } from '../../lib/utils';
 import { Button, Field, TextInput, Select } from '../../components/ui/controls';
 import { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableCell } from '../../components/ui/table';
@@ -19,7 +20,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { EmptyState, TableSkeleton, ErrorBanner } from '../../components/ui/states';
 import { Pagination } from '../../components/ui/Pagination';
 import { StatusPill } from '../../components/registry/StatusPill';
-import { useBarcodeScannerFocus } from '../../hooks/useBarcodeScanner';
+import { useBarcodeScannerFocus, useBarcodeSubmit, useGlobalScanFallback } from '../../hooks/useBarcodeScanner';
 import { BorrowingsTable } from '../../components/borrowing/BorrowingsTable';
 import { BorrowingsToolbar } from '../../components/borrowing/BorrowingsToolbar';
 import {
@@ -417,7 +418,7 @@ function BorrowerForm({ initial, onNext }: { initial: BorrowerInput | null; onNe
           </Select>
         </Field>
         <Field label="Instructor" htmlFor="b-instructor" error={errors.instructor?.message}>
-          <TextInput id="b-instructor" {...register('instructor')} autoComplete="off" placeholder='Ex.Juan Dela Cruz'/>
+          <TextInput id="b-instructor" {...register('instructor')} autoComplete="off" placeholder='Ex.Juan Dela Cruz@'/>
         </Field>
       </div>
       <div className="flex justify-end border-t border-neutral-100 pt-4"><Button type="submit">Continue to items</Button></div>
@@ -432,6 +433,7 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
   const [localErr, setLocalErr] = useState('');
   const [query, setQuery] = useState('');
   const [scanning, setScanning] = useState(false);
+  const [lastAdded, setLastAdded] = useState<{ code: string; name: string } | null>(null);
   const inputRef = useBarcodeScannerFocus<HTMLInputElement>();
 
   const catalog = useQuery({
@@ -442,6 +444,7 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
   const handleAddItem = (row: InventoryItem) => {
     if (row.status !== 'AVAILABLE') {
       setLocalErr(`${row.code} cannot be borrowed — its status is ${row.status.toLowerCase().replace(/^\w/, (c) => c.toUpperCase())}.`);
+      setLastAdded(null);
       return;
     }
     const res = addItem({
@@ -456,8 +459,10 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
     });
     if (!res.ok) {
       setLocalErr(res.reason ?? 'Could not add item.');
+      setLastAdded(null);
     } else {
       setLocalErr('');
+      setLastAdded({ code: row.code, name: row.name });
     }
     inputRef.current?.focus();
   };
@@ -465,6 +470,10 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
   const handleBarcodeOrCodeSubmit = async (rawCode: string) => {
     const code = rawCode.trim().toUpperCase();
     if (!code) return;
+    // A complete unit code is a scan, not a search. Clear it before the lookup
+    // so the next scan starts clean even if this one fails.
+    if (isUnitCode(code)) setQuery('');
+    setLastAdded(null);
     setScanning(true);
     setLocalErr('');
     try {
@@ -500,6 +509,7 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
         setLocalErr(res.reason ?? 'Could not add item.');
       } else {
         setLocalErr('');
+        setLastAdded({ code: item.code, name: item.name });
         setQuery('');
       }
     } catch (e) {
@@ -520,12 +530,9 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      handleBarcodeOrCodeSubmit(query);
-    }
-  };
+  const scan = useBarcodeSubmit((code) => { void handleBarcodeOrCodeSubmit(code); });
+  // A scan can land while focus is on Add/Remove/Review instead of the input.
+  useGlobalScanFallback(scan.submit);
 
   return (
     <div className="space-y-4">
@@ -539,7 +546,7 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
                 Scan item barcode or search
               </span>
               <span className="text-xs font-normal text-neutral-500">
-                {scanning ? 'Looking up…' : 'Scan barcode or press Enter'}
+                {scanning ? 'Looking up…' : 'Scan once — adds automatically'}
               </span>
             </label>
             <div className="relative mt-1.5">
@@ -550,13 +557,19 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
                 type="text"
                 value={query}
                 onChange={(e) => {
-                  setQuery(e.target.value);
+                  const next = e.target.value;
+                  setQuery(next);
                   if (localErr) setLocalErr('');
+                  if (isUnitCode(next)) {
+                    setQuery('');
+                    scan.submit(next);
+                  }
                 }}
-                onKeyDown={handleKeyDown}
-                placeholder="Scan barcode (e.g. EQ-0001) or search name, code, serial…"
+                onKeyDown={scan.onKeyDown}
+                placeholder="Scan barcode — adds automatically, or search name, code, serial…"
                 className="input pl-10 pr-9 font-mono text-sm"
                 autoComplete="off"
+                autoFocus
               />
               {query && (
                 <button
@@ -574,11 +587,23 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
               )}
             </div>
             <p className="mt-1.5 text-xs text-neutral-500">
-              Scan continuously with a barcode scanner or browse and click &ldquo;Add&rdquo; on any available item below.
+              Scan once — no Enter needed. The box clears for the next item. You can also browse and click
+              &ldquo;Add&rdquo; below.
             </p>
           </div>
 
-          {localErr && <ErrorBanner message={localErr} onRetry={() => setLocalErr('')} />}
+          {localErr ? (
+            <ErrorBanner message={localErr} onRetry={() => setLocalErr('')} />
+          ) : lastAdded ? (
+            <div
+              className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900"
+              role="status"
+              aria-live="polite"
+            >
+              <Check className="h-4 w-4 shrink-0" />
+              <span>Added <strong className="font-mono">{lastAdded.code}</strong> — {lastAdded.name}</span>
+            </div>
+          ) : null}
 
           {/* Combined Inventory Results List */}
           <div className="pt-2 border-t border-neutral-100">
@@ -699,7 +724,11 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
                       <TableCell className="text-right">
                         <button
                           type="button"
-                          onClick={() => removeItem(i.key)}
+                          onClick={() => {
+                            removeItem(i.key);
+                            setLastAdded(null);
+                            inputRef.current?.focus();
+                          }}
                           className="text-neutral-400 hover:text-red-700 transition-colors p-1"
                           aria-label={`Remove ${i.name}`}
                         >

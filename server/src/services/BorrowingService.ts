@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { BorrowingRepository } from '../repositories/BorrowingRepository';
 import { EquipmentRepository } from '../repositories/EquipmentRepository';
 import { ApparatusRepository } from '../repositories/ApparatusRepository';
+import { UserRepository } from '../repositories/UserRepository';
 import { AppError, NotFoundError, ValidationError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
 import { newId, nextCode, nextCodes, ItemKind } from '../utils/ids';
@@ -188,8 +189,12 @@ export const BorrowingService = {
     const txn = await BorrowingRepository.findByTransactionId(transactionId);
     if (!txn) return null;
     const batch = await BorrowingRepository.findBatch(txn.batchId);
+    // `processedBy` stores the staff user's publicId. Resolve it here so the
+    // transaction read shows a person, not a UUID the UI would have to decode.
+    const staff = await UserRepository.findByPublicId(txn.processedBy);
     return {
       ...txn.toObject(),
+      processedByName: staff?.fullName ?? null,
       batch: batch
         ? {
             batchId: batch.batchId,

@@ -137,6 +137,8 @@ export function ReturnsPage() {
     setScanItem(null);
     setScanMessage('');
     resetForm();
+    // Manual lookup should leave the cursor ready for the next item scan.
+    setFocusSignal((n) => n + 1);
   };
 
   const submit = () => {

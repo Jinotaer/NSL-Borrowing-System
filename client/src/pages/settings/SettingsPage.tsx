@@ -1,61 +1,213 @@
-import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { settingsApi, backupApi, syncApi } from '../../features/queries';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useMutation } from '@tanstack/react-query';
+import { userApi } from '../../features/queries';
+import { authApi } from '../../services/api/endpoints';
 import { toError } from '../../services/api/client';
 import { friendlyError } from '../../constants';
+import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
 import { PageHeader } from '../../components/layout/shell';
 import { Button, Field, TextInput } from '../../components/ui/controls';
-import { TableSkeleton, ErrorBanner } from '../../components/ui/states';
+import { TableSkeleton } from '../../components/ui/states';
+import {
+  changePasswordSchema,
+  updateProfileSchema,
+  type ChangePasswordInput,
+  type UpdateProfileInput,
+} from '../../schemas';
+import type { AuthUser } from '../../types';
 
 export function SettingsPage() {
-  const push = useUiStore((s) => s.push);
-  const qc = useQueryClient();
-  const [labName, setLabName] = useState('');
-  const settings = useQuery({ queryKey: ['settings'], queryFn: settingsApi.get });
-  const backups = useQuery({ queryKey: ['backups'], queryFn: backupApi.list });
-  const sync = useQuery({ queryKey: ['sync', 'status'], queryFn: syncApi.status });
-
-  const saveLab = useMutation({
-    mutationFn: () => settingsApi.update('laboratoryName', labName),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['settings'] }); push({ kind: 'success', title: 'Settings saved.' }); },
-    onError: (e) => push({ kind: 'error', title: friendlyError(toError(e).code) }),
-  });
-  const backup = useMutation({
-    mutationFn: backupApi.run,
-    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['backups'] }); push({ kind: 'success', title: 'Backup completed.', body: r.dir }); },
-    onError: (e) => push({ kind: 'error', title: friendlyError(toError(e).code, toError(e).message) }),
-  });
-
-  if (settings.isPending) return <TableSkeleton rows={4} cols={2} />;
-  if (settings.isError) return <ErrorBanner message="Cannot load settings." onRetry={() => settings.refetch()} />;
+  const user = useAuthStore((s) => s.user);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <PageHeader title="Settings" subtitle="System configuration (admin only)" />
-      <section className="card space-y-3 p-5" aria-label="General">
-        <h2 className="font-bold">General</h2>
-        <Field label="Laboratory name">
-          <div className="flex gap-2">
-            <TextInput value={labName} onChange={(e) => setLabName(e.target.value)} placeholder={String(settings.data?.laboratoryName ?? 'Science Laboratory')} />
-            <Button onClick={() => saveLab.mutate()} disabled={saveLab.isPending || !labName}>{saveLab.isPending ? 'Saving…' : 'Save'}</Button>
-          </div>
-        </Field>
-      </section>
-      <section className="card space-y-2 p-5" aria-label="Synchronization">
-        <h2 className="font-bold">Synchronization</h2>
-        <p className="tnum text-sm text-slate-600">Cloud: {sync.data?.configured ? 'configured' : 'not configured'} · Last sync: {sync.data?.lastSync ? new Date(sync.data.lastSync).toLocaleString() : 'never'}</p>
-      </section>
-      <section className="card space-y-2 p-5" aria-label="Backup">
-        <div className="flex items-center justify-between">
-          <h2 className="font-bold">Backup</h2>
-          <Button variant="secondary" onClick={() => backup.mutate()} disabled={backup.isPending}>{backup.isPending ? 'Backing up…' : 'Run backup now'}</Button>
+    <div className="space-y-6">
+      <PageHeader title="Settings" subtitle="Manage your account" />
+      {user ? (
+        <div className="max-w-3xl space-y-6">
+          <ProfileSection user={user} />
+          <PasswordSection />
         </div>
-        <ul className="text-sm text-slate-600">
-          {(backups.data ?? []).map((b) => <li key={b.path} className="tnum border-b border-slate-50 py-1 font-mono text-xs">{b.name}</li>)}
-          {(backups.data ?? []).length === 0 && <li className="text-sm text-slate-500">No backups yet.</li>}
-        </ul>
-      </section>
+      ) : (
+        <div className="max-w-3xl">
+          <TableSkeleton rows={3} cols={2} />
+        </div>
+      )}
     </div>
   );
 }
+
+function ProfileSection({ user }: { user: AuthUser }) {
+  const push = useUiStore((s) => s.push);
+  const setUser = useAuthStore((s) => s.setUser);
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors, isDirty },
+  } = useForm<UpdateProfileInput>({
+    resolver: zodResolver(updateProfileSchema),
+    defaultValues: {
+      fullName: user.fullName,
+      idNumber: user.idNumber,
+      email: user.email ?? '',
+    },
+  });
+
+  const save = useMutation({
+    mutationFn: userApi.updateMe,
+    onSuccess: (updated) => {
+      setUser(updated);
+      reset({
+        fullName: updated.fullName,
+        idNumber: updated.idNumber,
+        email: updated.email ?? '',
+      });
+      push({ kind: 'success', title: 'Profile updated.' });
+    },
+    onError: (e) => {
+      const err = toError(e);
+      push({ kind: 'error', title: friendlyError(err.code, err.message) });
+    },
+  });
+
+  return (
+    <section className="card p-5" aria-labelledby="profile-heading">
+      <div className="mb-4">
+        <h2 id="profile-heading" className="font-bold">My profile</h2>
+        <p className="mt-0.5 text-sm text-slate-500">
+          Update the name, staff ID, and email on your account.
+        </p>
+      </div>
+
+      <form onSubmit={handleSubmit((values) => save.mutate(values))} className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Full name" htmlFor="profile-fullName" error={errors.fullName?.message}>
+            <TextInput
+              id="profile-fullName"
+              {...register('fullName')}
+              placeholder="Full name"
+              autoComplete="name"
+            />
+          </Field>
+          <Field
+            label="Staff ID"
+            htmlFor="profile-idNumber"
+            error={errors.idNumber?.message}
+            hint="Letters, numbers, and dashes only."
+          >
+            <TextInput
+              id="profile-idNumber"
+              {...register('idNumber')}
+              placeholder="e.g. EMP-00123"
+              autoComplete="off"
+              className="tnum font-mono"
+            />
+          </Field>
+        </div>
+
+        <Field
+          label="Email"
+          htmlFor="profile-email"
+          error={errors.email?.message}
+          hint="Used to sign in and receive password-reset codes."
+        >
+          <TextInput
+            id="profile-email"
+            type="email"
+            {...register('email')}
+            placeholder="Email address"
+            autoComplete="email"
+          />
+        </Field>
+
+        <div className="flex justify-end">
+          <Button type="submit" disabled={save.isPending || !isDirty}>
+            {save.isPending ? 'Saving…' : 'Save changes'}
+          </Button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function PasswordSection() {
+  const push = useUiStore((s) => s.push);
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<ChangePasswordInput>({
+    resolver: zodResolver(changePasswordSchema),
+    defaultValues: {
+      currentPassword: '',
+      newPassword: '',
+      confirmNewPassword: '',
+    },
+  });
+
+  const change = useMutation({
+    mutationFn: (values: ChangePasswordInput) =>
+      authApi.changePassword({
+        currentPassword: values.currentPassword,
+        newPassword: values.newPassword,
+      }),
+    onSuccess: () => {
+      reset();
+      push({ kind: 'success', title: 'Password changed.' });
+    },
+    onError: (e) => {
+      const err = toError(e);
+      push({ kind: 'error', title: friendlyError(err.code, err.message) });
+    },
+  });
+
+  return (
+    <section className="card p-5" aria-labelledby="password-heading">
+      <div className="mb-4">
+        <h2 id="password-heading" className="font-bold">Change password</h2>
+        <p className="mt-0.5 text-sm text-slate-500">
+          Enter your current password to choose a new one.
+        </p>
+      </div>
+
+      <form onSubmit={handleSubmit((values) => change.mutate(values))} className="space-y-4">
+        <Field label="Current password" htmlFor="current-password" error={errors.currentPassword?.message}>
+          <TextInput
+            id="current-password"
+            type="password"
+            {...register('currentPassword')}
+            autoComplete="current-password"
+          />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="New password" htmlFor="new-password" error={errors.newPassword?.message}>
+            <TextInput
+              id="new-password"
+              type="password"
+              {...register('newPassword')}
+              autoComplete="new-password"
+            />
+          </Field>
+          <Field label="Confirm new password" htmlFor="confirm-new-password" error={errors.confirmNewPassword?.message}>
+            <TextInput
+              id="confirm-new-password"
+              type="password"
+              {...register('confirmNewPassword')}
+              autoComplete="new-password"
+            />
+          </Field>
+        </div>
+
+        <div className="flex justify-end">
+          <Button type="submit" disabled={change.isPending}>
+            {change.isPending ? 'Changing…' : 'Change password'}
+          </Button>
+        </div>
+      </form>
+    </section>
+  );
+}
+

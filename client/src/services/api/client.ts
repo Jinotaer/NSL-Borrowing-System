@@ -31,13 +31,14 @@ apiClient.interceptors.response.use(
   (error: AxiosError<ApiErr>) => {
     const status = error.response?.status;
     const code = error.response?.data?.error?.code;
-    const isLoginAttempt = (error.config?.url ?? '').includes('/auth/login');
+    const isAuthAttempt = (error.config?.url ?? '').includes('/auth/login')
+      || (error.config?.url ?? '').includes('/auth/register');
     // A rejected token is terminal: expired, signed with a different secret
     // (e.g. after a server restart with a rotated JWT_SECRET), or the account
-    // was disabled/deleted. Wrong credentials at /auth/login are NOT a session
-    // failure — they must stay on the form.
+    // was disabled/deleted. Bad credentials at the public auth screens are NOT
+    // a session failure — they must stay on the form.
     const sessionRejected =
-      !isLoginAttempt && (status === 401 || code === 'AUTH_ACCOUNT_DISABLED');
+      !isAuthAttempt && (status === 401 || code === 'AUTH_ACCOUNT_DISABLED');
     if (sessionRejected) {
       localStorage.removeItem(TOKEN_STORAGE_KEY);
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));

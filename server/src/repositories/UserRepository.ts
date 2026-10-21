@@ -14,6 +14,11 @@ export const UserRepository = {
   findByPublicId(publicId: string) {
     return UserModel.findOne({ publicId }).exec();
   },
+  // Password verification is the only caller that needs the hash; keep the
+  // default projection free of it so profile reads cannot leak it by accident.
+  findByPublicIdWithPassword(publicId: string) {
+    return UserModel.findOne({ publicId }).select('+passwordHash').exec();
+  },
   countActiveAdmins(exceptPublicId?: string) {
     return UserModel.countDocuments({
       role: 'ADMIN', active: true,
