@@ -329,8 +329,6 @@ export const ReportService = {
       { header: 'Active (Out)', key: 'active', width: 13 },
       { header: 'Returned', key: 'returned', width: 13 },
       { header: 'Overdue', key: 'overdue', width: 13 },
-      ...monthNames.map((m, i) => ({ header: m, key: `m_${i + 1}`, width: 8 })),
-      { header: `Total ${data.year}`, key: 'yearTotal', width: 14 },
     ];
 
     // Style header row
@@ -352,11 +350,7 @@ export const ReportService = {
         active: item.activeCount,
         returned: item.returnedCount,
         overdue: item.overdueCount,
-        yearTotal: item.totalYearBorrows,
       };
-      item.monthlyCounts.forEach((count, idx) => {
-        rowData[`m_${idx + 1}`] = count;
-      });
       ws.addRow(rowData);
     }
 

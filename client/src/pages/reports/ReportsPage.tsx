@@ -2,8 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
-  Download, Search, X, ArrowUpDown, ArrowUp, ArrowDown,
-  CheckCircle2, FileSpreadsheet,
+  Search, X, ArrowUpDown, ArrowUp, ArrowDown, FileSpreadsheet,
 } from 'lucide-react';
 import { reportApi, qk } from '../../features/queries';
 import { toError } from '../../services/api/client';
@@ -30,7 +29,7 @@ export function ReportsPage() {
 
   // Filter States
   const [year, setYear] = useState<number>(currentYear);
-  const [month, setMonth] = useState<number | null>(currentMonth);
+  const [month, setMonth] = useState<number>(currentMonth);
   const [kind, setKind] = useState<'ALL' | 'EQUIPMENT' | 'APPARATUS'>('ALL');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -42,9 +41,8 @@ export function ReportsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  // Export Loading States
+  // Export Loading State
   const [exportingSummary, setExportingSummary] = useState(false);
-  const [exportingHistory, setExportingHistory] = useState(false);
 
   // Debounce search query
   useEffect(() => {
@@ -62,26 +60,14 @@ export function ReportsPage() {
 
   // Query monthly summary data
   const monthlyQuery = useQuery({
-    queryKey: qk.monthlyReport({ year, month: month ?? undefined, kind, search: debouncedSearch }),
+    queryKey: qk.monthlyReport({ year, month, kind, search: debouncedSearch }),
     queryFn: () =>
       reportApi.monthlyItems({
         year,
-        month: month ?? undefined,
+        month,
         kind,
         search: debouncedSearch || undefined,
       }),
-  });
-
-  // Query most borrowed items for quick glance
-  const mostQuery = useQuery({
-    queryKey: qk.mostBorrowed,
-    queryFn: reportApi.mostBorrowed,
-  });
-
-  // Query overdue items for quick glance
-  const overdueQuery = useQuery({
-    queryKey: ['reports', 'overdue'],
-    queryFn: reportApi.overdue,
   });
 
   // Export monthly summary Excel
@@ -91,14 +77,13 @@ export function ReportsPage() {
     try {
       const blob = await reportApi.downloadMonthlyExcel({
         year,
-        month: month ?? undefined,
+        month,
         kind: kind !== 'ALL' ? kind : undefined,
       });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      const monthSuffix = month ? `-${SHORT_MONTHS[month - 1]}` : '-full-year';
-      a.download = `labtrack-monthly-summary-${year}${monthSuffix}.xlsx`;
+      a.download = `labtrack-monthly-summary-${year}-${SHORT_MONTHS[month - 1]}.xlsx`;
       a.click();
       URL.revokeObjectURL(url);
       push({ kind: 'success', title: 'Monthly summary report downloaded.' });
@@ -106,26 +91,6 @@ export function ReportsPage() {
       push({ kind: 'error', title: 'Export failed.', body: toError(e).message });
     } finally {
       setExportingSummary(false);
-    }
-  };
-
-  // Export full transaction history Excel
-  const handleExportHistoryExcel = async () => {
-    setExportingHistory(true);
-    push({ kind: 'info', title: 'Generating transaction history…' });
-    try {
-      const blob = await reportApi.downloadHistory();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'labtrack-borrowing-history.xlsx';
-      a.click();
-      URL.revokeObjectURL(url);
-      push({ kind: 'success', title: 'Full history downloaded.' });
-    } catch (e) {
-      push({ kind: 'error', title: 'Export failed.', body: toError(e).message });
-    } finally {
-      setExportingHistory(false);
     }
   };
 
@@ -167,7 +132,7 @@ export function ReportsPage() {
     }
   };
 
-  const periodLabel = month ? `${MONTH_NAMES[month - 1]} ${year}` : `Full Year ${year}`;
+  const periodLabel = `${MONTH_NAMES[month - 1]} ${year}`;
 
   return (
     <div className="space-y-6">
@@ -176,26 +141,14 @@ export function ReportsPage() {
         title="Reports &amp; Analytics"
         subtitle="Monthly borrowing frequency and utilization summary across all inventory items"
         action={
-          <div className="flex items-center gap-2.5">
-            <Button
-              onClick={handleExportMonthlyExcel}
-              disabled={exportingSummary || monthlyQuery.isPending}
-              className="bg-[#0F5C6E] text-white hover:bg-[#0D4F5E]"
-            >
-              <FileSpreadsheet className="h-4 w-4" />
-              <span>{exportingSummary ? 'Exporting…' : 'Export Monthly Summary'}</span>
-            </Button>
-            <button
-              type="button"
-              onClick={handleExportHistoryExcel}
-              disabled={exportingHistory}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 transition-colors disabled:opacity-50"
-              title="Download entire borrowing log"
-            >
-              <Download className="h-4 w-4 text-slate-500" />
-              <span>All History</span>
-            </button>
-          </div>
+          <Button
+            onClick={handleExportMonthlyExcel}
+            disabled={exportingSummary || monthlyQuery.isPending}
+            className="bg-[#0F5C6E] text-white hover:bg-[#0D4F5E]"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            <span>{exportingSummary ? 'Exporting…' : 'Export Monthly Summary'}</span>
+          </Button>
         }
       />
 
@@ -253,11 +206,10 @@ export function ReportsPage() {
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-medium text-slate-500">Month:</span>
               <select
-                value={month === null ? 'ALL' : String(month)}
-                onChange={(e) => setMonth(e.target.value === 'ALL' ? null : Number(e.target.value))}
+                value={String(month)}
+                onChange={(e) => setMonth(Number(e.target.value))}
                 className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-[#0F5C6E] focus:outline-none"
               >
-                <option value="ALL">All Months (Full Year)</option>
                 {MONTH_NAMES.map((mName, idx) => (
                   <option key={idx + 1} value={idx + 1}>
                     {mName}
@@ -303,7 +255,7 @@ export function ReportsPage() {
         {/* Table Body */}
         {monthlyQuery.isPending ? (
           <div className="p-6">
-            <TableSkeleton rows={8} cols={7} />
+            <TableSkeleton rows={8} cols={8} />
           </div>
         ) : monthlyQuery.isError ? (
           <div className="p-8 text-center text-xs text-red-600">
@@ -422,15 +374,10 @@ export function ReportsPage() {
                       )}
                     </div>
                   </th>
-                  <th scope="col" className="py-3.5 pl-4 pr-6 text-center">
-                    12-Month Distribution
-                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {paginatedItems.map((item) => {
-                  const maxMonthly = Math.max(1, ...item.monthlyCounts);
-
                   return (
                     <tr key={`${item.itemKind}-${item.itemId}`} className="transition-colors hover:bg-slate-50/60">
                       {/* Code */}
@@ -447,9 +394,6 @@ export function ReportsPage() {
                       {/* Name */}
                       <td className="px-4 py-3.5">
                         <span className="block font-semibold text-slate-900">{item.name}</span>
-                        <span className="block text-[11px] text-slate-400">
-                          {item.itemKind === 'EQUIPMENT' ? 'Serialized Instrument' : 'General Laboratory Container'}
-                        </span>
                       </td>
 
                       {/* Registry */}
@@ -512,37 +456,6 @@ export function ReportsPage() {
                         )}
                       </td>
 
-                      {/* 12-Month Sparkline Bars */}
-                      <td className="whitespace-nowrap py-3.5 pl-4 pr-6">
-                        <div className="flex items-end justify-center gap-0.5 h-6 w-36 mx-auto" title="Borrowing counts Jan-Dec">
-                          {item.monthlyCounts.map((cnt, idx) => {
-                            const isCurrentMonth = month ? idx + 1 === month : false;
-                            const heightPct = cnt === 0 ? 10 : Math.max(20, Math.round((cnt / maxMonthly) * 100));
-
-                            return (
-                              <div
-                                key={idx}
-                                className="group/bar relative flex-1 flex flex-col items-center justify-end h-full"
-                              >
-                                <div
-                                  style={{ height: `${heightPct}%` }}
-                                  className={`w-full rounded-t-sm transition-all ${
-                                    isCurrentMonth
-                                      ? 'bg-[#0F5C6E]'
-                                      : cnt > 0
-                                        ? 'bg-slate-400 hover:bg-[#0F5C6E]'
-                                        : 'bg-slate-100'
-                                  }`}
-                                />
-                                {/* Tooltip on hover */}
-                                <span className="pointer-events-none absolute -top-7 hidden group-hover/bar:block z-20 rounded bg-slate-900 px-1.5 py-0.5 text-[9px] font-semibold text-white whitespace-nowrap shadow">
-                                  {SHORT_MONTHS[idx]}: {cnt}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </td>
                     </tr>
                   );
                 })}
@@ -562,118 +475,6 @@ export function ReportsPage() {
           }}
           pageSizeOptions={[10, 25, 50]}
         />
-      </div>
-
-      {/* Secondary Row: Top 5 Most Borrowed + Overdue Attention */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Most Borrowed Overall */}
-        <section className="card p-5" aria-label="Most borrowed overall">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <div>
-              <h3 className="font-bold text-slate-900 text-sm">All-Time Most Borrowed</h3>
-              <p className="text-[11px] text-slate-400">Historical top laboratory instruments</p>
-            </div>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-              Top 10
-            </span>
-          </div>
-
-          {mostQuery.isPending ? (
-            <div className="py-4">
-              <TableSkeleton rows={4} cols={2} />
-            </div>
-          ) : (mostQuery.data ?? []).length === 0 ? (
-            <div className="py-6">
-              <EmptyState title="No borrowing records yet" />
-            </div>
-          ) : (
-            <ul className="divide-y divide-slate-100 text-sm">
-              {mostQuery.data!.slice(0, 5).map((m: any, idx: number) => (
-                <li key={m.itemId || idx} className="flex items-center justify-between py-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-bold text-slate-600">
-                      {idx + 1}
-                    </span>
-                    <div className="min-w-0">
-                      <Link
-                        to={`/inventory?search=${encodeURIComponent(m.code)}`}
-                        className="truncate block font-semibold text-slate-900 hover:text-[#0F5C6E]"
-                      >
-                        {m.name ?? 'Unknown item'}
-                      </Link>
-                      <span className="font-mono text-[11px] text-slate-400">{m.code}</span>
-                    </div>
-                  </div>
-                  <span className="shrink-0 rounded-full bg-[#0F5C6E]/10 px-2.5 py-0.5 text-xs font-bold text-[#0F5C6E] tnum">
-                    {m.timesBorrowed} {m.timesBorrowed === 1 ? 'borrow' : 'borrows'}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        {/* Overdue Items Alert List */}
-        <section className="card p-5" aria-label="Overdue items">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <div>
-              <h3 className="font-bold text-slate-900 text-sm">Overdue Returns</h3>
-              <p className="text-[11px] text-slate-400">Items past scheduled return dates requiring follow-up</p>
-            </div>
-            {(overdueQuery.data ?? []).length > 0 && (
-              <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-700">
-                {overdueQuery.data!.length} overdue
-              </span>
-            )}
-          </div>
-
-          {overdueQuery.isPending ? (
-            <div className="py-4">
-              <TableSkeleton rows={4} cols={3} />
-            </div>
-          ) : (overdueQuery.data ?? []).length === 0 ? (
-            <div className="py-8 text-center text-slate-500">
-              <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 mb-2">
-                <CheckCircle2 className="h-5 w-5" />
-              </div>
-              <p className="text-xs font-semibold text-slate-800">Nothing overdue</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">All outstanding items are within their return dates.</p>
-            </div>
-          ) : (
-            <ul className="divide-y divide-slate-100 text-sm">
-              {overdueQuery.data!.slice(0, 5).map((t) => (
-                <li key={t.transactionId} className="flex items-center justify-between py-2.5 gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <Link
-                        to={`/borrow/${t.transactionId}`}
-                        className="font-mono text-xs font-bold text-[#0F5C6E] hover:underline"
-                      >
-                        {t.transactionId}
-                      </Link>
-                      <span className="text-slate-300">&middot;</span>
-                      <span className="truncate font-semibold text-slate-900">{t.item.name}</span>
-                    </div>
-                    <p className="text-xs text-slate-500 truncate">
-                      {t.borrower.fullName} &middot;{' '}
-                      <span className="text-red-600 font-medium">
-                        Due {new Date(t.expectedReturnAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                      </span>
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Link
-                      to={`/returns/${t.transactionId}`}
-                      className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200 transition-colors"
-                    >
-                      Return
-                    </Link>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
       </div>
     </div>
   );
