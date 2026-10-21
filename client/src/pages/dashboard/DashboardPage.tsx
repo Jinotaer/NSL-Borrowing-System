@@ -9,15 +9,13 @@ import {
   Search,
   Calendar,
   RotateCcw,
-  ChevronLeft,
   ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
   Plus,
 } from 'lucide-react';
 import { borrowingApi, inventoryApi, reportApi, qk } from '../../features/queries';
 import { PageHeader } from '../../components/layout/shell';
 import { EmptyState, TableSkeleton, ErrorBanner } from '../../components/ui/states';
+import { Pagination } from '../../components/ui/Pagination';
 import type { BorrowingTransaction } from '../../types';
 
 // Helper to calculate smooth bezier curves for SVG
@@ -94,7 +92,7 @@ export function DashboardPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'OVERDUE' | 'RETURNED'>('ALL');
   const [page, setPage] = useState(1);
-  const pageSize = 5;
+  const [pageSize, setPageSize] = useState(10);
 
   // Last 7 days computation for the activity curve
   const past7Days = useMemo(() => {
@@ -794,52 +792,18 @@ export function DashboardPage() {
           </div>
         )}
 
-        {/* Pagination Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-slate-100 px-6 py-3.5 text-xs text-slate-500">
-          <span>
-            Page {currentPage} of {totalPages} &middot; Showing {Math.min(filteredTransactions.length, (currentPage - 1) * pageSize + 1)} to{' '}
-            {Math.min(filteredTransactions.length, currentPage * pageSize)} of {filteredTransactions.length}
-          </span>
-
-          <div className="flex items-center gap-1 self-end sm:self-auto">
-            <button
-              type="button"
-              disabled={currentPage <= 1}
-              onClick={() => setPage(1)}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
-              aria-label="First page"
-            >
-              <ChevronsLeft className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={currentPage <= 1}
-              onClick={() => setPage(Math.max(1, currentPage - 1))}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
-              aria-label="Previous page"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={currentPage >= totalPages}
-              onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
-              aria-label="Next page"
-            >
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={currentPage >= totalPages}
-              onClick={() => setPage(totalPages)}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
-              aria-label="Last page"
-            >
-              <ChevronsRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
+        {/* Pagination Bar matching Borrow Page */}
+        <Pagination
+          currentPage={currentPage}
+          totalItems={filteredTransactions.length}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={(sz) => {
+            setPageSize(sz);
+            setPage(1);
+          }}
+          pageSizeOptions={[10, 25, 50]}
+        />
       </div>
     </div>
   );

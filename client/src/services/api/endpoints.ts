@@ -166,6 +166,32 @@ export const inventoryApi = {
     ),
 };
 
+export interface MonthlyItemReportItem {
+  itemKind: 'EQUIPMENT' | 'APPARATUS';
+  itemId: string;
+  code: string;
+  name: string;
+  totalUnits: number;
+  timesBorrowed: number;
+  activeCount: number;
+  returnedCount: number;
+  overdueCount: number;
+  monthlyCounts: number[];
+  totalYearBorrows: number;
+}
+
+export interface MonthlyItemReport {
+  year: number;
+  month: number | null;
+  totalItems: number;
+  itemsBorrowed: number;
+  totalBorrows: number;
+  activeLoans: number;
+  returnedLoans: number;
+  overdueLoans: number;
+  items: MonthlyItemReportItem[];
+}
+
 export const reportApi = {
   summary: () =>
     unwrap<{ totalEquipment: number; totalApparatus: number; activeTransactions: number; overdueTransactions: number }>(
@@ -174,7 +200,14 @@ export const reportApi = {
   mostBorrowed: () =>
     unwrap<{ itemKind: string; itemId: string; code: string; name: string; timesBorrowed: number; totalQty: number }[]>(
       apiClient.get('/reports/most-borrowed'),
-    ),  overdue: () => unwrap<BorrowingTransaction[]>(apiClient.get('/reports/overdue')),
+    ),
+  overdue: () => unwrap<BorrowingTransaction[]>(apiClient.get('/reports/overdue')),
+  monthlyItems: (params?: { year?: number; month?: number; kind?: string; search?: string }) =>
+    unwrap<MonthlyItemReport>(apiClient.get('/reports/monthly-items', { params })),
+  downloadMonthlyExcel: (params?: { year?: number; month?: number; kind?: string }) =>
+    apiClient
+      .get('/reports/monthly-items/excel', { params, responseType: 'blob' })
+      .then((r) => new Blob([r.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })),
   // Excel is generated server-side from stored records; renderer just downloads the blob.
   downloadHistory: () =>
     apiClient

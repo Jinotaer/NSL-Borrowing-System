@@ -44,6 +44,22 @@ export const ReportController = {
   summary: asyncHandler(async (_req: Request, res: Response) => { ok(res, await ReportService.summary()); }),
   mostBorrowed: asyncHandler(async (_req: Request, res: Response) => { ok(res, await ReportService.mostBorrowed()); }),
   overdue: asyncHandler(async (_req: Request, res: Response) => { ok(res, await ReportService.overdueList()); }),
+  monthlyItems: asyncHandler(async (req: Request, res: Response) => {
+    const year = req.query.year ? Number(req.query.year) : undefined;
+    const month = req.query.month ? Number(req.query.month) : undefined;
+    const kind = req.query.kind as any;
+    const search = req.query.search ? String(req.query.search) : undefined;
+    ok(res, await ReportService.monthlyItemSummary({ year, month, kind, search }));
+  }),
+  monthlyItemsExcel: asyncHandler(async (req: Request, res: Response) => {
+    const year = req.query.year ? Number(req.query.year) : undefined;
+    const month = req.query.month ? Number(req.query.month) : undefined;
+    const kind = req.query.kind as any;
+    const buf = await ReportService.monthlyItemSummaryExcel({ year, month, kind });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="labtrack-monthly-summary-${year || new Date().getFullYear()}.xlsx"`);
+    res.send(buf);
+  }),
   excel: asyncHandler(async (_req: Request, res: Response) => {
     const buf = await ReportService.borrowingHistoryExcel();
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

@@ -90,6 +90,8 @@ router.patch('/apparatus-categories/:id/deactivate', requireRole('ADMIN'), Appar
 router.get('/reports/summary', requireRole('STAFF', 'ADMIN'), ReportController.summary);
 router.get('/reports/most-borrowed', requireRole('STAFF', 'ADMIN'), ReportController.mostBorrowed);
 router.get('/reports/overdue', requireRole('STAFF', 'ADMIN'), ReportController.overdue);
+router.get('/reports/monthly-items', requireRole('STAFF', 'ADMIN'), ReportController.monthlyItems);
+router.get('/reports/monthly-items/excel', requireRole('STAFF', 'ADMIN'), ReportController.monthlyItemsExcel);
 router.get('/reports/borrowing-history', requireRole('ADMIN'), ReportController.excel);
 
 // Admin-only

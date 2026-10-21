@@ -25,6 +25,7 @@ export const qk = {
   returnedTxns: ['txns', 'returned'] as const,
   reportSummary: ['reports', 'summary'] as const,
   mostBorrowed: ['reports', 'most-borrowed'] as const,
+  monthlyReport: (params?: Record<string, any>) => ['reports', 'monthly-items', params] as const,
   audit: ['audit'] as const,
   users: ['users'] as const,
   settings: ['settings'] as const,
