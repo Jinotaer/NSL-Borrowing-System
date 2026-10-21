@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
@@ -6,7 +6,6 @@ import {
   AlertTriangle,
   Microscope,
   FlaskConical,
-  MoreVertical,
   Search,
   Calendar,
   RotateCcw,
@@ -15,7 +14,6 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Plus,
-  ArrowRight,
 } from 'lucide-react';
 import { borrowingApi, inventoryApi, reportApi, qk } from '../../features/queries';
 import { PageHeader } from '../../components/layout/shell';
@@ -96,7 +94,7 @@ export function DashboardPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'OVERDUE' | 'RETURNED'>('ALL');
   const [page, setPage] = useState(1);
-  const pageSize = 6;
+  const pageSize = 5;
 
   // Last 7 days computation for the activity curve
   const past7Days = useMemo(() => {
@@ -140,6 +138,9 @@ export function DashboardPage() {
     return { borrowCounts, returnCounts, maxVal };
   }, [past7Days, active.data, returnedTxns.data]);
 
+  const weeklyBorrowCount = chartData.borrowCounts.reduce((total, count) => total + count, 0);
+  const weeklyReturnCount = chartData.returnCounts.reduce((total, count) => total + count, 0);
+
   // Combined transactions list for the table
   const allTransactions = useMemo(() => {
     const map = new Map<string, BorrowingTransaction>();
@@ -171,10 +172,16 @@ export function DashboardPage() {
   }, [allTransactions, search, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / pageSize));
+  // Filtering can shrink the result set below the current page. Clamp the page
+  // used for rendering so the table can never point at an empty slice.
+  const currentPage = Math.min(page, totalPages);
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
   const paginatedTransactions = useMemo(() => {
-    const start = (page - 1) * pageSize;
+    const start = (currentPage - 1) * pageSize;
     return filteredTransactions.slice(start, start + pageSize);
-  }, [filteredTransactions, page, pageSize]);
+  }, [filteredTransactions, currentPage, pageSize]);
 
   if (overview.isPending || summary.isPending) return <TableSkeleton rows={8} cols={4} />;
   if (overview.isError) {
@@ -346,13 +353,13 @@ export function DashboardPage() {
         </div>
       )}
 
-      {/* 2. Middle Row: Reservations Donut + Campaign Overview Line Chart */}
+      {/* 2. Middle Row: Borrowing status Donut + Borrowing Activity Line Chart */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left: Reservations / Loan Status Donut */}
+        {/* Left: Borrowing Status Donut */}
         <div className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 lg:col-span-4">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h2 className="text-sm font-bold text-slate-900">Reservations</h2>
+              <h2 className="text-sm font-bold text-slate-900">Borrowing status</h2>
               <span className="text-xs font-semibold text-slate-400">Status</span>
             </div>
 
@@ -429,7 +436,7 @@ export function DashboardPage() {
                     {totalLoans}
                   </span>
                   <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">
-                    Reservations
+                    Loans
                   </span>
                 </div>
               </div>
@@ -472,11 +479,11 @@ export function DashboardPage() {
           </div>
         </div>
 
-        {/* Right: Campaign Overview / Activity Trend Curve */}
+        {/* Right: Borrowing Activity / Activity Trend Curve */}
         <div className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 lg:col-span-8">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
-              <h2 className="text-sm font-bold text-slate-900">Campaign Overview</h2>
+              <h2 className="text-sm font-bold text-slate-900">Borrowing activity</h2>
               <div className="flex items-center gap-2">
                 <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-none">
                   <Calendar className="h-3.5 w-3.5 text-slate-500" />
@@ -497,24 +504,30 @@ export function DashboardPage() {
               </div>
             </div>
 
-            {/* Sub-card with Booked vs Visited KPIs */}
+            {/* Sub-card with Borrowed vs Returned KPIs */}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-8 rounded-xl border border-slate-200/80 bg-slate-50/60 px-5 py-3">
                 <div>
-                  <p className="text-xs font-medium text-slate-500">Booked</p>
-                  <p className="text-xl font-bold text-slate-900 tnum">{active.data?.length ?? 0}</p>
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#0F5C6E]" aria-hidden="true" />
+                    Borrowed
+                  </p>
+                  <p className="text-xl font-bold text-slate-900 tnum">{weeklyBorrowCount}</p>
                 </div>
                 <div className="h-8 w-px bg-slate-200" />
                 <div>
-                  <p className="text-xs font-medium text-slate-500">Visited</p>
-                  <p className="text-xl font-bold text-slate-900 tnum">{returnedTxns.data?.length ?? 0}</p>
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                    <span className="h-1.5 w-1.5 rounded-full bg-slate-300" aria-hidden="true" />
+                    Returned
+                  </p>
+                  <p className="text-xl font-bold text-slate-900 tnum">{weeklyReturnCount}</p>
                 </div>
               </div>
 
               <div className="text-right">
-                <p className="text-xs font-medium text-slate-500">Performance</p>
+                <p className="text-xs font-medium text-slate-500">Active now</p>
                 <p className="text-xs font-semibold text-slate-700">
-                  <span className="font-bold text-[#0F5C6E]">100%</span> Active local offline
+                  <span className="font-bold text-[#0F5C6E]">{active.data?.length ?? 0}</span> items on loan
                 </p>
               </div>
             </div>
@@ -598,11 +611,11 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {/* 3. Bottom Row: Booking List Table (Minimal, Clean) */}
+      {/* 3. Bottom Row: Recent borrows table */}
       <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden shadow-none">
         {/* Table Title */}
         <div className="border-b border-slate-100 px-6 py-4">
-          <h2 className="text-base font-bold text-slate-900">Borrow List</h2>
+          <h2 className="text-base font-bold text-slate-900">Recent borrows</h2>
         </div>
 
         {/* Search & Filter Controls */}
@@ -611,7 +624,7 @@ export function DashboardPage() {
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search guest, ID, room..."
+              placeholder="Search borrower, ID, transaction..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -661,7 +674,7 @@ export function DashboardPage() {
         {/* Table Content */}
         {filteredTransactions.length === 0 ? (
           <EmptyState
-            title="No bookings match your filter"
+            title="No borrow records match your filter"
             body={search ? `No transactions found matching "${search}".` : 'No transactions recorded under this filter.'}
             action={
               <Link to="/borrow" className="btn-primary mt-2 text-xs">
@@ -783,14 +796,14 @@ export function DashboardPage() {
         {/* Pagination Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-slate-100 px-6 py-3.5 text-xs text-slate-500">
           <span>
-            Page {page} of {totalPages} &middot; Showing {Math.min(filteredTransactions.length, (page - 1) * pageSize + 1)} to{' '}
-            {Math.min(filteredTransactions.length, page * pageSize)} of {filteredTransactions.length}
+            Page {currentPage} of {totalPages} &middot; Showing {Math.min(filteredTransactions.length, (currentPage - 1) * pageSize + 1)} to{' '}
+            {Math.min(filteredTransactions.length, currentPage * pageSize)} of {filteredTransactions.length}
           </span>
 
           <div className="flex items-center gap-1 self-end sm:self-auto">
             <button
               type="button"
-              disabled={page <= 1}
+              disabled={currentPage <= 1}
               onClick={() => setPage(1)}
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
               aria-label="First page"
@@ -799,8 +812,8 @@ export function DashboardPage() {
             </button>
             <button
               type="button"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={currentPage <= 1}
+              onClick={() => setPage(Math.max(1, currentPage - 1))}
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
               aria-label="Previous page"
             >
@@ -808,8 +821,8 @@ export function DashboardPage() {
             </button>
             <button
               type="button"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              disabled={currentPage >= totalPages}
+              onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
               aria-label="Next page"
             >
@@ -817,7 +830,7 @@ export function DashboardPage() {
             </button>
             <button
               type="button"
-              disabled={page >= totalPages}
+              disabled={currentPage >= totalPages}
               onClick={() => setPage(totalPages)}
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
               aria-label="Last page"

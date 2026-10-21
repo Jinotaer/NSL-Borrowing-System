@@ -24,14 +24,20 @@ npm run seed:admin -- --id EMP-0001 --password "ChangeMe123!" --name "Lab Admin"
 
 ## Key design decisions
 
-- **Local MongoDB is primary.** Every borrow/return commits locally first, then enqueues
-  a `syncQueue` row with UUID `operationId` as cloud idempotency key.
+- **Local MongoDB is primary.** Every borrow/return commits locally first and
+  marks the changed document `dirty`. The sync engine pushes dirty documents to
+  `cloud-sync` in batches, then pulls remote changes per collection cursor.
+  There is no `syncQueue`/outbox collection.
+- **Cloud sync is separate from the desktop.** `server/` talks to the
+  authenticated `cloud-sync` API; only `cloud-sync/` holds the Atlas URI. See
+  `cloud-sync/README.md`.
 - **Atomicity:** borrowing wraps txn + unit claim + movement + custody + sync
   enqueue in one MongoDB transaction. `claimAvailable` (status AVAILABLE→BORROWED)
   prevents race double-borrows.
 - **Individual (barcode-tracked) units only** — every line borrows exactly one unit by `unitId`.
 - **Overdue is derived** (`expectedReturnAt < now && outstanding > 0`), never stored.
-- **No ID images** — `idCustody` stores booleans + timestamps only.
+- **Returns are per item.** Each `BorrowingTransaction` is settled independently;
+  the batch status is a derived rollup. No ID custody model.
 - **Audit is append-only** — no update/delete endpoints.
 - **Disabled accounts are fully locked out** — login returns 403
   `AUTH_ACCOUNT_DISABLED`, every authenticated request re-checks `active`,
@@ -50,13 +56,13 @@ npm run seed:admin -- --id EMP-0001 --password "ChangeMe123!" --name "Lab Admin"
 ## Implementation order
 
 1. Project setup + DB connection  2. Models + indexes  3. Auth + RBAC
-4. Equipment + units + barcode  5. Borrowing (transactional)  6. Returns (partial/multi)
-7. Audit + movements  8. Reports + Excel  9. Sync queue + worker  10. Backup
+4. Equipment + units + barcode  5. Borrowing (transactional)  6. Returns (per item)
+7. Audit + movements  8. Reports + Excel  9. Local-first sync metadata + cloud-sync  10. Backup
 11. Tests  12. Electron packaging + Atlas config
 
 ## Recovery (see docs/RECOVERY.md in repo root plan)
 
-- App crash → reboot, Mongo replays journal, pending syncQueue resumes.
+- App crash → reboot, Mongo replays journal; dirty documents resume on the next sync tick.
 - Mongo failure → `mongorestore` latest `backups/` dump.
-- Internet loss → keep working locally; sync worker retries with backoff.
-- Duplicate cloud push → idempotency key returns 409→treated as success.
+- Internet loss → keep working locally; the sync engine retries automatically.
+- Duplicate cloud push → LWW by `updatedAt`; the same `syncId` is upserted, never duplicated.

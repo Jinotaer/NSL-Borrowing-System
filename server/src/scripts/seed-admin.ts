@@ -13,9 +13,9 @@ async function main() {
       return acc;
     }, []),
   );
-  const idNumber = normalizeIdNumber(args.id || process.env.SEED_ID || 'admin');
-  const email = (args.email || process.env.SEED_EMAIL || 'admin@labtrack.local').toLowerCase().trim();
-  const password = args.password || process.env.SEED_PASSWORD || '';
+  const idNumber = normalizeIdNumber(args.id || process.env.SEED_ID);
+  const email = (args.email || process.env.SEED_EMAIL).toLowerCase().trim();
+  const password = args.password || process.env.SEED_PASSWORD;
   const fullName = args.name || 'Laboratory Administrator';
   await mongoose.connect(env.LOCAL_MONGODB_URI);
   const existing = await UserModel.findOne({ role: 'ADMIN' });

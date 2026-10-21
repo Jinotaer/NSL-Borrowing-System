@@ -3,6 +3,12 @@
   "version": "1.0.0",
   "description": "LabTrack — University Laboratory Equipment Borrowing Management Backend (offline-first, Express + Mongoose)",
   "main": "dist/server.js",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
     "build": "tsc",
@@ -22,6 +28,7 @@
   "dependencies": {
     "argon2": "^0.41.1",
     "bcryptjs": "^2.4.3",
+    "bson": "^6.10.4",
     "bwip-js": "^4.11.4",
     "compression": "^1.7.4",
     "cors": "^2.8.5",

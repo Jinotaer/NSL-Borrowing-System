@@ -1,5 +1,6 @@
 import axios, { AxiosError, type AxiosResponse } from 'axios';
 import type { ApiErr, ApiOk, ApiPage } from '../../types';
+import { installDesktopAdapter } from '../electron/ipcAdapter';
 
 // Single API surface. Renderer never touches MongoDB — only this client talks
 // to Express (same-origin /api in Electron, proxied :5000 in dev).
@@ -13,6 +14,11 @@ export const apiClient = axios.create({
   timeout: 20000,
   headers: { 'Content-Type': 'application/json' },
 });
+
+// In the packaged Electron app the renderer has no network origin capable of
+// reaching Express. The adapter keeps every API call, interceptor and error
+// shape identical while routing through the validated IPC bridge.
+installDesktopAdapter(apiClient);
 
 apiClient.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_STORAGE_KEY);

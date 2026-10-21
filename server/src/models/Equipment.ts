@@ -1,5 +1,6 @@
 import { Schema, model, Document } from 'mongoose';
 import { registryUnitSchema, RegistryUnit } from './registryUnit';
+import { syncMetadataPlugin, SyncMetaFields } from '../sync/metadata';
 
 // Laboratory EQUIPMENT CATALOG: a named batch of identical instruments and
 // machines — microscopes, centrifuges, micropipettes, analytical balances.
@@ -9,7 +10,7 @@ import { registryUnitSchema, RegistryUnit } from './registryUnit';
 // catalog once, then add units to it as stock arrives. `status`/`condition`
 // deliberately do NOT exist here: they belong to a unit, and the catalog only
 // reports a rollup across its units. `category` was removed.
-export interface EquipmentDoc extends Document {
+export interface EquipmentDoc extends Document, SyncMetaFields {
   equipmentId: string; // UUID
   code: string; // EQG-0001, auto-generated, unique; identifies the batch, not an item
   name: string;
@@ -54,5 +55,7 @@ equipmentSchema.index(
 );
 equipmentSchema.index({ 'units.unitId': 1 });
 equipmentSchema.index({ active: 1, name: 1 });
+
+equipmentSchema.plugin(syncMetadataPlugin);
 
 export const EquipmentModel = model<EquipmentDoc>('Equipment', equipmentSchema);

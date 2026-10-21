@@ -1,25 +1,114 @@
-import { env } from '../config/env';
+import { EJSON } from 'bson';
+import type { PullResult, PushResult, SyncConfig, WireDocument } from './types';
 
-// HTTP push to the cloud ingest endpoint. operationId is sent as
-// x-idempotency-key; cloud must persist it and answer 409 ALREADY_PROCESSED
-// on retry instead of inserting a duplicate.
-export async function pushOperation(op: { operationId: string; entityType: string; entityId: string; operation: string; payload: unknown }): Promise<{ duplicate: boolean }> {
-  if (!env.CLOUD_API_URL) throw new Error('CLOUD_API_URL not configured');
-  const res = await fetch(`${env.CLOUD_API_URL}/sync/ingest`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-api-key': env.CLOUD_API_KEY, 'x-idempotency-key': op.operationId },
-    body: JSON.stringify({ entityType: op.entityType, entityId: op.entityId, operation: op.operation, payload: op.payload }),
-    signal: AbortSignal.timeout(15000),
-  });
-  if (res.status === 409) return { duplicate: true };
-  if (!res.ok) throw new Error(`Cloud ingest failed: HTTP ${res.status}`);
-  return { duplicate: false };
+export class CloudSyncError extends Error {
+  readonly status: number;
+  readonly body: string;
+
+  constructor(message: string, status = 0, body = '') {
+    super(message);
+    this.name = 'CloudSyncError';
+    this.status = status;
+    this.body = body;
+  }
 }
 
-// Conflict policy: lab-local borrowing facts win for operational entities
-// (a borrow happened physically); cloud validation failures park the op as
-// CONFLICT for admin review instead of silently dropping it.
-export function classifyCloudError(message: string): 'RETRY' | 'CONFLICT' {
-  if (/validation|schema|invalid/i.test(message)) return 'CONFLICT';
-  return 'RETRY';
+interface CloudClientOptions extends Pick<SyncConfig, 'url' | 'token' | 'requestTimeoutMs'> {}
+
+// The cloud API is intentionally a narrow, project-specific protocol, not a
+// generic Mongo proxy. A device token can only touch the eight synced
+// collections, and every document carries its own LWW timestamp.
+export class CloudSyncClient {
+  private readonly base: string;
+  private readonly token: string;
+  private readonly timeoutMs: number;
+
+  constructor(options: CloudClientOptions) {
+    this.base = options.url.replace(/\/+$/, '');
+    this.token = options.token;
+    this.timeoutMs = Math.max(1000, options.requestTimeoutMs);
+  }
+
+  async health(): Promise<boolean> {
+    try {
+      const response = await fetch(`${this.base}/health`, {
+        method: 'GET',
+        signal: AbortSignal.timeout(Math.min(this.timeoutMs, 5000)),
+      });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async push(collection: string, docs: WireDocument[]): Promise<PushResult> {
+    const response = await this.request('/api/sync/push', {
+      collection,
+      payload: EJSON.stringify(docs),
+    });
+    const body = response as { accepted?: unknown; stale?: unknown };
+    const accepted = Array.isArray(body.accepted) ? body.accepted.filter(isString) : [];
+    const stale = Array.isArray(body.stale) ? body.stale.filter(isString) : [];
+    return { accepted, stale };
+  }
+
+  async pull(collection: string, cursor: string | null, limit: number): Promise<PullResult> {
+    const response = (await this.request('/api/sync/pull', {
+      collection,
+      cursor,
+      limit,
+    })) as { docs?: unknown; nextCursor?: unknown; hasMore?: unknown };
+
+    if (typeof response.docs !== 'string') {
+      throw new CloudSyncError('Cloud pull returned no EJSON payload', 502);
+    }
+
+    const parsed = EJSON.parse(response.docs, { relaxed: false });
+    if (!Array.isArray(parsed)) {
+      throw new CloudSyncError('Cloud pull payload was not an array', 502);
+    }
+
+    return {
+      docs: parsed as WireDocument[],
+      nextCursor: typeof response.nextCursor === 'string' ? response.nextCursor : null,
+      hasMore: response.hasMore === true,
+    };
+  }
+
+  private async request(path: string, body: unknown): Promise<unknown> {
+    let response: Response;
+    try {
+      response = await fetch(`${this.base}${path}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.token}`,
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new CloudSyncError(`Cloud sync is unreachable: ${message}`, 0);
+    }
+
+    const text = await response.text();
+    if (!response.ok) {
+      throw new CloudSyncError(
+        `Cloud sync rejected the request (HTTP ${response.status})`,
+        response.status,
+        text.slice(0, 500),
+      );
+    }
+
+    try {
+      return text ? JSON.parse(text) : {};
+    } catch {
+      throw new CloudSyncError('Cloud sync returned invalid JSON', 502, text.slice(0, 500));
+    }
+  }
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === 'string';
 }

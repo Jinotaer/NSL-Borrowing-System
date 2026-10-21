@@ -96,9 +96,12 @@ router.patch('/users/:id/active', requireRole('ADMIN'), UserController.setActive
 router.get('/audit', requireRole('ADMIN'), AuditController.list);
 router.get('/settings', requireRole('ADMIN'), SettingsController.get);
 router.put('/settings/:key', requireRole('ADMIN'), SettingsController.update);
-router.get('/sync/status', requireRole('ADMIN'), SyncController.status);
+// Status is read-only and useful to every operator. Starting a cycle and
+// changing the cloud target are administrative actions.
+router.get('/sync/status', requireRole('STAFF', 'ADMIN'), SyncController.status);
+router.post('/sync/now', requireRole('ADMIN'), SyncController.now);
 router.post('/sync/retry', requireRole('ADMIN'), SyncController.retry);
-router.post('/sync/tick', requireRole('ADMIN'), SyncController.tick);
+router.post('/sync/configure', requireRole('ADMIN'), SyncController.configure);
 router.post('/backups', requireRole('ADMIN'), BackupController.run);
 router.get('/backups', requireRole('ADMIN'), BackupController.list);
 

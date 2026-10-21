@@ -1,6 +1,5 @@
 import mongoose from 'mongoose';
 import { ApparatusRepository } from '../repositories/ApparatusRepository';
-import { SyncQueueRepository } from '../repositories/SyncQueueRepository';
 import { AppError, NotFoundError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
 import { newId, nextCode, nextCodes } from '../utils/ids';
@@ -26,18 +25,6 @@ export interface AddApparatusUnitsInput {
   count: number;
   condition?: Condition;
   notes?: string;
-}
-
-async function enqueue(entityType: string, entityId: string, operation: string, payload: unknown, session?: mongoose.ClientSession) {
-  await SyncQueueRepository.enqueue({
-    operationId: newId(),
-    entityType,
-    entityId,
-    operation,
-    payload: payload as Record<string, unknown>,
-    status: 'PENDING',
-    attempts: 0,
-  }, session);
 }
 
 // APPARATUS catalogs only: containers and tools (beaker, test tube, flask,
@@ -81,7 +68,6 @@ export const ApparatusService = {
           },
           session,
         );
-        await enqueue('apparatus', apparatusId, 'CREATE', created.toObject(), session);
       });
       await AuditService.record({
         actorId,
@@ -123,7 +109,6 @@ export const ApparatusService = {
         if (!updated) {
           throw new NotFoundError(ErrorCodes.EQUIPMENT_NOT_FOUND, 'Apparatus not found');
         }
-        await enqueue('apparatus', apparatusId, 'ADD_UNITS', units, session);
       });
       await AuditService.record({
         actorId,

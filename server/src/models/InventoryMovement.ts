@@ -1,8 +1,9 @@
 import { Schema, model, Document } from 'mongoose';
 import { MovementType } from '../types/domain';
+import { syncMetadataPlugin, SyncMetaFields } from '../sync/metadata';
 
 // Every borrow/return MUST write a movement. Status is never edited directly.
-export interface InventoryMovementDoc extends Document {
+export interface InventoryMovementDoc extends Document, SyncMetaFields {
   movementId: string;
   itemKind: 'EQUIPMENT' | 'APPARATUS';
   itemId: string; // catalog record
@@ -38,5 +39,6 @@ const schema = new Schema<InventoryMovementDoc>(
 );
 
 schema.index({ itemId: 1, timestamp: -1 });
+schema.plugin(syncMetadataPlugin);
 
 export const InventoryMovementModel = model<InventoryMovementDoc>('InventoryMovement', schema);

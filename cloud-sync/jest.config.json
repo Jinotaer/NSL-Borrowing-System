@@ -1,0 +1,8 @@
+{
+  "preset": "ts-jest",
+  "testEnvironment": "node",
+  "roots": ["<rootDir>/tests", "<rootDir>/src"],
+  "testMatch": ["**/tests/**/*.test.ts"],
+  "setupFiles": ["dotenv/config", "<rootDir>/tests/setup-env.ts"],
+  "testTimeout": 30000
+}

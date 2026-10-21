@@ -185,4 +185,37 @@ export interface ReturnLookup {
   } | null;
 }
 
-export interface SyncStatus { pending: number; failed: number; conflict: number; lastSync: string | null; cloudConfigured: boolean }
+export interface SyncCollectionCount {
+  collection: string;
+  pending: number;
+}
+
+export type SyncPhase =
+  | 'IDLE'
+  | 'CONNECTING'
+  | 'PUSHING'
+  | 'PULLING'
+  | 'DONE'
+  | 'ERROR'
+  | 'DISABLED'
+  | 'NOT_CONFIGURED';
+
+export interface SyncStatus {
+  configured: boolean;
+  enabled: boolean;
+  online: boolean;
+  syncing: boolean;
+  phase: SyncPhase;
+  pending: number;
+  pendingByCollection: SyncCollectionCount[];
+  conflicts: number;
+  lastSync: number | null;
+  lastAttempt: number | null;
+  lastPushAt: number | null;
+  lastPullAt: number | null;
+  lastError: string | null;
+  lastErrorAt: number | null;
+  batchSize: number;
+  intervalMs: number;
+  cloudUrl: string | null;
+}

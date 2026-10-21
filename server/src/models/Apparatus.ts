@@ -1,6 +1,7 @@
 import { Schema, model, Document } from 'mongoose';
 import { registryUnitSchema, RegistryUnit } from './registryUnit';
 import { TRACKING_TYPES, TrackingType } from '../types/domain';
+import { syncMetadataPlugin, SyncMetaFields } from '../sync/metadata';
 
 // Laboratory APPARATUS CATALOG: a named batch of identical containers and tools —
 // beakers, test tubes, flasks, graduated cylinders.
@@ -13,7 +14,7 @@ import { TRACKING_TYPES, TrackingType } from '../types/domain';
 // `categoryId` is the authority and must resolve to a live ApparatusCategory row;
 // `category` is a name snapshot kept beside it so listing and searching stay a
 // single query. Equipment has no category and never points at this collection.
-export interface ApparatusDoc extends Document {
+export interface ApparatusDoc extends Document, SyncMetaFields {
   apparatusId: string; // UUID
   code: string; // APPG-0001, auto-generated, unique; identifies the batch, not an item
   categoryId: string;
@@ -53,5 +54,7 @@ apparatusSchema.index(
 apparatusSchema.index({ 'units.unitId': 1 });
 apparatusSchema.index({ categoryId: 1, name: 1 });
 apparatusSchema.index({ name: 1 });
+
+apparatusSchema.plugin(syncMetadataPlugin);
 
 export const ApparatusModel = model<ApparatusDoc>('Apparatus', apparatusSchema);

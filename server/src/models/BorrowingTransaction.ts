@@ -1,5 +1,6 @@
 import { Schema, model, Document } from 'mongoose';
 import { BorrowerSnapshot, TxnStatus, Condition } from '../types/domain';
+import { syncMetadataPlugin, SyncMetaFields } from '../sync/metadata';
 
 // ONE transaction is ONE physical unit. Staff return it as a single action;
 // the borrow action that produced it is a BorrowBatch, which groups these.
@@ -16,7 +17,7 @@ export interface BorrowingItem {
   notes?: string;
 }
 
-export interface BorrowingTransactionDoc extends Document {
+export interface BorrowingTransactionDoc extends Document, SyncMetaFields {
   transactionId: string; // TXN-00001
   batchId: string; // BRW-00001
   borrower: BorrowerSnapshot;
@@ -80,6 +81,7 @@ const txnSchema = new Schema<BorrowingTransactionDoc>(
 // above already create their indexes -- do not redeclare them here.
 txnSchema.index({ status: 1, expectedReturnAt: 1 });
 txnSchema.index({ batchId: 1, borrowedAt: 1 });
+txnSchema.plugin(syncMetadataPlugin);
 
 export const BorrowingTransactionModel = model<BorrowingTransactionDoc>(
   'BorrowingTransaction',

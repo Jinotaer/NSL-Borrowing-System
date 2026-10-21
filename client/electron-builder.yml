@@ -1,0 +1,51 @@
+appId: ph.labtrack.desktop
+productName: LabTrack
+artifactName: LabTrack-${version}-${os}-${arch}.${ext}
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+  - node_modules/**/*
+  - "!node_modules/labtrack-server/.env"
+  - "!node_modules/labtrack-server/.env.*"
+  - "!node_modules/labtrack-server/src/**"
+  - "!node_modules/labtrack-server/tests/**"
+  - "!node_modules/labtrack-server/backups/**"
+  - "!node_modules/labtrack-server/docs/**"
+  - "!node_modules/labtrack-server/smoke-test.mjs"
+  - "!node_modules/labtrack-server/README.md"
+  - "!node_modules/labtrack-server/jest.config.json"
+  - "!node_modules/labtrack-server/tsconfig.json"
+asar: true
+asarUnpack:
+  - "**/node_modules/argon2/**"
+  - "**/*.node"
+extraResources:
+  - from: resources/mongod
+    to: mongod
+    filter:
+      - "**/*"
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  requestedExecutionLevel: asInvoker
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: LabTrack
+mac:
+  target:
+    - dmg
+  category: public.app-category.education
+linux:
+  target:
+    - AppImage
+  category: Education

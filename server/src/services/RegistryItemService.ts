@@ -1,7 +1,6 @@
 import mongoose from 'mongoose';
 import { EquipmentRepository } from '../repositories/EquipmentRepository';
 import { ApparatusRepository } from '../repositories/ApparatusRepository';
-import { SyncQueueRepository } from '../repositories/SyncQueueRepository';
 import { AppError, ConflictError, NotFoundError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
 import { ItemKind, newId, nextCode } from '../utils/ids';
@@ -27,27 +26,6 @@ export interface RegistryItemResult {
   catalogCode: string;
   name: string;
   serialNumber?: string;
-}
-
-async function enqueue(
-  entityType: string,
-  entityId: string,
-  operation: string,
-  payload: unknown,
-  session?: mongoose.ClientSession,
-) {
-  await SyncQueueRepository.enqueue(
-    {
-      operationId: newId(),
-      entityType,
-      entityId,
-      operation,
-      payload: payload as Record<string, unknown>,
-      status: 'PENDING',
-      attempts: 0,
-    },
-    session,
-  );
 }
 
 function loadSource(itemKind: ItemKind, itemId: string, session?: mongoose.ClientSession) {
@@ -185,19 +163,6 @@ export const RegistryItemService = {
             const updatedUnit = updated?.units.find((u: any) => u.unitId === unitId);
             if (!updated || !updatedUnit) throw unitNotFound();
 
-            await enqueue(
-              'equipment',
-              itemId,
-              'UPDATE',
-              {
-                equipmentId: itemId,
-                unitId,
-                unitCode: updatedUnit.code,
-                name,
-                serialNumber: serial,
-              },
-              session,
-            );
             result = {
               moved: false,
               itemKind: 'EQUIPMENT',
@@ -224,19 +189,6 @@ export const RegistryItemService = {
             const updatedUnit = updated?.units.find((u: any) => u.unitId === unitId);
             if (!updated || !updatedUnit) throw unitNotFound();
 
-            await enqueue(
-              'apparatus',
-              itemId,
-              'UPDATE',
-              {
-                apparatusId: itemId,
-                unitId,
-                unitCode: updatedUnit.code,
-                name,
-                categoryId: category!.categoryId,
-              },
-              session,
-            );
             result = {
               moved: false,
               itemKind: 'APPARATUS',
@@ -290,20 +242,6 @@ export const RegistryItemService = {
               throw unitNotFound();
             }
 
-            await enqueue('equipment', newEquipmentId, 'CREATE', created.toObject(), session);
-            await enqueue(
-              'apparatus',
-              itemId,
-              'UPDATE',
-              {
-                apparatusId: itemId,
-                unitId,
-                removed: true,
-                movedTo: 'EQUIPMENT',
-                newEquipmentId,
-              },
-              session,
-            );
             result = {
               moved: true,
               itemKind: 'EQUIPMENT',
@@ -354,21 +292,6 @@ export const RegistryItemService = {
             await EquipmentRepository.archive(itemId, session);
           }
 
-          await enqueue('apparatus', newApparatusId, 'CREATE', created.toObject(), session);
-          await enqueue(
-            'equipment',
-            itemId,
-            'UPDATE',
-            {
-              equipmentId: itemId,
-              unitId,
-              removed: true,
-              movedTo: 'APPARATUS',
-              newApparatusId,
-              archived: archivedSource,
-            },
-            session,
-          );
           result = {
             moved: true,
             itemKind: 'APPARATUS',

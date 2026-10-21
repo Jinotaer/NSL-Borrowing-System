@@ -8,7 +8,6 @@ import { newId } from '../utils/ids';
 import { ReturnRecordModel } from '../models/ReturnRecord';
 import { InventoryMovementModel } from '../models/InventoryMovement';
 import { ConditionLogModel } from '../models/ConditionLog';
-import { SyncQueueRepository } from '../repositories/SyncQueueRepository';
 import { Condition } from '../types/domain';
 import { AuditService } from './AuditService';
 
@@ -120,31 +119,6 @@ export const ReturnService = {
           )
         )[0];
 
-        // Both records changed; the cloud needs the settled transaction too.
-        await SyncQueueRepository.enqueue(
-          {
-            operationId: newId(),
-            entityType: 'borrowingTransaction',
-            entityId: txn.transactionId,
-            operation: 'UPDATE',
-            payload: txn.toObject(),
-            status: 'PENDING',
-            attempts: 0,
-          },
-          session,
-        );
-        await SyncQueueRepository.enqueue(
-          {
-            operationId: newId(),
-            entityType: 'returnRecord',
-            entityId: record.returnId,
-            operation: 'CREATE',
-            payload: record.toObject(),
-            status: 'PENDING',
-            attempts: 0,
-          },
-          session,
-        );
       });
 
       await AuditService.record({

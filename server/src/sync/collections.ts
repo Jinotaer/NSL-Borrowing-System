@@ -1,0 +1,39 @@
+import type { Model } from 'mongoose';
+import { EquipmentModel } from '../models/Equipment';
+import { ApparatusModel } from '../models/Apparatus';
+import { ApparatusCategoryModel } from '../models/ApparatusCategory';
+import { BorrowBatchModel } from '../models/BorrowBatch';
+import { BorrowingTransactionModel } from '../models/BorrowingTransaction';
+import { ReturnRecordModel } from '../models/ReturnRecord';
+import { InventoryMovementModel } from '../models/InventoryMovement';
+import { ConditionLogModel } from '../models/ConditionLog';
+
+// The operational data set. Users, audit logs and settings stay local on
+// purpose: the cloud API must never be able to mint an operator account or
+// rewrite the audit trail. Each collection is pushed and pulled independently.
+export interface SyncCollection {
+  name: string;
+  model: Model<any>;
+}
+
+const MODELS: Model<any>[] = [
+  EquipmentModel,
+  ApparatusModel,
+  ApparatusCategoryModel,
+  BorrowBatchModel,
+  BorrowingTransactionModel,
+  ReturnRecordModel,
+  InventoryMovementModel,
+  ConditionLogModel,
+];
+
+export const SYNC_COLLECTIONS: SyncCollection[] = MODELS.map((model) => ({
+  name: model.collection.name,
+  model,
+}));
+
+export const SYNC_COLLECTION_NAMES = SYNC_COLLECTIONS.map((entry) => entry.name);
+
+export function isSyncedCollection(name: string): boolean {
+  return SYNC_COLLECTION_NAMES.includes(name);
+}

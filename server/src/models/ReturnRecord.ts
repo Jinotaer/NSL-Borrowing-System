@@ -1,5 +1,6 @@
 import { Schema, model, Document } from 'mongoose';
 import { Condition } from '../types/domain';
+import { syncMetadataPlugin, SyncMetaFields } from '../sync/metadata';
 
 export interface ReturnedItem {
   itemKind: 'EQUIPMENT' | 'APPARATUS';
@@ -11,7 +12,7 @@ export interface ReturnedItem {
   note?: string;
 }
 
-export interface ReturnRecordDoc extends Document {
+export interface ReturnRecordDoc extends Document, SyncMetaFields {
   returnId: string; // UUID
   transactionId: string;
   returnedItems: ReturnedItem[];
@@ -47,5 +48,6 @@ const returnSchema = new Schema<ReturnRecordDoc>(
 );
 
 returnSchema.index({ transactionId: 1, returnedAt: -1 });
+returnSchema.plugin(syncMetadataPlugin);
 
 export const ReturnRecordModel = model<ReturnRecordDoc>('ReturnRecord', returnSchema);

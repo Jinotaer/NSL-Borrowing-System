@@ -44,7 +44,7 @@ export function SettingsPage() {
       </section>
       <section className="card space-y-2 p-5" aria-label="Synchronization">
         <h2 className="font-bold">Synchronization</h2>
-        <p className="tnum text-sm text-slate-600">Cloud: {sync.data?.cloudConfigured ? 'configured' : 'not configured'} · Last sync: {sync.data?.lastSync ? new Date(sync.data.lastSync).toLocaleString() : 'never'}</p>
+        <p className="tnum text-sm text-slate-600">Cloud: {sync.data?.configured ? 'configured' : 'not configured'} · Last sync: {sync.data?.lastSync ? new Date(sync.data.lastSync).toLocaleString() : 'never'}</p>
       </section>
       <section className="card space-y-2 p-5" aria-label="Backup">
         <div className="flex items-center justify-between">

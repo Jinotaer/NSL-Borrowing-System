@@ -1,10 +1,11 @@
 import { Schema, model, Document } from 'mongoose';
 import { BorrowerSnapshot } from '../types/domain';
+import { syncMetadataPlugin, SyncMetaFields } from '../sync/metadata';
 
 // One borrow action, even when the student borrows a single item. The batch is
 // the receipt: it groups the per-item BorrowingTransactions created together.
 // Its status is DERIVED from the children on read, never stored here.
-export interface BorrowBatchDoc extends Document {
+export interface BorrowBatchDoc extends Document, SyncMetaFields {
   batchId: string; // BRW-00001
   borrower: BorrowerSnapshot;
   borrowedAt: Date;
@@ -34,5 +35,7 @@ const batchSchema = new Schema<BorrowBatchDoc>(
   },
   { timestamps: true },
 );
+
+batchSchema.plugin(syncMetadataPlugin);
 
 export const BorrowBatchModel = model<BorrowBatchDoc>('BorrowBatch', batchSchema);

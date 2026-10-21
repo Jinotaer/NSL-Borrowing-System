@@ -417,7 +417,7 @@ function BorrowerForm({ initial, onNext }: { initial: BorrowerInput | null; onNe
           </Select>
         </Field>
         <Field label="Instructor" htmlFor="b-instructor" error={errors.instructor?.message}>
-          <TextInput id="b-instructor" {...register('instructor')} autoComplete="off" />
+          <TextInput id="b-instructor" {...register('instructor')} autoComplete="off" placeholder='Ex.Juan Dela Cruz'/>
         </Field>
       </div>
       <div className="flex justify-end border-t border-neutral-100 pt-4"><Button type="submit">Continue to items</Button></div>

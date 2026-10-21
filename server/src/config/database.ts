@@ -6,15 +6,15 @@ import { logger } from '../utils/logger';
 // even when Atlas/internet is down — sync worker handles cloud later.
 // It refuses to boot WITHOUT local Mongo, because every borrow/return
 // commits there first (offline-first source of truth).
-export async function connectLocalMongo(): Promise<void> {
+export async function connectLocalMongo(uri = env.LOCAL_MONGODB_URI): Promise<void> {
   mongoose.set('strictQuery', true);
   try {
-    await mongoose.connect(env.LOCAL_MONGODB_URI, {
+    await mongoose.connect(uri, {
       maxPoolSize: 10,
       serverSelectionTimeoutMS: 5000,
       socketTimeoutMS: 45000,
     });
-    logger.info({ uri: maskUri(env.LOCAL_MONGODB_URI) }, 'Local MongoDB connected');
+    logger.info({ uri: maskUri(uri) }, 'Local MongoDB connected');
   } catch (err) {
     logger.error({ err }, 'Local MongoDB connection failed — refusing to boot without primary DB');
     logger.error(

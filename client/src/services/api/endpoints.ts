@@ -202,8 +202,12 @@ export const settingsApi = {
 
 export const syncApi = {
   status: () => unwrap<SyncStatus>(apiClient.get('/sync/status')),
-  retry: () => unwrap<{ requeued: number }>(apiClient.post('/sync/retry')),
-  tick: () => unwrap<unknown>(apiClient.post('/sync/tick')),
+  now: () => unwrap<SyncStatus>(apiClient.post('/sync/now')),
+  retry: () => unwrap<SyncStatus>(apiClient.post('/sync/retry')),
+  configure: (body: { url?: string; token?: string; enabled?: boolean }) =>
+    unwrap<{ configured: boolean; enabled: boolean; intervalMs: number }>(
+      apiClient.post('/sync/configure', body),
+    ),
 };
 
 export const backupApi = {

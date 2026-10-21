@@ -1,4 +1,5 @@
 import { Schema, model, Document } from 'mongoose';
+import { syncMetadataPlugin, SyncMetaFields } from '../sync/metadata';
 
 // The controlled list of apparatus categories. Apparatus stores a `categoryId`
 // that must resolve to a live row here — free text is refused, so "Glassware" and
@@ -7,7 +8,7 @@ import { Schema, model, Document } from 'mongoose';
 //
 // Rows are never deleted once apparatus reference them. `active: false` retires
 // a category from the picker while keeping history intact.
-export interface ApparatusCategoryDoc extends Document {
+export interface ApparatusCategoryDoc extends Document, SyncMetaFields {
   categoryId: string; // UUID, referenced by apparatus.categoryId
   name: string; // unique, e.g. "Chemistry"
   description?: string;
@@ -37,6 +38,7 @@ const apparatusCategorySchema = new Schema<ApparatusCategoryDoc>(
 
 apparatusCategorySchema.index({ name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
 apparatusCategorySchema.index({ active: 1, name: 1 });
+apparatusCategorySchema.plugin(syncMetadataPlugin);
 
 export const ApparatusCategoryModel =
   model<ApparatusCategoryDoc>('ApparatusCategory', apparatusCategorySchema);

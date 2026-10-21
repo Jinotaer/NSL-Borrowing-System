@@ -51,9 +51,31 @@ export const AuditController = {
 };
 
 export const SyncController = {
-  status: asyncHandler(async (_req: Request, res: Response) => { ok(res, await SyncService.status()); }),
-  retry: asyncHandler(async (_req: Request, res: Response) => { ok(res, await SyncService.retryFailed(), 'Failed ops requeued'); }),
-  tick: asyncHandler(async (_req: Request, res: Response) => { ok(res, await SyncService.tick()); }),
+  status: asyncHandler(async (_req: Request, res: Response) => {
+    ok(res, await SyncService.status());
+  }),
+  now: asyncHandler(async (_req: Request, res: Response) => {
+    ok(res, await SyncService.now(), 'Sync cycle finished');
+  }),
+  retry: asyncHandler(async (_req: Request, res: Response) => {
+    ok(res, await SyncService.retry(), 'Sync cycle finished');
+  }),
+  configure: asyncHandler(async (req: Request, res: Response) => {
+    const result = SyncService.configure({
+      url: req.body?.url,
+      token: req.body?.token,
+      enabled: req.body?.enabled,
+      intervalMs: req.body?.intervalMs,
+    });
+    await AuditService.record({
+      actorId: req.user!.userId,
+      action: 'SYNC_CONFIGURE',
+      entityType: 'sync',
+      entityId: 'global',
+      metadata: { configured: result.configured, enabled: result.enabled },
+    });
+    ok(res, result, 'Sync configuration updated');
+  }),
 };
 
 export const SettingsController = {

@@ -6,7 +6,6 @@ import { AppError, NotFoundError, ValidationError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
 import { newId, nextCode, nextCodes, ItemKind } from '../utils/ids';
 import { InventoryMovementModel } from '../models/InventoryMovement';
-import { SyncQueueRepository } from '../repositories/SyncQueueRepository';
 import { AuditService } from './AuditService';
 import { BarcodeService } from './BarcodeService';
 import { BatchStatus, TxnStatus } from '../types/domain';
@@ -155,18 +154,6 @@ export const BorrowingService = {
           );
           transactions.push(txn);
 
-          await SyncQueueRepository.enqueue(
-            {
-              operationId: newId(),
-              entityType: 'borrowingTransaction',
-              entityId: txn.transactionId,
-              operation: 'CREATE',
-              payload: txn.toObject(),
-              status: 'PENDING',
-              attempts: 0,
-            },
-            session,
-          );
         }
 
         batch = await BorrowingRepository.createBatch(
@@ -181,18 +168,6 @@ export const BorrowingService = {
           session,
         );
 
-        await SyncQueueRepository.enqueue(
-          {
-            operationId: newId(),
-            entityType: 'borrowBatch',
-            entityId: batch.batchId,
-            operation: 'CREATE',
-            payload: batch.toObject(),
-            status: 'PENDING',
-            attempts: 0,
-          },
-          session,
-        );
       });
 
       await AuditService.record({

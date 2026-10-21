@@ -1,7 +1,8 @@
 import { Schema, model, Document } from 'mongoose';
 import { Condition } from '../types/domain';
+import { syncMetadataPlugin, SyncMetaFields } from '../sync/metadata';
 
-export interface ConditionLogDoc extends Document {
+export interface ConditionLogDoc extends Document, SyncMetaFields {
   logId: string;
   itemKind: 'EQUIPMENT' | 'APPARATUS';
   itemId: string;
@@ -27,5 +28,7 @@ const schema = new Schema<ConditionLogDoc>(
   },
   { timestamps: false },
 );
+
+schema.plugin(syncMetadataPlugin);
 
 export const ConditionLogModel = model<ConditionLogDoc>('ConditionLog', schema);

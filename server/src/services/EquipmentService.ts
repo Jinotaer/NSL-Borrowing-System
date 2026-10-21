@@ -1,6 +1,5 @@
 import mongoose from 'mongoose';
 import { EquipmentRepository } from '../repositories/EquipmentRepository';
-import { SyncQueueRepository } from '../repositories/SyncQueueRepository';
 import { AppError, ConflictError, NotFoundError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
 import { newId, nextCode, nextCodes } from '../utils/ids';
@@ -25,18 +24,6 @@ export interface AddUnitsInput {
   serials?: (string | undefined)[];
   condition?: Condition;
   notes?: string;
-}
-
-async function enqueue(entityType: string, entityId: string, operation: string, payload: unknown, session?: mongoose.ClientSession) {
-  await SyncQueueRepository.enqueue({
-    operationId: newId(),
-    entityType,
-    entityId,
-    operation,
-    payload: payload as Record<string, unknown>,
-    status: 'PENDING',
-    attempts: 0,
-  }, session);
 }
 
 // EQUIPMENT catalogs only: instruments and machines (microscope, centrifuge,
@@ -93,7 +80,6 @@ export const EquipmentService = {
             },
             session,
           );
-          await enqueue('equipment', equipmentId, 'CREATE', created.toObject(), session);
         });
       } catch (e) {
         if (isDuplicateKeyError(e) && initialSerial) {
@@ -180,7 +166,6 @@ export const EquipmentService = {
           if (!updated) {
             throw new NotFoundError(ErrorCodes.EQUIPMENT_NOT_FOUND, 'Equipment not found');
           }
-          await enqueue('equipment', equipmentId, 'ADD_UNITS', units, session);
         });
       } catch (e) {
         if (isDuplicateKeyError(e)) {
@@ -223,7 +208,6 @@ export const EquipmentService = {
       oldValues: { active: true },
       newValues: { active: false },
     });
-    await enqueue('equipment', equipmentId, 'ARCHIVE', { equipmentId });
     return archived;
   },
 };
