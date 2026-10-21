@@ -202,9 +202,9 @@ export const reportApi = {
       apiClient.get('/reports/most-borrowed'),
     ),
   overdue: () => unwrap<BorrowingTransaction[]>(apiClient.get('/reports/overdue')),
-  monthlyItems: (params?: { year?: number; month?: number; kind?: string; search?: string }) =>
+  monthlyItems: (params: { year: number; month: number; kind?: string; search?: string }) =>
     unwrap<MonthlyItemReport>(apiClient.get('/reports/monthly-items', { params })),
-  downloadMonthlyExcel: (params?: { year?: number; month?: number; kind?: string }) =>
+  downloadMonthlyExcel: (params: { year: number; month: number; kind?: string }) =>
     apiClient
       .get('/reports/monthly-items/excel', { params, responseType: 'blob' })
       .then((r) => new Blob([r.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })),
