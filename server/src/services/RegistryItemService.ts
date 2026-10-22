@@ -4,7 +4,7 @@ import { ApparatusRepository } from '../repositories/ApparatusRepository';
 import { AppError, ConflictError, NotFoundError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
 import { ItemKind, newId, nextCode } from '../utils/ids';
-import { isDuplicateKeyError, requireCatalogName, requireEquipmentSerial } from '../utils/registryRules';
+import { isDuplicateKeyError, normalizeEquipmentSerial, requireCatalogName } from '../utils/registryRules';
 import { AuditService } from './AuditService';
 import { ApparatusCategoryService } from './ApparatusCategoryService';
 import { OTHER_CATEGORY_SENTINEL } from '../models/ApparatusCategory';
@@ -116,7 +116,7 @@ export const RegistryItemService = {
     const targetKind = input.targetKind;
     const moved = sourceKind !== targetKind;
     const serial = targetKind === 'EQUIPMENT'
-      ? requireEquipmentSerial(input.serialNumber)
+      ? normalizeEquipmentSerial(input.serialNumber)
       : undefined;
 
     // Read once before opening the transaction so a missing item is a clean 404
@@ -144,8 +144,8 @@ export const RegistryItemService = {
           if (moved) assertMovable(sourceKind, current, currentUnit);
 
           if (!moved && sourceKind === 'EQUIPMENT') {
-            if (serial !== currentUnit.serialNumber) {
-              const conflict = await EquipmentRepository.findSerialConflict([serial!], session);
+            if (serial && serial !== currentUnit.serialNumber) {
+              const conflict = await EquipmentRepository.findSerialConflict([serial], session);
               if (conflict) {
                 throw new ConflictError(
                   ErrorCodes.CONFLICT,
@@ -157,7 +157,7 @@ export const RegistryItemService = {
             const updated = await EquipmentRepository.updateUnit(
               itemId,
               unitId,
-              { name, serialNumber: serial! },
+              { name, serialNumber: serial },
               session,
             );
             const updatedUnit = updated?.units.find((u: any) => u.unitId === unitId);
@@ -202,12 +202,14 @@ export const RegistryItemService = {
           }
 
           if (targetKind === 'EQUIPMENT') {
-            const conflict = await EquipmentRepository.findSerialConflict([serial!], session);
-            if (conflict) {
-              throw new ConflictError(
-                ErrorCodes.CONFLICT,
-                `Serial number ${serial} is already registered on ${conflict.code}`,
-              );
+            if (serial) {
+              const conflict = await EquipmentRepository.findSerialConflict([serial], session);
+              if (conflict) {
+                throw new ConflictError(
+                  ErrorCodes.CONFLICT,
+                  `Serial number ${serial} is already registered on ${conflict.code}`,
+                );
+              }
             }
 
             const newEquipmentId = newId();
@@ -225,7 +227,7 @@ export const RegistryItemService = {
                   {
                     unitId: newUnitId,
                     code: unitCode,
-                    serialNumber: serial,
+                    ...(serial ? { serialNumber: serial } : {}),
                     status: currentUnit.status,
                     condition: currentUnit.condition,
                     notes: currentUnit.notes,
@@ -303,7 +305,7 @@ export const RegistryItemService = {
           };
         });
       } catch (e) {
-        if (isDuplicateKeyError(e) && targetKind === 'EQUIPMENT') {
+        if (isDuplicateKeyError(e) && targetKind === 'EQUIPMENT' && serial) {
           throw new ConflictError(ErrorCodes.CONFLICT, `Serial number ${serial} already exists`);
         }
         throw e;

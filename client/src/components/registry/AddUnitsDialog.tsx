@@ -56,10 +56,6 @@ export function AddUnitsDialog({
 
   const submit = async () => {
     const trimmedSerial = serial.trim();
-    if (isEquipment && !trimmedSerial) {
-      setError('Serial number is required for equipment.');
-      return;
-    }
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Check the highlighted fields.');
       return;
@@ -70,7 +66,7 @@ export function AddUnitsDialog({
         itemKind,
         itemId,
         count: isEquipment ? 1 : count,
-        ...(isEquipment ? { serials: [trimmedSerial] } : {}),
+        ...(isEquipment && trimmedSerial ? { serials: [trimmedSerial] } : {}),
         condition,
       });
       push({
@@ -109,8 +105,8 @@ export function AddUnitsDialog({
               <div className="grid gap-3 sm:grid-cols-2">
                 {isEquipment ? (
                   <Field
-                    label="Serial Number"
-                    hint="Must be unique across all equipment."
+                    label="Serial Number (Optional)"
+                    hint="Leave blank if unknown. Must be unique when provided."
                   >
                     <TextInput
                       value={serial}

@@ -124,8 +124,8 @@ describe('new stock is immediately lendable', () => {
   });
 });
 
-describe('equipment serials are required and unique', () => {
-  test('one request creates the catalog and its first serialized item', async () => {
+describe('equipment serials are optional and unique', () => {
+  test('one request creates the catalog and its first item', async () => {
     const r = await asAdmin(request(app).post('/api/equipment')).send({
       name: 'Serialized Analytical Balance',
       initialUnit: { serialNumber: '  SN-ATOMIC-001  ' },
@@ -161,13 +161,22 @@ describe('equipment serials are required and unique', () => {
     expect(await EquipmentModel.countDocuments({})).toBe(before + 1);
   });
 
-  test('adding equipment stock without a serial is refused', async () => {
-    const create = await asAdmin(request(app).post('/api/equipment')).send({ name: 'No Serial Stock' });
+  test('registers and replenishes equipment without a serial', async () => {
+    const create = await asAdmin(request(app).post('/api/equipment')).send({
+      name: 'No Serial Stock',
+      initialUnit: { serialNumber: '' },
+    });
+    expect(create.status).toBe(201);
+    expect(create.body.data.units).toHaveLength(1);
+    expect(create.body.data.units[0].serialNumber).toBeUndefined();
+
     const r = await asStaff(
       request(app).post(`/api/equipment/${create.body.data.equipmentId}/units`),
-    ).send({ count: 1 });
-    expect(r.status).toBe(400);
-    expect(r.body.error.code).toBe('VALIDATION_ERROR');
+    ).send({ count: 2 });
+    expect(r.status).toBe(201);
+    expect(r.body.data).toHaveLength(2);
+    expect(r.body.data.every((u: any) => u.serialNumber === undefined)).toBe(true);
+    expect(r.body.data.every((u: any) => u.status === 'AVAILABLE')).toBe(true);
   });
 
   test('a duplicate serial on replenishment is refused', async () => {
@@ -275,6 +284,24 @@ describe('editing an equipment item in place', () => {
     expect(stored!.name).toBe('Multi Unit Edit Renamed');
     expect(stored!.units.find((u) => u.unitId === first.unitId)!.serialNumber).toBe(first.serialNumber);
     expect(stored!.units.find((u) => u.unitId === second.unitId)!.serialNumber).toBe('SN-MULTI-EDIT-002');
+  });
+
+  test('clears a serial from an equipment item', async () => {
+    const { equipmentId, units } = await registerEquipment('Clearable Serial', 1);
+    const r = await asStaff(
+      request(app).patch(
+        `/api/inventory/items/EQUIPMENT/${equipmentId}/units/${units[0].unitId}`,
+      ),
+    ).send({
+      name: 'Clearable Serial Renamed',
+      targetKind: 'EQUIPMENT',
+      serialNumber: '',
+    });
+    expect(r.status).toBe(200);
+    expect(r.body.data.serialNumber).toBeUndefined();
+
+    const stored = await EquipmentModel.findOne({ equipmentId });
+    expect(stored!.units[0].serialNumber).toBeUndefined();
   });
 });
 
@@ -408,6 +435,31 @@ describe('changing an item between registries', () => {
     expect(fresh.body.data.borrowable).toBe(true);
     const old = await asStaff(request(app).get(`/api/inventory/barcode/${moving.code}`));
     expect(old.status).toBe(404);
+  });
+
+  test('moves an apparatus item into equipment without a serial', async () => {
+    const apparatus = await registerApparatus('Unserialized Instrument', 1);
+    const r = await asStaff(
+      request(app).patch(
+        `/api/inventory/items/APPARATUS/${apparatus.apparatusId}/units/${apparatus.units[0].unitId}`,
+      ),
+    ).send({
+      name: 'Unserialized Instrument',
+      targetKind: 'EQUIPMENT',
+    });
+    expect(r.status).toBe(200);
+    expect(r.body.data.moved).toBe(true);
+    expect(r.body.data.itemKind).toBe('EQUIPMENT');
+    expect(r.body.data.code).toMatch(/^EQ-\d{4}$/);
+    expect(r.body.data.serialNumber).toBeUndefined();
+
+    const target = await EquipmentModel.findOne({ equipmentId: r.body.data.itemId });
+    expect(target!.active).toBe(true);
+    expect(target!.units).toHaveLength(1);
+    expect(target!.units[0].serialNumber).toBeUndefined();
+
+    const source = await ApparatusModel.findOne({ apparatusId: apparatus.apparatusId });
+    expect(source!.units).toHaveLength(0);
   });
 
   test('a move to equipment rejects a serial already used elsewhere', async () => {

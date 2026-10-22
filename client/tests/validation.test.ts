@@ -41,8 +41,9 @@ describe('staff ID edit validation', () => {
 });
 
 describe('equipment registration validation', () => {
-  test('requires a serial number', () => {
-    expect(equipmentSchema.safeParse({ name: 'Microscope', serialNumber: '' }).success).toBe(false);
+  test('accepts equipment with or without a serial number', () => {
+    expect(equipmentSchema.safeParse({ name: 'Microscope' }).success).toBe(true);
+    expect(equipmentSchema.safeParse({ name: 'Microscope', serialNumber: '' }).success).toBe(true);
   });
   test('accepts a serialized equipment item', () => {
     expect(equipmentSchema.safeParse({ name: 'Microscope', serialNumber: 'SN-001' }).success).toBe(true);
@@ -50,13 +51,16 @@ describe('equipment registration validation', () => {
 });
 
 describe('registry item edit validation', () => {
-  test('requires a name and a serial for an equipment target', () => {
+  test('requires a name but not a serial for an equipment target', () => {
     expect(editItemSchema.safeParse({
       name: '', registry: 'EQUIPMENT', serialNumber: '',
     }).success).toBe(false);
     expect(editItemSchema.safeParse({
       name: 'Microscope', registry: 'EQUIPMENT', serialNumber: '',
-    }).success).toBe(false);
+    }).success).toBe(true);
+    expect(editItemSchema.safeParse({
+      name: 'Microscope', registry: 'EQUIPMENT',
+    }).success).toBe(true);
   });
   test('accepts a corrected equipment name and serial', () => {
     expect(editItemSchema.safeParse({

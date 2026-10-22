@@ -3,8 +3,8 @@ import { z } from 'zod';
 // Codes are never supplied by the client. A catalog gets EQG-#### / APPG-#### and
 // each of its units gets EQ-#### / APP-####, all minted server-side.
 // The catalog fields hold the name. Equipment may also send `initialUnit` so the
-// catalog and its first serialized item commit together; condition otherwise
-// belongs to a unit (see addUnits).
+// catalog and its first item (with an optional serial) commit together; condition
+// otherwise belongs to a unit (see addUnits).
 const catalogFields = {
   name: z.string().min(2).max(150),
   description: z.string().max(1000).optional(),
@@ -15,12 +15,12 @@ export const createEquipmentSchema = z.object({
   body: z.object({
     ...catalogFields,
     // The Register Equipment form names the catalog and mints its first physical
-    // item in one request, because equipment is registered individually and each
-    // item carries a serial. Optional so the two-step API still supports naming a
-    // catalog before any stock arrives.
+    // item in one request, because equipment is registered individually. The
+    // serial is optional; when supplied it must be unique. `initialUnit` itself is
+    // optional so the two-step API can still name a catalog before stock arrives.
     initialUnit: z
       .object({
-        serialNumber: z.string().trim().min(1, 'Serial number is required').max(100),
+        serialNumber: z.string().trim().max(100).optional(),
         condition: z.enum(['GOOD', 'FAIR', 'DAMAGED', 'MISSING']).optional(),
       })
       .optional(),
@@ -52,9 +52,9 @@ export const createApparatusCategorySchema = z.object({
   }),
 });
 
-// Staff adding stock to an existing catalog. Equipment requires one serial per
-// item; apparatus ignores `serials`. The array is positional — index 0 belongs to
-// the first unit minted, and so on — so one field carries a batch without a
+// Staff adding stock to an existing catalog. Equipment accepts an optional serial
+// per item; apparatus ignores `serials`. The array is positional — index 0 belongs
+// to the first unit minted, and so on — so one field carries a batch without a
 // nested array of objects.
 export const addUnitsSchema = z.object({
   params: z.object({ id: z.string().min(1) }),
@@ -69,9 +69,10 @@ export const addUnitsSchema = z.object({
 const registryKind = z.enum(['EQUIPMENT', 'APPARATUS']);
 
 // Correcting an existing physical item, including moving it to the peer
-// registry. A serial is always required for an equipment target; a category is
-// required for an apparatus target unless the item is already apparatus (the
-// service can then keep its current category). STAFF work at the route.
+// registry. An equipment serial is optional but must be unique when supplied; a
+// category is required for an apparatus target unless the item is already
+// apparatus (the service can then keep its current category). STAFF work at the
+// route.
 export const updateRegistryItemSchema = z.object({
   params: z.object({
     itemKind: registryKind,
@@ -85,13 +86,6 @@ export const updateRegistryItemSchema = z.object({
     categoryId: z.string().trim().max(100).optional(),
     otherCategory: z.string().trim().max(100).optional(),
   }).superRefine((body, ctx) => {
-    if (body.targetKind === 'EQUIPMENT' && !body.serialNumber?.trim()) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['serialNumber'],
-        message: 'Serial number is required for equipment',
-      });
-    }
     if (
       body.targetKind === 'APPARATUS' &&
       body.categoryId === 'OTHER' &&

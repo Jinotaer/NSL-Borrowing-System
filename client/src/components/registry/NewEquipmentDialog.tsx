@@ -33,11 +33,12 @@ export function NewEquipmentDialog({
   const onSubmit = async (v: EqForm) => {
     try {
       // One request: the catalog and its first physical item commit together, so
-      // a duplicate serial never leaves an empty catalog behind.
+      // a duplicate serial never leaves an empty catalog behind. The serial is
+      // optional; `initialUnit` is still sent so one item is always minted.
       const catalog = await equipmentApi.create({
         name: v.name,
         description: v.description || undefined,
-        initialUnit: { serialNumber: v.serialNumber },
+        initialUnit: { serialNumber: v.serialNumber?.trim() || undefined },
       });
       push({ kind: 'success', title: `${catalog.code} registered.` });
       onDone({
@@ -67,9 +68,9 @@ export function NewEquipmentDialog({
               </Field>
 
               <Field
-                label="Serial Number"
+                label="Serial Number (Optional)"
                 error={errors.serialNumber?.message}
-                hint="Manufacturer serial or asset tag. Must be unique across all equipment."
+                hint="Manufacturer serial or asset tag. Must be unique when provided."
               >
                 <TextInput
                   {...register('serialNumber')}

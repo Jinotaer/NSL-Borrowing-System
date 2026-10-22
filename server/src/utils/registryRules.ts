@@ -1,14 +1,17 @@
 import { AppError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
 
-// Rules shared by registration and the edit/move flow. Keeping them here means a
-// serial cannot be "required" in one service and quietly optional in another.
+// Rules shared by registration and the edit/move flow. Keeping them here means
+// serial handling cannot drift between services.
 
-export function requireEquipmentSerial(serial: string | undefined): string {
+/**
+ * Equipment serials are optional. A blank value becomes `undefined` so the
+ * partial unique index on `units.serialNumber` never indexes an empty string —
+ * otherwise only one serial-less unit could exist.
+ */
+export function normalizeEquipmentSerial(serial: string | undefined): string | undefined {
   const value = serial?.trim();
-  if (!value) {
-    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Serial number is required for equipment.', 400);
-  }
+  if (!value) return undefined;
   if (value.length > 100) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Serial number must be 100 characters or fewer.', 400);
   }

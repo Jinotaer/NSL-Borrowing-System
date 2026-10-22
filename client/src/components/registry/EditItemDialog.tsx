@@ -163,9 +163,9 @@ export function EditItemDialog({
 
               {isEquipment ? (
                 <Field
-                  label="Serial Number"
+                  label="Serial Number (Optional)"
                   error={errors.serialNumber?.message}
-                  hint="Must be unique across all equipment."
+                  hint="Must be unique when provided."
                   htmlFor="edit-item-serial"
                 >
                   <TextInput

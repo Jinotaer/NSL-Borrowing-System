@@ -22,7 +22,7 @@ export type CatalogInput = {
 // are created in the same request. Apparatus still names the catalog first and
 // mints stock afterwards.
 export type EquipmentCatalogInput = CatalogInput & {
-  initialUnit?: { serialNumber: string; condition?: string };
+  initialUnit?: { serialNumber?: string; condition?: string };
 };
 
 // Adding stock to a catalog. `serials` is positional: index 0 belongs to the

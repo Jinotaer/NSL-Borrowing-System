@@ -81,16 +81,18 @@ const catalogFields = {
 };
 
 // Laboratory equipment: instruments and machines (EQG-#### → EQ-####).
-// The Register Equipment form creates the catalog and its first serialized item
-// in one step, so the serial is part of this form schema.
+// The Register Equipment form creates the catalog and its first item in one
+// step, so the serial is part of this form schema — optional, but unique when
+// supplied.
 export const equipmentSchema = z.object({
   ...catalogFields,
-  serialNumber: z.string().trim().min(1, 'Serial number is required').max(100, 'Maximum 100 characters'),
+  serialNumber: z.string().trim().max(100, 'Maximum 100 characters').optional(),
 });
 
 // Correcting one physical item, including moving it to the peer registry. The
-// requirements follow the selected destination: equipment needs a serial,
-// apparatus needs a category. Both are hidden when the other registry is chosen.
+// requirements follow the selected destination: equipment accepts an optional
+// serial (unique when supplied), apparatus needs a category. Both are hidden
+// when the other registry is chosen.
 export const editItemSchema = z.object({
   name: z.string().trim().min(2, 'Name is required').max(150, 'Maximum 150 characters'),
   registry: z.enum(['EQUIPMENT', 'APPARATUS']),
@@ -98,13 +100,6 @@ export const editItemSchema = z.object({
   categoryId: z.string().trim().optional(),
   otherCategory: z.string().trim().max(100, 'Maximum 100 characters').optional(),
 }).superRefine((v, ctx) => {
-  if (v.registry === 'EQUIPMENT' && !v.serialNumber?.trim()) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['serialNumber'],
-      message: 'Serial number is required',
-    });
-  }
   if (v.registry === 'APPARATUS' && !v.categoryId?.trim()) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,

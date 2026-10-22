@@ -3,7 +3,7 @@ import { EquipmentRepository } from '../repositories/EquipmentRepository';
 import { AppError, ConflictError, NotFoundError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
 import { newId, nextCode, nextCodes } from '../utils/ids';
-import { isDuplicateKeyError, requireEquipmentSerial } from '../utils/registryRules';
+import { isDuplicateKeyError, normalizeEquipmentSerial } from '../utils/registryRules';
 import { Condition } from '../types/domain';
 import { AuditService } from './AuditService';
 
@@ -15,8 +15,8 @@ export interface CreateEquipmentInput {
   name: string;
   description?: string;
   notes?: string;
-  /** First physical item, created atomically with the catalog. */
-  initialUnit?: { serialNumber: string; condition?: Condition };
+  /** First physical item, created atomically with the catalog. Serial is optional. */
+  initialUnit?: { serialNumber?: string; condition?: Condition };
 }
 
 export interface AddUnitsInput {
@@ -29,12 +29,14 @@ export interface AddUnitsInput {
 // EQUIPMENT catalogs only: instruments and machines (microscope, centrifuge,
 // micropipette, analytical balance). Peer registry — see ApparatusService.
 //
-// Two steps by design. `create` registers the NAME once; `addUnits` mints the
-// physical items (each with its own EQ-#### code and barcode) as stock arrives.
+// The API supports two steps: `create` registers the catalog and, when
+// `initialUnit` is supplied, its first physical item; `addUnits` mints more
+// (each with its own EQ-#### code and barcode) as stock arrives. The Register
+// Equipment form always sends `initialUnit`, so registration stays one step.
 export const EquipmentService = {
   async create(input: CreateEquipmentInput, actorId: string) {
     const initialSerial = input.initialUnit
-      ? requireEquipmentSerial(input.initialUnit.serialNumber)
+      ? normalizeEquipmentSerial(input.initialUnit.serialNumber)
       : undefined;
     const equipmentId = newId();
     const session = await mongoose.startSession();
@@ -54,13 +56,13 @@ export const EquipmentService = {
 
           const code = await nextCode('EQG', session);
           let units: any[] = [];
-          if (initialSerial) {
+          if (input.initialUnit) {
             const [unitCode] = await nextCodes('EQ', 1, session);
             units = [
               {
                 unitId: newId(),
                 code: unitCode,
-                serialNumber: initialSerial,
+                ...(initialSerial ? { serialNumber: initialSerial } : {}),
                 status: 'AVAILABLE',
                 condition: input.initialUnit?.condition ?? 'GOOD',
                 createdAt: new Date(),
@@ -116,12 +118,15 @@ export const EquipmentService = {
       throw new AppError(ErrorCodes.INVALID_QUANTITY, `Count must be 1-${MAX_UNITS_PER_ADD}.`, 400);
     }
 
-    // One serial per physical item, and no serial may appear twice in the batch.
+    // Serials stay optional. Blank entries become undefined so several
+    // serial-less items can coexist; any supplied serial must be unique both
+    // within the batch and against the rest of the registry.
     const serials = Array.from({ length: count }, (_, i) =>
-      requireEquipmentSerial(input.serials?.[i]),
+      normalizeEquipmentSerial(input.serials?.[i]),
     );
+    const providedSerials = serials.filter((s): s is string => Boolean(s));
     const seen = new Set<string>();
-    for (const serial of serials) {
+    for (const serial of providedSerials) {
       if (seen.has(serial)) {
         throw new AppError(
           ErrorCodes.VALIDATION_ERROR,
@@ -143,7 +148,7 @@ export const EquipmentService = {
       let units: any[] = [];
       try {
         await session.withTransaction(async () => {
-          const conflict = await EquipmentRepository.findSerialConflict(serials, session);
+          const conflict = await EquipmentRepository.findSerialConflict(providedSerials, session);
           if (conflict) {
             throw new ConflictError(
               ErrorCodes.CONFLICT,
@@ -156,7 +161,7 @@ export const EquipmentService = {
           units = codes.map((code, i) => ({
             unitId: newId(),
             code,
-            serialNumber: serials[i],
+            ...(serials[i] ? { serialNumber: serials[i] } : {}),
             status: 'AVAILABLE',
             condition: input.condition || 'GOOD',
             notes: input.notes,
@@ -168,7 +173,7 @@ export const EquipmentService = {
           }
         });
       } catch (e) {
-        if (isDuplicateKeyError(e)) {
+        if (isDuplicateKeyError(e) && providedSerials.length > 0) {
           throw new ConflictError(ErrorCodes.CONFLICT, 'One of those serial numbers already exists');
         }
         throw e;
@@ -181,7 +186,7 @@ export const EquipmentService = {
         newValues: {
           count,
           codes: units.map((u) => u.code),
-          serials: units.map((u) => u.serialNumber),
+          serials: units.map((u) => u.serialNumber).filter(Boolean),
         },
       });
       return units;

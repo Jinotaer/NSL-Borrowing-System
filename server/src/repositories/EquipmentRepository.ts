@@ -135,16 +135,26 @@ export const EquipmentRepository = {
       .then((doc) => (doc ? doc.units.find((u) => u.unitId === unitId)! : null));
   },
 
-  /** Correct a unit's serial and its catalog's name in one atomic write. */
+  /**
+   * Correct a unit's optional serial and its catalog's name in one atomic write.
+   * Clearing the serial uses `$unset`, so the partial unique index stops seeing
+   * the field instead of treating every blank serial as the same value.
+   */
   updateUnit(
     equipmentId: string,
     unitId: string,
-    fields: { name: string; serialNumber: string },
+    fields: { name: string; serialNumber?: string },
     session?: ClientSession,
   ) {
+    const update: Record<string, unknown> = { $set: { name: fields.name } };
+    if (fields.serialNumber) {
+      (update.$set as Record<string, unknown>)['units.$.serialNumber'] = fields.serialNumber;
+    } else {
+      update.$unset = { 'units.$.serialNumber': 1 };
+    }
     return EquipmentModel.findOneAndUpdate(
       { equipmentId, 'units.unitId': unitId },
-      { $set: { name: fields.name, 'units.$.serialNumber': fields.serialNumber } },
+      update,
       { new: true },
     )
       .session(session || null)
