@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { UserService } from '../services/UserService';
+import { UserRepository } from '../repositories/UserRepository';
 import { InventoryService } from '../services/InventoryService';
 import { ReportService } from '../services/ReportService';
 import { AuditService } from '../services/AuditService';
@@ -62,7 +63,18 @@ export const ReportController = {
     const year = req.query.year ? Number(req.query.year) : undefined;
     const month = req.query.month ? Number(req.query.month) : undefined;
     const kind = req.query.kind as any;
-    const buf = await ReportService.monthlyItemSummaryExcel({ year, month, kind });
+    // The preparer is whoever is signed in -- never trust a client-supplied name
+    // for the signature block. The reviewer comes from the export dialog.
+    const actor = await UserRepository.findByPublicId(req.user!.userId);
+    const reviewedBy =
+      typeof req.query.reviewedBy === 'string' ? req.query.reviewedBy.trim().slice(0, 120) : undefined;
+    const buf = await ReportService.monthlyItemSummaryExcel({
+      year,
+      month,
+      kind,
+      preparedBy: actor?.fullName,
+      reviewedBy: reviewedBy || undefined,
+    });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="labtrack-monthly-summary-${year || new Date().getFullYear()}.xlsx"`);
     res.send(buf);

@@ -176,6 +176,7 @@ export interface MonthlyItemReportItem {
   returnedCount: number;
   overdueCount: number;
   monthlyCounts: number[];
+  weeklyCounts: [number, number, number, number, number];
   totalYearBorrows: number;
 }
 
@@ -203,7 +204,7 @@ export const reportApi = {
   overdue: () => unwrap<BorrowingTransaction[]>(apiClient.get('/reports/overdue')),
   monthlyItems: (params: { year: number; month: number; kind?: string; search?: string }) =>
     unwrap<MonthlyItemReport>(apiClient.get('/reports/monthly-items', { params })),
-  downloadMonthlyExcel: (params: { year: number; month: number; kind?: string }) =>
+  downloadMonthlyExcel: (params: { year: number; month: number; kind?: string; reviewedBy?: string }) =>
     apiClient
       .get('/reports/monthly-items/excel', { params, responseType: 'blob' })
       .then((r) => new Blob([r.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })),

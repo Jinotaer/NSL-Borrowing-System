@@ -68,9 +68,9 @@ export function NewEquipmentDialog({
               </Field>
 
               <Field
-                label="Serial Number (Optional)"
+                label="Serial Number / Item Number (Optional)"
                 error={errors.serialNumber?.message}
-                hint="Manufacturer serial or asset tag. Must be unique when provided."
+                hint="Manufacturer serial or item number. Must be unique when provided."
               >
                 <TextInput
                   {...register('serialNumber')}

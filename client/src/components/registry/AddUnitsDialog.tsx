@@ -105,7 +105,7 @@ export function AddUnitsDialog({
               <div className="grid gap-3 sm:grid-cols-2">
                 {isEquipment ? (
                   <Field
-                    label="Serial Number (Optional)"
+                    label="Serial Number / Item Number (Optional)"
                     hint="Leave blank if unknown. Must be unique when provided."
                   >
                     <TextInput

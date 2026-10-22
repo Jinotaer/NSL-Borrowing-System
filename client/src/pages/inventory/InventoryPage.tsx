@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Search, X, RotateCcw, Filter, Check } from 'lucide-react';
+import { Plus, Search, X, RotateCcw, Filter, Check, Printer } from 'lucide-react';
 import { useInventoryItems } from '../../features/queries';
 import { useUiStore } from '../../stores/uiStore';
 import { PageHeader } from '../../components/layout/shell';
@@ -46,6 +46,7 @@ export function InventoryPage() {
   const [sortField, setSortField] = useState<SortField>('code');
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
   const [labels, setLabels] = useState<PrintTarget[] | null>(null);
+  const [selectedCodes, setSelectedCodes] = useState<Set<string>>(new Set());
   const [addKind, setAddKind] = useState<RegistryKind | null>(null);
   const [addUnitsTo, setAddUnitsTo] = useState<{
     itemKind: RegistryKind;
@@ -78,6 +79,12 @@ export function InventoryPage() {
     const t = setTimeout(() => setDebounced(search.trim()), 300);
     return () => clearTimeout(t);
   }, [search]);
+
+  // Selections belong to the rows currently on screen. Paging, filtering or
+  // switching registries must not leave hidden barcodes queued for printing.
+  useEffect(() => {
+    setSelectedCodes((prev) => (prev.size === 0 ? prev : new Set()));
+  }, [kind, page, pageSize, debounced, status]);
 
   useEffect(() => {
     if (!statusMenuOpen) return;
@@ -113,6 +120,7 @@ export function InventoryPage() {
   // the header claims. Re-sorting here would only shuffle the current page and
   // make `aria-sort` report a table-wide order it never applied.
   const pageRows = list.data?.items ?? [];
+  const selectedRows = pageRows.filter((row) => selectedCodes.has(row.code));
 
   const total = list.data?.total ?? 0;
 
@@ -130,6 +138,31 @@ export function InventoryPage() {
   const switchKind = (next: RegistryKind) => {
     setKind(next);
     setPage(1);
+  };
+
+  const toggleRow = (code: string) => {
+    setSelectedCodes((prev) => {
+      const next = new Set(prev);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return next;
+    });
+  };
+
+  const toggleAll = () => {
+    setSelectedCodes((prev) => {
+      const all = pageRows.length > 0 && pageRows.every((row) => prev.has(row.code));
+      return all ? new Set() : new Set(pageRows.map((row) => row.code));
+    });
+  };
+
+  const printRows = (rows: InventoryItem[]) => {
+    if (rows.length === 0) return;
+    setLabels(rows.map((row) => ({
+      code: row.code,
+      name: row.name,
+      serialNumber: row.serialNumber,
+    })));
   };
 
   // Search and status are filters the staff can undo. The registry is the
@@ -320,8 +353,35 @@ export function InventoryPage() {
           </div>
         </div>
 
+        {!list.isPending && !list.isError && selectedRows.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-lab-50/60 px-4 py-3">
+            <p className="text-xs font-semibold text-slate-700">
+              <span className="mr-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-lab-600 px-1.5 text-[10px] font-bold text-white tnum">
+                {selectedRows.length}
+              </span>
+              {selectedRows.length === 1 ? 'label selected' : 'labels selected'}
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedCodes(new Set())}
+                className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-white hover:text-slate-900"
+              >
+                Clear
+              </button>
+              <Button
+                onClick={() => printRows(selectedRows)}
+                className="inline-flex items-center gap-1.5 text-xs"
+              >
+                <Printer className="h-3.5 w-3.5" aria-hidden />
+                <span>Print selected ({selectedRows.length})</span>
+              </Button>
+            </div>
+          </div>
+        )}
+
         {list.isPending ? (
-          <div className="p-4"><TableSkeleton cols={6} rows={6} /></div>
+          <div className="p-4"><TableSkeleton cols={7} rows={6} /></div>
         ) : list.isError ? (
           <div className="p-4">
             <ErrorBanner message={`Cannot load ${meta.plural.toLowerCase()} from the local service.`} onRetry={() => list.refetch()} />
@@ -359,13 +419,10 @@ export function InventoryPage() {
             sortField={sortField}
             sortOrder={sortOrder}
             onSort={handleSort}
-            onPrint={(rows) =>
-              setLabels(rows.map((row) => ({
-                code: row.code,
-                name: row.name,
-                serialNumber: row.serialNumber,
-              })))
-            }
+            onPrint={printRows}
+            selectedCodes={selectedCodes}
+            onToggleRow={toggleRow}
+            onToggleAll={toggleAll}
             onAddItems={(row) =>
               setAddUnitsTo({
                 itemKind: row.itemKind,

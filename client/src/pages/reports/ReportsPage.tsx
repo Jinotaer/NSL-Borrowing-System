@@ -17,7 +17,16 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-type SortKey = 'code' | 'name' | 'totalUnits' | 'timesBorrowed' | 'activeCount' | 'returnedCount' | 'overdueCount';
+type SortKey =
+  | 'code'
+  | 'name'
+  | 'totalUnits'
+  | 'w1'
+  | 'w2'
+  | 'w3'
+  | 'w4'
+  | 'w5'
+  | 'timesBorrowed';
 
 export function ReportsPage() {
   const now = new Date();
@@ -27,7 +36,7 @@ export function ReportsPage() {
   // Filter States
   const [year, setYear] = useState<number>(currentYear);
   const [month, setMonth] = useState<number>(currentMonth);
-  const [kind, setKind] = useState<'ALL' | 'EQUIPMENT' | 'APPARATUS'>('ALL');
+  const [kind, setKind] = useState<'EQUIPMENT' | 'APPARATUS'>('EQUIPMENT');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [onlyBorrowed, setOnlyBorrowed] = useState(false);
@@ -55,11 +64,10 @@ export function ReportsPage() {
     setPage(1);
   }, [year, month, kind, onlyBorrowed]);
 
-  const isFiltered = Boolean(debouncedSearch || kind !== 'ALL' || onlyBorrowed);
+  const isFiltered = Boolean(debouncedSearch || onlyBorrowed);
   const resetFilters = () => {
     setSearch('');
     setDebouncedSearch('');
-    setKind('ALL');
     setOnlyBorrowed(false);
     setPage(1);
   };
@@ -89,6 +97,16 @@ export function ReportsPage() {
       let cmp = 0;
       if (sortKey === 'code' || sortKey === 'name') {
         cmp = a[sortKey].localeCompare(b[sortKey]);
+      } else if (sortKey === 'w1') {
+        cmp = (a.weeklyCounts?.[0] || 0) - (b.weeklyCounts?.[0] || 0);
+      } else if (sortKey === 'w2') {
+        cmp = (a.weeklyCounts?.[1] || 0) - (b.weeklyCounts?.[1] || 0);
+      } else if (sortKey === 'w3') {
+        cmp = (a.weeklyCounts?.[2] || 0) - (b.weeklyCounts?.[2] || 0);
+      } else if (sortKey === 'w4') {
+        cmp = (a.weeklyCounts?.[3] || 0) - (b.weeklyCounts?.[3] || 0);
+      } else if (sortKey === 'w5') {
+        cmp = (a.weeklyCounts?.[4] || 0) - (b.weeklyCounts?.[4] || 0);
       } else {
         cmp = (a[sortKey] || 0) - (b[sortKey] || 0);
       }
@@ -180,7 +198,7 @@ export function ReportsPage() {
               role="radiogroup"
               aria-label="Filter items by registry"
             >
-              {(['ALL', 'EQUIPMENT', 'APPARATUS'] as const).map((k) => (
+              {(['EQUIPMENT', 'APPARATUS'] as const).map((k) => (
                 <button
                   key={k}
                   type="button"
@@ -193,7 +211,7 @@ export function ReportsPage() {
                       : 'text-neutral-500 hover:text-neutral-800'
                   }`}
                 >
-                  {k === 'ALL' ? 'All Registries' : k === 'EQUIPMENT' ? 'Equipment' : 'Apparatus'}
+                  {k === 'EQUIPMENT' ? 'Equipment' : 'Apparatus'}
                 </button>
               ))}
             </div>
@@ -312,39 +330,47 @@ export function ReportsPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] border-collapse text-left">
+            <table className="w-full min-w-[960px] border-collapse text-left">
               <thead>
                 <tr className="select-none border-b border-slate-100">
-                  <th scope="col" aria-sort={ariaSort('code')} className="py-4 pl-5 pr-4">
+                  <th scope="col" aria-sort={ariaSort('code')} className="py-4 pl-5 pr-3">
                     {sortButton('code', 'Code')}
                   </th>
 
-                  <th scope="col" aria-sort={ariaSort('name')} className="px-4 py-4">
-                    {sortButton('name', 'Item Name')}
+                  <th scope="col" aria-sort={ariaSort('name')} className="px-3 py-4">
+                    {sortButton('name', 'Item Description')}
                   </th>
 
-                  <th scope="col" className="px-4 py-4 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <th scope="col" className="px-2 py-4 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     <span>Registry</span>
                   </th>
 
-                  <th scope="col" aria-sort={ariaSort('totalUnits')} className="px-4 py-4 text-right">
+                  <th scope="col" aria-sort={ariaSort('totalUnits')} className="px-2 py-4 text-right">
                     {sortButton('totalUnits', 'Units', 'right')}
                   </th>
 
-                  <th scope="col" aria-sort={ariaSort('timesBorrowed')} className="px-4 py-4 text-center">
-                    {sortButton('timesBorrowed', 'Times Borrowed', 'center')}
+                  <th scope="col" aria-sort={ariaSort('w1')} className="px-2 py-4 text-center" title="Week 1: Days 1-7">
+                    {sortButton('w1', 'W1', 'center')}
                   </th>
 
-                  <th scope="col" aria-sort={ariaSort('activeCount')} className="px-4 py-4 text-center">
-                    {sortButton('activeCount', 'Active', 'center')}
+                  <th scope="col" aria-sort={ariaSort('w2')} className="px-2 py-4 text-center" title="Week 2: Days 8-14">
+                    {sortButton('w2', 'W2', 'center')}
                   </th>
 
-                  <th scope="col" aria-sort={ariaSort('returnedCount')} className="px-4 py-4 text-center">
-                    {sortButton('returnedCount', 'Returned', 'center')}
+                  <th scope="col" aria-sort={ariaSort('w3')} className="px-2 py-4 text-center" title="Week 3: Days 15-21">
+                    {sortButton('w3', 'W3', 'center')}
                   </th>
 
-                  <th scope="col" aria-sort={ariaSort('overdueCount')} className="py-4 pl-4 pr-5 text-center">
-                    {sortButton('overdueCount', 'Overdue', 'center')}
+                  <th scope="col" aria-sort={ariaSort('w4')} className="px-2 py-4 text-center" title="Week 4: Days 22-28">
+                    {sortButton('w4', 'W4', 'center')}
+                  </th>
+
+                  <th scope="col" aria-sort={ariaSort('w5')} className="px-2 py-4 text-center" title="Week 5: Days 29+">
+                    {sortButton('w5', 'W5', 'center')}
+                  </th>
+
+                  <th scope="col" aria-sort={ariaSort('timesBorrowed')} className="py-4 pl-3 pr-5 text-center">
+                    {sortButton('timesBorrowed', 'Total Usage', 'center')}
                   </th>
                 </tr>
               </thead>
@@ -353,7 +379,7 @@ export function ReportsPage() {
                   return (
                     <tr key={`${item.itemKind}-${item.itemId}`} className="transition-colors hover:bg-slate-50/60">
                       {/* Code */}
-                      <td className="whitespace-nowrap py-4 pl-5 pr-4 font-mono text-xs font-semibold text-slate-800 tnum">
+                      <td className="whitespace-nowrap py-4 pl-5 pr-3 font-mono text-xs font-semibold text-slate-800 tnum">
                         <Link
                           to={`/inventory?search=${encodeURIComponent(item.code)}`}
                           className="hover:text-[#0F5C6E] hover:underline"
@@ -364,12 +390,12 @@ export function ReportsPage() {
                       </td>
 
                       {/* Name */}
-                      <td className="px-4 py-4">
+                      <td className="px-3 py-4">
                         <span className="block font-semibold text-slate-900">{item.name}</span>
                       </td>
 
                       {/* Registry */}
-                      <td className="whitespace-nowrap px-4 py-4">
+                      <td className="whitespace-nowrap px-2 py-4">
                         <span
                           className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                             item.itemKind === 'EQUIPMENT'
@@ -382,12 +408,57 @@ export function ReportsPage() {
                       </td>
 
                       {/* Total Units */}
-                      <td className="whitespace-nowrap px-4 py-4 text-right font-mono text-xs text-slate-600 tnum">
+                      <td className="whitespace-nowrap px-2 py-4 text-right font-mono text-xs text-slate-600 tnum">
                         {item.totalUnits}
                       </td>
 
-                      {/* Times Borrowed */}
-                      <td className="whitespace-nowrap px-4 py-4 text-center">
+                      {/* Week 1 */}
+                      <td className="whitespace-nowrap px-2 py-4 text-center font-mono text-xs text-slate-700 tnum">
+                        {item.weeklyCounts?.[0] > 0 ? (
+                          <span className="font-semibold text-slate-900">{item.weeklyCounts[0]}</span>
+                        ) : (
+                          <span className="text-slate-300">0</span>
+                        )}
+                      </td>
+
+                      {/* Week 2 */}
+                      <td className="whitespace-nowrap px-2 py-4 text-center font-mono text-xs text-slate-700 tnum">
+                        {item.weeklyCounts?.[1] > 0 ? (
+                          <span className="font-semibold text-slate-900">{item.weeklyCounts[1]}</span>
+                        ) : (
+                          <span className="text-slate-300">0</span>
+                        )}
+                      </td>
+
+                      {/* Week 3 */}
+                      <td className="whitespace-nowrap px-2 py-4 text-center font-mono text-xs text-slate-700 tnum">
+                        {item.weeklyCounts?.[2] > 0 ? (
+                          <span className="font-semibold text-slate-900">{item.weeklyCounts[2]}</span>
+                        ) : (
+                          <span className="text-slate-300">0</span>
+                        )}
+                      </td>
+
+                      {/* Week 4 */}
+                      <td className="whitespace-nowrap px-2 py-4 text-center font-mono text-xs text-slate-700 tnum">
+                        {item.weeklyCounts?.[3] > 0 ? (
+                          <span className="font-semibold text-slate-900">{item.weeklyCounts[3]}</span>
+                        ) : (
+                          <span className="text-slate-300">0</span>
+                        )}
+                      </td>
+
+                      {/* Week 5 */}
+                      <td className="whitespace-nowrap px-2 py-4 text-center font-mono text-xs text-slate-700 tnum">
+                        {item.weeklyCounts?.[4] > 0 ? (
+                          <span className="font-semibold text-slate-900">{item.weeklyCounts[4]}</span>
+                        ) : (
+                          <span className="text-slate-300">0</span>
+                        )}
+                      </td>
+
+                      {/* Times Borrowed / Total Monthly Usage */}
+                      <td className="whitespace-nowrap py-4 pl-3 pr-5 text-center">
                         <span
                           className={`inline-flex min-w-8 items-center justify-center rounded-full px-2.5 py-1 text-xs font-bold tnum ${
                             item.timesBorrowed > 0
@@ -397,35 +468,6 @@ export function ReportsPage() {
                         >
                           {item.timesBorrowed}
                         </span>
-                      </td>
-
-                      {/* Active Count */}
-                      <td className="whitespace-nowrap px-4 py-4 text-center font-mono text-xs text-slate-700 tnum">
-                        {item.activeCount > 0 ? (
-                          <span className="font-semibold text-amber-900">{item.activeCount}</span>
-                        ) : (
-                          <span className="text-slate-300">0</span>
-                        )}
-                      </td>
-
-                      {/* Returned Count */}
-                      <td className="whitespace-nowrap px-4 py-4 text-center font-mono text-xs text-slate-700 tnum">
-                        {item.returnedCount > 0 ? (
-                          <span className="font-semibold text-emerald-800">{item.returnedCount}</span>
-                        ) : (
-                          <span className="text-slate-300">0</span>
-                        )}
-                      </td>
-
-                      {/* Overdue Count */}
-                      <td className="whitespace-nowrap py-4 pl-4 pr-5 text-center">
-                        {item.overdueCount > 0 ? (
-                          <span className="inline-flex rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700 tnum">
-                            {item.overdueCount}
-                          </span>
-                        ) : (
-                          <span className="text-slate-300 font-mono text-xs">0</span>
-                        )}
                       </td>
 
                     </tr>

@@ -13,6 +13,9 @@ interface Props {
   sortOrder: SortOrder;
   onSort: (field: SortField) => void;
   onPrint: (items: InventoryItem[]) => void;
+  selectedCodes: Set<string>;
+  onToggleRow: (code: string) => void;
+  onToggleAll: () => void;
   onAddItems: (row: InventoryItem) => void;
   onEdit: (row: InventoryItem) => void;
 }
@@ -20,9 +23,12 @@ interface Props {
 // The combined inventory table: one row per physical item, with the registry
 // shown as a badge so instruments and containers are never confused.
 export function InventoryItemsTable({
-  rows, kind, sortField, sortOrder, onSort, onPrint, onAddItems, onEdit,
+  rows, kind, sortField, sortOrder, onSort, onPrint, selectedCodes,
+  onToggleRow, onToggleAll, onAddItems, onEdit,
 }: Props) {
   const isApparatus = kind === 'APPARATUS';
+  const allSelected = rows.length > 0 && rows.every((row) => selectedCodes.has(row.code));
+  const someSelected = rows.some((row) => selectedCodes.has(row.code));
   const [menu, setMenu] = useState<{
     key: string;
     top: number;
@@ -109,10 +115,23 @@ export function InventoryItemsTable({
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[760px] border-collapse text-left">
+      <table className="w-full min-w-[820px] border-collapse text-left">
         <thead>
           <tr className="border-b border-slate-100 bg-slate-50/50 text-left select-none">
-            <SortHeader field="code" label="Code" className="py-4.5 pl-6 pr-4" />
+            <th scope="col" className="w-12 py-4.5 pl-6 pr-2">
+              <input
+                type="checkbox"
+                checked={allSelected}
+                ref={(el) => {
+                  if (el) el.indeterminate = someSelected && !allSelected;
+                }}
+                onChange={onToggleAll}
+                aria-label="Select all items on this page"
+                title="Select all items on this page"
+                className="h-4 w-4 cursor-pointer rounded border-slate-300 align-middle accent-lab-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lab-600 focus-visible:ring-offset-2"
+              />
+            </th>
+            <SortHeader field="code" label="Code" className="py-4.5 pl-2 pr-4" />
             <SortHeader field="name" label="Name" className="py-4.5 px-4" />
 
             <th scope="col" className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -120,7 +139,7 @@ export function InventoryItemsTable({
             </th>
 
             <th scope="col" className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">
-              <span>{isApparatus ? 'Category' : 'Serial'}</span>
+              <span>{isApparatus ? 'Category' : 'Serial / Item No.'}</span>
             </th>
 
             <th scope="col" className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -138,8 +157,22 @@ export function InventoryItemsTable({
             const key = `${r.itemKind}:${r.itemId}:${r.unitId}`;
             const isMenuOpen = menu?.key === key;
             return (
-              <tr key={key} className="group transition-colors duration-150 hover:bg-slate-50/70">
-                <td className="whitespace-nowrap py-4.5 pl-6 pr-4">
+              <tr
+                key={key}
+                className={`group transition-colors duration-150 ${
+                  selectedCodes.has(r.code) ? 'bg-lab-50/60' : 'hover:bg-slate-50/70'
+                }`}
+              >
+                <td className="w-12 py-4.5 pl-6 pr-2">
+                  <input
+                    type="checkbox"
+                    checked={selectedCodes.has(r.code)}
+                    onChange={() => onToggleRow(r.code)}
+                    aria-label={`Select barcode ${r.code}`}
+                    className="h-4 w-4 cursor-pointer rounded border-slate-300 align-middle accent-lab-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lab-600 focus-visible:ring-offset-2"
+                  />
+                </td>
+                <td className="whitespace-nowrap py-4.5 pl-2 pr-4">
                   <span className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100/90 px-3 py-1.5 font-mono text-[11px] font-semibold text-slate-800 tnum sm:text-xs">
                     {r.code}
                   </span>

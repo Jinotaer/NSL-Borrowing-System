@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 export interface PaginationProps {
   currentPage: number;
@@ -16,8 +16,8 @@ export function Pagination({
   pageSize,
   onPageChange,
   onPageSizeChange,
-  pageSizeOptions = [10, 25, 50],
-  className = '',
+  pageSizeOptions = [10, 25, 50, 100, 200],
+  className = "",
 }: PaginationProps) {
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const safePage = Math.min(Math.max(1, currentPage), totalPages);
@@ -31,12 +31,20 @@ export function Pagination({
       return Array.from({ length: totalPages }, (_, i) => i + 1);
     }
     if (safePage <= 4) {
-      return [1, 2, 3, 4, 5, '...', totalPages];
+      return [1, 2, 3, 4, 5, "...", totalPages];
     }
     if (safePage >= totalPages - 3) {
-      return [1, '...', totalPages - 4, totalPages - 3, totalPages - 2, totalPages - 1, totalPages];
+      return [
+        1,
+        "...",
+        totalPages - 4,
+        totalPages - 3,
+        totalPages - 2,
+        totalPages - 1,
+        totalPages,
+      ];
     }
-    return [1, '...', safePage - 1, safePage, safePage + 1, '...', totalPages];
+    return [1, "...", safePage - 1, safePage, safePage + 1, "...", totalPages];
   };
 
   const pages = getPageNumbers();
@@ -49,9 +57,11 @@ export function Pagination({
       {/* Result summary and page size selector */}
       <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
         <span>
-          Showing <span className="font-semibold text-ink tnum">{startItem}</span> to{' '}
-          <span className="font-semibold text-ink tnum">{endItem}</span> of{' '}
-          <span className="font-semibold text-ink tnum">{totalItems}</span> results
+          Showing{" "}
+          <span className="font-semibold text-ink tnum">{startItem}</span> to{" "}
+          <span className="font-semibold text-ink tnum">{endItem}</span> of{" "}
+          <span className="font-semibold text-ink tnum">{totalItems}</span>{" "}
+          results
         </span>
 
         {onPageSizeChange && (
@@ -93,25 +103,28 @@ export function Pagination({
 
           <div className="flex items-center gap-1">
             {pages.map((p, i) =>
-              typeof p === 'number' ? (
+              typeof p === "number" ? (
                 <button
                   key={i}
                   type="button"
                   onClick={() => onPageChange(p)}
-                  aria-current={p === safePage ? 'page' : undefined}
+                  aria-current={p === safePage ? "page" : undefined}
                   className={`inline-flex h-8 w-8 items-center justify-center rounded-md text-xs font-semibold tnum transition-colors ${
                     p === safePage
-                      ? 'bg-lab-950 text-white'
-                      : 'border border-transparent text-slate-700 hover:border-slate-200 hover:bg-slate-50'
+                      ? "bg-lab-950 text-white"
+                      : "border border-transparent text-slate-700 hover:border-slate-200 hover:bg-slate-50"
                   }`}
                 >
                   {p}
                 </button>
               ) : (
-                <span key={i} className="px-1 text-xs text-slate-500 select-none">
+                <span
+                  key={i}
+                  className="px-1 text-xs text-slate-500 select-none"
+                >
                   …
                 </span>
-              )
+              ),
             )}
           </div>
 

@@ -4,6 +4,8 @@ import { EquipmentModel } from '../models/Equipment';
 import { ApparatusModel } from '../models/Apparatus';
 import { ConditionLogModel } from '../models/ConditionLog';
 import ExcelJS from 'exceljs';
+import fs from 'fs';
+import path from 'path';
 
 // All reports aggregate from stored records -- no hardcoded values.
 export const ReportService = {
@@ -133,6 +135,8 @@ export const ReportService = {
     month?: number;
     kind?: 'EQUIPMENT' | 'APPARATUS' | 'ALL';
     search?: string;
+    /** Adds the per-unit breakdown the Excel export renders one row per item. */
+    includeUnits?: boolean;
   }) {
     const currentYear = new Date().getFullYear();
     const year = params.year && !isNaN(Number(params.year)) ? Number(params.year) : currentYear;
@@ -166,49 +170,87 @@ export const ReportService = {
       returnedCount: number;
       overdueCount: number;
       monthlyCounts: number[];
+      weeklyCounts: [number, number, number, number, number];
       totalYearBorrows: number;
     };
 
     const now = new Date();
+    // Per-unit stats: every borrowing transaction is one physical item, so the
+    // same counters that drive the catalog rollup can be kept per unit. The
+    // Excel export renders one row per unit (the template's "Unit Code").
+    const unitStatsMap = new Map<string, ItemStats>();
     const statsMap = new Map<string, ItemStats>();
 
-    for (const t of txns) {
-      if (!t.item) continue;
-      const key = `${t.item.itemKind}:${t.item.itemId}`;
-      let stat = statsMap.get(key);
-      if (!stat) {
-        stat = {
-          timesBorrowedInPeriod: 0,
-          activeCount: 0,
-          returnedCount: 0,
-          overdueCount: 0,
-          monthlyCounts: Array(12).fill(0),
-          totalYearBorrows: 0,
-        };
-        statsMap.set(key, stat);
-      }
+    const emptyStats = (): ItemStats => ({
+      timesBorrowedInPeriod: 0,
+      activeCount: 0,
+      returnedCount: 0,
+      overdueCount: 0,
+      monthlyCounts: Array(12).fill(0),
+      weeklyCounts: [0, 0, 0, 0, 0],
+      totalYearBorrows: 0,
+    });
 
+    const bumpStats = (stat: ItemStats, t: any) => {
       const tDate = new Date(t.borrowedAt);
       const tMonth = tDate.getMonth() + 1; // 1..12
       stat.totalYearBorrows += 1;
       stat.monthlyCounts[tMonth - 1] += 1;
 
       // In selected period?
-      const inPeriod = month ? tMonth === month : true;
-      if (inPeriod) {
-        stat.timesBorrowedInPeriod += 1;
-        if (t.status === 'ACTIVE') {
-          stat.activeCount += 1;
-          if (new Date(t.expectedReturnAt) < now) {
-            stat.overdueCount += 1;
-          }
-        } else if (t.status === 'COMPLETED') {
-          stat.returnedCount += 1;
+      if (month && tMonth !== month) return;
+
+      stat.timesBorrowedInPeriod += 1;
+      const day = tDate.getDate();
+      // 7-day blocks: Days 1-7 (W1), 8-14 (W2), 15-21 (W3), 22-28 (W4), 29+ (W5)
+      const weekIdx = day <= 7 ? 0 : day <= 14 ? 1 : day <= 21 ? 2 : day <= 28 ? 3 : 4;
+      stat.weeklyCounts[weekIdx] += 1;
+
+      if (t.status === 'ACTIVE') {
+        stat.activeCount += 1;
+        if (new Date(t.expectedReturnAt) < now) {
+          stat.overdueCount += 1;
         }
+      } else if (t.status === 'COMPLETED') {
+        stat.returnedCount += 1;
+      }
+    };
+
+    for (const t of txns) {
+      if (!t.item) continue;
+      const key = `${t.item.itemKind}:${t.item.itemId}`;
+      let stat = statsMap.get(key);
+      if (!stat) {
+        stat = emptyStats();
+        statsMap.set(key, stat);
+      }
+      bumpStats(stat, t);
+
+      if (params.includeUnits && t.item.unitId) {
+        const unitKey = `${t.item.itemKind}:${t.item.unitId}`;
+        let unitStat = unitStatsMap.get(unitKey);
+        if (!unitStat) {
+          unitStat = emptyStats();
+          unitStatsMap.set(unitKey, unitStat);
+        }
+        bumpStats(unitStat, t);
       }
     }
 
     // 3. Build item summary objects
+    type UnitUsage = {
+      unitId: string;
+      code: string;
+      serialNumber?: string;
+      status?: string;
+      condition?: string;
+      timesBorrowed: number;
+      activeCount: number;
+      returnedCount: number;
+      overdueCount: number;
+      weeklyCounts: [number, number, number, number, number];
+    };
+
     const allItems: Array<{
       itemKind: 'EQUIPMENT' | 'APPARATUS';
       itemId: string;
@@ -220,19 +262,34 @@ export const ReportService = {
       returnedCount: number;
       overdueCount: number;
       monthlyCounts: number[];
+      weeklyCounts: [number, number, number, number, number];
       totalYearBorrows: number;
+      units?: UnitUsage[];
     }> = [];
+
+    const unitRows = (itemKind: 'EQUIPMENT' | 'APPARATUS', units: any[]): UnitUsage[] =>
+      (units ?? [])
+        .map((u: any) => {
+          const stat = unitStatsMap.get(`${itemKind}:${u.unitId}`);
+          return {
+            unitId: u.unitId,
+            code: u.code,
+            serialNumber: u.serialNumber,
+            status: u.status,
+            condition: u.condition,
+            timesBorrowed: stat?.timesBorrowedInPeriod ?? 0,
+            activeCount: stat?.activeCount ?? 0,
+            returnedCount: stat?.returnedCount ?? 0,
+            overdueCount: stat?.overdueCount ?? 0,
+            weeklyCounts: stat?.weeklyCounts ?? [0, 0, 0, 0, 0],
+          };
+        })
+        // Codes are zero-padded, so a plain string sort is the natural order.
+        .sort((a, b) => a.code.localeCompare(b.code));
 
     for (const e of equipmentList as any[]) {
       const key = `EQUIPMENT:${e.equipmentId}`;
-      const stat = statsMap.get(key) || {
-        timesBorrowedInPeriod: 0,
-        activeCount: 0,
-        returnedCount: 0,
-        overdueCount: 0,
-        monthlyCounts: Array(12).fill(0),
-        totalYearBorrows: 0,
-      };
+      const stat = statsMap.get(key) || emptyStats();
       allItems.push({
         itemKind: 'EQUIPMENT',
         itemId: e.equipmentId,
@@ -244,20 +301,15 @@ export const ReportService = {
         returnedCount: stat.returnedCount,
         overdueCount: stat.overdueCount,
         monthlyCounts: stat.monthlyCounts,
+        weeklyCounts: stat.weeklyCounts,
         totalYearBorrows: stat.totalYearBorrows,
+        ...(params.includeUnits ? { units: unitRows('EQUIPMENT', e.units) } : {}),
       });
     }
 
     for (const a of apparatusList as any[]) {
       const key = `APPARATUS:${a.apparatusId}`;
-      const stat = statsMap.get(key) || {
-        timesBorrowedInPeriod: 0,
-        activeCount: 0,
-        returnedCount: 0,
-        overdueCount: 0,
-        monthlyCounts: Array(12).fill(0),
-        totalYearBorrows: 0,
-      };
+      const stat = statsMap.get(key) || emptyStats();
       allItems.push({
         itemKind: 'APPARATUS',
         itemId: a.apparatusId,
@@ -269,7 +321,9 @@ export const ReportService = {
         returnedCount: stat.returnedCount,
         overdueCount: stat.overdueCount,
         monthlyCounts: stat.monthlyCounts,
+        weeklyCounts: stat.weeklyCounts,
         totalYearBorrows: stat.totalYearBorrows,
+        ...(params.includeUnits ? { units: unitRows('APPARATUS', a.units) } : {}),
       });
     }
 
@@ -309,50 +363,293 @@ export const ReportService = {
     year?: number;
     month?: number;
     kind?: 'EQUIPMENT' | 'APPARATUS' | 'ALL';
+    preparedBy?: string;
+    reviewedBy?: string;
   }): Promise<Buffer> {
-    const data = await this.monthlyItemSummary(params);
+    const data = await this.monthlyItemSummary({
+      year: params.year,
+      month: params.month,
+      kind: params.kind,
+      includeUnits: true,
+    });
     const wb = new ExcelJS.Workbook();
-    const monthNames = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    const monthFullNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December',
     ];
-    const periodLabel = data.month ? `${monthNames[data.month - 1]} ${data.year}` : `Full Year ${data.year}`;
-    const ws = wb.addWorksheet(`Monthly Borrowing - ${data.year}`);
+    const monthName = data.month ? monthFullNames[data.month - 1] : '';
+    const sheetTitle = data.month
+      ? `Usage Frequency - ${monthName.slice(0, 3)}`
+      : `Usage Frequency - ${data.year}`;
 
-    // Set columns
+    const ws = wb.addWorksheet(sheetTitle, {
+      views: [{ showGridLines: true }],
+    });
+
+    // Column definitions matching the BukSU template
     ws.columns = [
-      { header: 'Catalog Code', key: 'code', width: 15 },
-      { header: 'Item Name', key: 'name', width: 32 },
-      { header: 'Registry', key: 'kind', width: 14 },
-      { header: 'Total Stock', key: 'totalUnits', width: 12 },
-      { header: `Borrows (${periodLabel})`, key: 'periodBorrows', width: 18 },
-      { header: 'Active (Out)', key: 'active', width: 13 },
-      { header: 'Returned', key: 'returned', width: 13 },
-      { header: 'Overdue', key: 'overdue', width: 13 },
+      { key: 'code', width: 16 },
+      { key: 'name', width: 38 },
+      { key: 'w1', width: 10 },
+      { key: 'w2', width: 10 },
+      { key: 'w3', width: 10 },
+      { key: 'w4', width: 10 },
+      { key: 'w5', width: 10 },
+      { key: 'total', width: 22 },
+      { key: 'remarks', width: 26 },
     ];
 
-    // Style header row
-    const headerRow = ws.getRow(1);
-    headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    headerRow.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF0F5C6E' },
-    };
+    // Insert University Logo (left) and Department Emblem (right) if available
+    const buksuSealPath = path.join(__dirname, '../assets/buksu_seal.png');
+    const nslDeptSealPath = path.join(__dirname, '../assets/nsl_dept_seal.png');
+    const defaultLogoPath = path.join(__dirname, '../assets/logo.png');
 
-    for (const item of data.items) {
-      const rowData: Record<string, any> = {
-        code: item.code,
-        name: item.name,
-        kind: item.itemKind === 'EQUIPMENT' ? 'Equipment' : 'Apparatus',
-        totalUnits: item.totalUnits,
-        periodBorrows: item.timesBorrowed,
-        active: item.activeCount,
-        returned: item.returnedCount,
-        overdue: item.overdueCount,
-      };
-      ws.addRow(rowData);
+    const leftImagePath = fs.existsSync(buksuSealPath)
+      ? buksuSealPath
+      : fs.existsSync(defaultLogoPath)
+      ? defaultLogoPath
+      : null;
+
+    const rightImagePath = fs.existsSync(nslDeptSealPath)
+      ? nslDeptSealPath
+      : null;
+
+    if (leftImagePath) {
+      try {
+        const leftImgId = wb.addImage({
+          buffer: fs.readFileSync(leftImagePath) as any,
+          extension: 'png',
+        });
+        ws.addImage(leftImgId, {
+          tl: { col: 0.15, row: 0.15 },
+          ext: { width: 75, height: 75 },
+        });
+      } catch {
+        // Fallback gracefully without image
+      }
     }
+
+    if (rightImagePath) {
+      try {
+        const rightImgId = wb.addImage({
+          buffer: fs.readFileSync(rightImagePath) as any,
+          extension: 'png',
+        });
+        ws.addImage(rightImgId, {
+          tl: { col: 7.2, row: 0.15 },
+          ext: { width: 75, height: 75 },
+        });
+      } catch {
+        // Fallback gracefully without image
+      }
+    }
+
+    // Set Header Text (Rows 1 to 6)
+    // Row 1: BUKIDNON STATE UNIVERSITY
+    ws.mergeCells('C1:G1');
+    const row1 = ws.getCell('C1');
+    row1.value = 'BUKIDNON STATE UNIVERSITY';
+    row1.font = { name: 'Arial', size: 13, bold: true, color: { argb: 'FF000000' } };
+    row1.alignment = { horizontal: 'center', vertical: 'middle' };
+
+    // Row 2: Malaybalay City, Bukidnon 8700
+    ws.mergeCells('C2:G2');
+    const row2 = ws.getCell('C2');
+    row2.value = 'Malaybalay City, Bukidnon 8700';
+    row2.font = { name: 'Arial', size: 10, color: { argb: 'FF000000' } };
+    row2.alignment = { horizontal: 'center', vertical: 'middle' };
+
+    // Row 3: Contact details
+    ws.mergeCells('C3:G3');
+    const row3 = ws.getCell('C3');
+    row3.value = 'Tel (088) 813-5661 to 5663; Telefax (088) 813-2717, www.buksu.edu.ph';
+    row3.font = { name: 'Arial', size: 9, color: { argb: 'FF000000' } };
+    row3.alignment = { horizontal: 'center', vertical: 'middle' };
+
+    // Row 4: Spacer
+    ws.getRow(4).height = 10;
+
+    // Row 5: Title
+    ws.mergeCells('A5:I5');
+    const row5 = ws.getCell('A5');
+    row5.value = 'Laboratory Usage Frequency Record';
+    row5.font = { name: 'Times New Roman', size: 16, bold: true, color: { argb: 'FF000000' } };
+    row5.alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getRow(5).height = 24;
+
+    // Row 6: Month
+    ws.mergeCells('A6:I6');
+    const row6 = ws.getCell('A6');
+    row6.value = `Month: ${monthName ? `${monthName} ${data.year}` : `Full Year ${data.year}`}`;
+    row6.font = { name: 'Times New Roman', size: 12, bold: true, underline: true, color: { argb: 'FF000000' } };
+    row6.alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getRow(6).height = 20;
+
+    // Row 7: Blank spacer
+    ws.getRow(7).height = 10;
+
+    // Row 8: Table Headers
+    const headerRow = ws.getRow(8);
+    headerRow.height = 28;
+    const headerTitles = [
+      'Unit Code',
+      'Item Descripton',
+      'Week 1',
+      'Week 2',
+      'Week 3',
+      'Week 4',
+      'Week 5',
+      'Total Monthly Usage',
+      'Remarks',
+    ];
+
+    headerRow.values = headerTitles;
+
+    for (let c = 1; c <= 9; c++) {
+      const cell = headerRow.getCell(c);
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FF000000' },
+      };
+      cell.font = {
+        name: 'Arial',
+        size: 10,
+        bold: true,
+        color: { argb: 'FFFFFFFF' },
+      };
+      cell.alignment = {
+        vertical: 'middle',
+        horizontal: c === 1 || c === 2 || c === 9 ? 'left' : 'center',
+      };
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FF000000' } },
+        left: { style: 'thin', color: { argb: 'FF333333' } },
+        bottom: { style: 'thin', color: { argb: 'FF000000' } },
+        right: { style: 'thin', color: { argb: 'FF333333' } },
+      };
+    }
+
+    // Data rows start at row 9. One row per physical unit: a lab that owns 60
+    // equipment items gets 60 rows, not one row per catalog. Catalogs with no
+    // units keep a single summary row so nothing disappears from the sheet.
+    const rows = data.items.flatMap((item) => {
+      const units = item.units ?? [];
+      if (!units.length) {
+        return [{ code: item.code, name: item.name, weeklyCounts: item.weeklyCounts }];
+      }
+      return units.map((unit) => ({
+        code: unit.code,
+        name: item.name,
+        weeklyCounts: unit.weeklyCounts,
+      }));
+    });
+
+    let currentRowIdx = 9;
+    for (const item of rows) {
+      const dataRow = ws.getRow(currentRowIdx);
+      dataRow.height = 22;
+
+      const w1 = item.weeklyCounts?.[0] ?? 0;
+      const w2 = item.weeklyCounts?.[1] ?? 0;
+      const w3 = item.weeklyCounts?.[2] ?? 0;
+      const w4 = item.weeklyCounts?.[3] ?? 0;
+      const w5 = item.weeklyCounts?.[4] ?? 0;
+
+      dataRow.getCell(1).value = item.code;
+      dataRow.getCell(1).font = { name: 'Arial', size: 10, color: { argb: 'FF0563C1' }, underline: true };
+      dataRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'left' };
+
+      dataRow.getCell(2).value = item.name;
+      dataRow.getCell(2).font = { name: 'Arial', size: 10, color: { argb: 'FF000000' } };
+      dataRow.getCell(2).alignment = { vertical: 'middle', horizontal: 'left' };
+
+      dataRow.getCell(3).value = w1;
+      dataRow.getCell(3).font = { name: 'Arial', size: 10 };
+      dataRow.getCell(3).alignment = { vertical: 'middle', horizontal: 'center' };
+
+      dataRow.getCell(4).value = w2;
+      dataRow.getCell(4).font = { name: 'Arial', size: 10 };
+      dataRow.getCell(4).alignment = { vertical: 'middle', horizontal: 'center' };
+
+      dataRow.getCell(5).value = w3;
+      dataRow.getCell(5).font = { name: 'Arial', size: 10 };
+      dataRow.getCell(5).alignment = { vertical: 'middle', horizontal: 'center' };
+
+      dataRow.getCell(6).value = w4;
+      dataRow.getCell(6).font = { name: 'Arial', size: 10 };
+      dataRow.getCell(6).alignment = { vertical: 'middle', horizontal: 'center' };
+
+      dataRow.getCell(7).value = w5;
+      dataRow.getCell(7).font = { name: 'Arial', size: 10 };
+      dataRow.getCell(7).alignment = { vertical: 'middle', horizontal: 'center' };
+
+      // Total Monthly Usage formula summing C through G for this row
+      dataRow.getCell(8).value = {
+        formula: `SUM(C${currentRowIdx}:G${currentRowIdx})`,
+        result: w1 + w2 + w3 + w4 + w5,
+      };
+      dataRow.getCell(8).font = { name: 'Arial', size: 10, bold: true };
+      dataRow.getCell(8).alignment = { vertical: 'middle', horizontal: 'center' };
+
+      dataRow.getCell(9).value = '';
+      dataRow.getCell(9).font = { name: 'Arial', size: 10 };
+      dataRow.getCell(9).alignment = { vertical: 'middle', horizontal: 'left' };
+
+      // Border for all 9 cells in this data row
+      for (let c = 1; c <= 9; c++) {
+        dataRow.getCell(c).border = {
+          top: { style: 'thin', color: { argb: 'FFCCCCCC' } },
+          left: { style: 'thin', color: { argb: 'FFCCCCCC' } },
+          bottom: { style: 'thin', color: { argb: 'FFCCCCCC' } },
+          right: { style: 'thin', color: { argb: 'FFCCCCCC' } },
+        };
+      }
+
+      currentRowIdx++;
+    }
+
+    // Signature footer: two side-by-side sign-off columns with equal line
+    // widths. "Prepared by" is the signed-in account that generated this file
+    // (resolved server-side); "Reviewed by" is typed in the export dialog.
+    ws.getRow(currentRowIdx).height = 12; // spacer above the block
+
+    const labelFont = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FF000000' } };
+    const valueFont = { name: 'Times New Roman', size: 11, color: { argb: 'FF000000' } };
+    // ExcelJS keeps borders per underlying cell, so underline every cell in the
+    // merged range or only the master cell gets the signature line.
+    const underline = { bottom: { style: 'thin' as const, color: { argb: 'FF000000' } } };
+
+    const signRowIdx = currentRowIdx + 1;
+    const signRow = ws.getRow(signRowIdx);
+    signRow.height = 30;
+
+    // A | B-D | E-F | G-I  ->  label | line | label | line (58 chars each)
+    ws.mergeCells(`B${signRowIdx}:D${signRowIdx}`);
+    ws.mergeCells(`E${signRowIdx}:F${signRowIdx}`);
+    ws.mergeCells(`G${signRowIdx}:I${signRowIdx}`);
+
+    const preparedLabel = signRow.getCell(1);
+    preparedLabel.value = 'Prepared by:';
+    preparedLabel.font = labelFont;
+    preparedLabel.alignment = { vertical: 'middle', horizontal: 'right' };
+
+    const preparedValue = signRow.getCell(2);
+    preparedValue.value = params.preparedBy || '';
+    preparedValue.font = valueFont;
+    preparedValue.alignment = { vertical: 'middle', horizontal: 'center' };
+    for (let c = 2; c <= 4; c++) signRow.getCell(c).border = underline;
+
+    const reviewedLabel = signRow.getCell(5);
+    reviewedLabel.value = 'Reviewed by:';
+    reviewedLabel.font = labelFont;
+    reviewedLabel.alignment = { vertical: 'middle', horizontal: 'right' };
+
+    const reviewedValue = signRow.getCell(7);
+    reviewedValue.value = params.reviewedBy || '';
+    reviewedValue.font = valueFont;
+    reviewedValue.alignment = { vertical: 'middle', horizontal: 'center' };
+    for (let c = 7; c <= 9; c++) signRow.getCell(c).border = underline;
 
     return Buffer.from(await wb.xlsx.writeBuffer());
   },
