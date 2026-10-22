@@ -43,6 +43,7 @@ export type UpdateRegistryItemInput = {
   serialNumber?: string;
   categoryId?: string;
   otherCategory?: string;
+  otherCategoryPrefix?: string;
 };
 
 export type UpdateRegistryItemResult = {
@@ -57,7 +58,7 @@ export type UpdateRegistryItemResult = {
 };
 
 // Two peer registries. Equipment = instruments/machines (EQG-#### → EQ-####).
-// Apparatus = containers/tools (APPG-#### → APP-####).
+// Apparatus = containers/tools (APPG-#### → category prefix, e.g. BA-0001).
 export const equipmentApi = {
   list: (params?: Record<string, string | number>) =>
     unwrapPage<Equipment>(apiClient.get('/equipment', { params })),
@@ -71,7 +72,7 @@ export const equipmentApi = {
 export const apparatusApi = {
   list: (params?: Record<string, string | number>) =>
     unwrapPage<Apparatus>(apiClient.get('/apparatus', { params })),
-  create: (body: CatalogInput & { categoryId: string }) =>
+  create: (body: CatalogInput & { categoryId: string; otherCategoryPrefix?: string }) =>
     unwrap<Apparatus>(apiClient.post('/apparatus', body)),
   addUnits: (id: string, body: AddUnitsInput) =>
     unwrap<RegistryUnit[]>(apiClient.post(`/apparatus/${id}/units`, body)),
@@ -113,7 +114,7 @@ export const apparatusCategoriesApi = {
     unwrap<ApparatusCategory[]>(
       apiClient.get('/apparatus-categories', { params: includeInactive ? { includeInactive: 'true' } : undefined }),
     ),
-  create: (body: { name: string; description?: string }) =>
+  create: (body: { name: string; description?: string; codePrefix?: string }) =>
     unwrap<ApparatusCategory>(apiClient.post('/apparatus-categories', body)),
   deactivate: (id: string) =>
     unwrap<ApparatusCategory>(apiClient.patch(`/apparatus-categories/${id}/deactivate`)),

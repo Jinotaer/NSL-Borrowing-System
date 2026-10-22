@@ -11,6 +11,12 @@ import { syncMetadataPlugin, SyncMetaFields } from '../sync/metadata';
 export interface ApparatusCategoryDoc extends Document, SyncMetaFields {
   categoryId: string; // UUID, referenced by apparatus.categoryId
   name: string; // unique, e.g. "Chemistry"
+  /**
+   * Two-letter prefix used to mint apparatus barcodes (Chemistry -> CA-0001).
+   * Unique, uppercase and immutable once groups exist. The category row is the
+   * authority, not the display name.
+   */
+  codePrefix: string;
   description?: string;
   active: boolean;
   createdAt: Date;
@@ -30,6 +36,16 @@ const apparatusCategorySchema = new Schema<ApparatusCategoryDoc>(
       maxlength: 100,
       collation: { locale: 'en', strength: 2 },
     },
+    // Two uppercase letters; the service normalizes and validates before write.
+    // Partial unique lets a pre-prefix database load until the boot backfill has
+    // filled every row, without letting two prefixed rows share a code.
+    codePrefix: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      minlength: 2,
+      maxlength: 2,
+    },
     description: { type: String, trim: true, maxlength: 300 },
     active: { type: Boolean, default: true, index: true },
   },
@@ -37,6 +53,10 @@ const apparatusCategorySchema = new Schema<ApparatusCategoryDoc>(
 );
 
 apparatusCategorySchema.index({ name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+apparatusCategorySchema.index(
+  { codePrefix: 1 },
+  { unique: true, partialFilterExpression: { codePrefix: { $type: 'string' } } },
+);
 apparatusCategorySchema.index({ active: 1, name: 1 });
 apparatusCategorySchema.plugin(syncMetadataPlugin);
 
@@ -53,12 +73,12 @@ export const ApparatusCategoryModel =
 // picking it turns a text box on. The typed name is then resolved against this
 // collection, creating the row on first use, so the vocabulary still ends up as
 // real rows with real ids rather than as free text in the apparatus document.
-export const DEFAULT_CATEGORY_NAMES: { name: string; description: string }[] = [
-  { name: 'Chemistry', description: 'Reagents, titrations, general wet chemistry.' },
-  { name: 'Biology', description: 'Specimen handling, cultures, life-science work.' },
-  { name: 'Physics', description: 'Measurement, optics, mechanics and electronics.' },
-  { name: 'General Laboratory', description: 'Shared stock not tied to one discipline.' },
-  { name: 'Other', description: 'Anything the discipline list does not cover. Refine the name below when registering.' },
+export const DEFAULT_CATEGORY_NAMES: { name: string; codePrefix: string; description: string }[] = [
+  { name: 'Chemistry', codePrefix: 'CA', description: 'Reagents, titrations, general wet chemistry.' },
+  { name: 'Biology', codePrefix: 'BA', description: 'Specimen handling, cultures, life-science work.' },
+  { name: 'Physics', codePrefix: 'PA', description: 'Measurement, optics, mechanics and electronics.' },
+  { name: 'General Laboratory', codePrefix: 'GL', description: 'Shared stock not tied to one discipline.' },
+  { name: 'Other', codePrefix: 'OT', description: 'Anything the discipline list does not cover. Refine the name below when registering.' },
 ];
 
 /**

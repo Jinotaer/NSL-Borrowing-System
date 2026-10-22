@@ -37,8 +37,8 @@ const EQUIPMENT: EquipmentSeed[] = [
   { name: 'Aneroid Barometer', description: 'Wall-mount barometer for weather labs', units: 2 },
 ];
 
-// Containers, tools and shared stock, grouped by discipline so the seeded
-// catalog codes (APPG-####) run chemistry -> biology -> physics -> general.
+// Containers, tools and shared stock, grouped by discipline so item codes use
+// the category prefix (CA-0001, BA-0001, PA-0001, GL-0001).
 const APPARATUS: ApparatusSeed[] = [
   // Chemistry
   { name: 'Glass Beaker 250 ml', description: 'Borosilicate beaker, low form', units: 30, category: 'Chemistry' },
@@ -143,7 +143,7 @@ async function main() {
 
   console.log(
     `\nDone: ${EQUIPMENT.length} equipment catalogs / ${eqItems} items (EQ-####), ` +
-    `${APPARATUS.length} apparatus catalogs / ${apItems} items (APP-####).`,
+    `${APPARATUS.length} apparatus catalogs / ${apItems} items (category prefix + ####).`,
   );
   console.log('Equipment serials are seeded as <catalog-code>-SN-### (e.g. EQG-0001-SN-001).');
   await mongoose.disconnect();

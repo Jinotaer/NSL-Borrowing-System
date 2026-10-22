@@ -3,7 +3,7 @@ import { ApparatusRepository } from '../repositories/ApparatusRepository';
 import { EquipmentRepository } from '../repositories/EquipmentRepository';
 import { AppError, NotFoundError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
-import { isValidCode, isValidCatalogCode, unitCodePrefixOf } from '../utils/ids';
+import { isEquipmentUnitCode, isValidCatalogCode, isValidCode } from '../utils/ids';
 
 // A barcode is a lookup key, not a secret. Scanners act as keyboard wedges, so
 // the frontend sends the decoded string to GET /inventory/barcode/:code and the
@@ -15,9 +15,10 @@ import { isValidCode, isValidCatalogCode, unitCodePrefixOf } from '../utils/ids'
 // what commodity USB scanners expect. `EQ-0001` is 7 characters, so the label
 // stays small enough for a 30 x 15 mm sticker.
 //
-// Only UNIT codes are scannable (EQ-#### / APP-####). A catalog code
-// (EQG-#### / APPG-####) identifies a batch rather than an object, so it is
-// rejected with an explanation instead of silently resolving to some unit.
+// Only UNIT codes are scannable (EQ-#### / BA-0001 / APP-#### legacy). A
+// catalog code (EQG-#### / APPG-####) identifies a batch rather than an object,
+// so it is rejected with an explanation instead of silently resolving to some
+// unit.
 export const BarcodeService = {
   async lookup(code: string) {
     const normalized = code.trim().toUpperCase();
@@ -32,12 +33,12 @@ export const BarcodeService = {
     if (!isValidCode(normalized)) {
       throw new AppError(
         ErrorCodes.INVALID_BARCODE,
-        'Invalid barcode format. Expected an item code like EQ-0001 or APP-0001.',
+        'Invalid barcode format. Expected an item code like EQ-0001 or BA-0001.',
         400,
       );
     }
 
-    if (unitCodePrefixOf(normalized) === 'EQ') {
+    if (isEquipmentUnitCode(normalized)) {
       const found: any = await EquipmentRepository.findByUnitCode(normalized);
       if (!found) throw new NotFoundError(ErrorCodes.EQUIPMENT_NOT_FOUND, 'No equipment for this code');
       const { catalog, unit } = found;

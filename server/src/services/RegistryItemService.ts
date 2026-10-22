@@ -3,7 +3,7 @@ import { EquipmentRepository } from '../repositories/EquipmentRepository';
 import { ApparatusRepository } from '../repositories/ApparatusRepository';
 import { AppError, ConflictError, NotFoundError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
-import { ItemKind, newId, nextCode } from '../utils/ids';
+import { ItemKind, isValidCategoryPrefix, newId, nextCategoryCode, nextCode } from '../utils/ids';
 import { isDuplicateKeyError, normalizeEquipmentSerial, requireCatalogName } from '../utils/registryRules';
 import { AuditService } from './AuditService';
 import { ApparatusCategoryService } from './ApparatusCategoryService';
@@ -15,6 +15,7 @@ export interface UpdateRegistryItemInput {
   serialNumber?: string;
   categoryId?: string;
   otherCategory?: string;
+  otherCategoryPrefix?: string;
 }
 
 export interface RegistryItemResult {
@@ -73,7 +74,14 @@ async function resolveTargetCategory(
 ) {
   if (sourceKind === 'APPARATUS' && source.categoryId) {
     if (!input.categoryId || input.categoryId === source.categoryId) {
-      return { categoryId: source.categoryId, name: source.category };
+      // The current category may have been retired; keeping it is allowed and
+      // still needs its barcode prefix when an item moves out and back in.
+      const category = await ApparatusCategoryService.getForCatalog(source.categoryId);
+      return {
+        categoryId: category.categoryId,
+        name: category.name,
+        codePrefix: category.codePrefix,
+      };
     }
   }
   if (!input.categoryId) {
@@ -87,18 +95,28 @@ async function resolveTargetCategory(
     const category = await ApparatusCategoryService.resolveOrCreate(
       input.otherCategory ?? '',
       actorId,
+      input.otherCategoryPrefix,
     );
-    return { categoryId: category.categoryId, name: category.name };
+    return {
+      categoryId: category.categoryId,
+      name: category.name,
+      codePrefix: category.codePrefix,
+    };
   }
   const category = await ApparatusCategoryService.resolve(input.categoryId);
-  return { categoryId: category.categoryId, name: category.name };
+  return {
+    categoryId: category.categoryId,
+    name: category.name,
+    codePrefix: category.codePrefix,
+  };
 }
 
 /**
  * Edit one physical item, optionally moving it between the peer registries.
  *
  * A move mints a new catalog and unit code because the prefix is the registry:
- * EQ-#### cannot live in Apparatus and APP-#### cannot live in Equipment. The
+ * EQ-#### cannot live in Apparatus and a category-prefixed code cannot live in
+ * Equipment. The
  * source unit is removed in the same transaction, and an equipment catalog left
  * with no units is archived rather than deleted so its history stays readable.
  * Borrowed items are refused because their active transaction still points at
@@ -259,8 +277,15 @@ export const RegistryItemService = {
 
           const newApparatusId = newId();
           const newUnitId = newId();
+          if (!category!.codePrefix || !isValidCategoryPrefix(category!.codePrefix)) {
+            throw new AppError(
+              ErrorCodes.APPARATUS_CATEGORY_INVALID,
+              'The destination category has no valid barcode prefix.',
+              400,
+            );
+          }
           const catalogCode = await nextCode('APPG', session);
-          const unitCode = await nextCode('APP', session);
+          const unitCode = await nextCategoryCode(category!.codePrefix, session);
           const created = await ApparatusRepository.create(
             {
               apparatusId: newApparatusId,

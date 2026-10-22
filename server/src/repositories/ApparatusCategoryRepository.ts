@@ -21,6 +21,12 @@ export const ApparatusCategoryRepository = {
     return ApparatusCategoryModel.findOne({ name: rx }).session(session || null).exec();
   },
 
+  findByPrefix(codePrefix: string, session?: ClientSession) {
+    return ApparatusCategoryModel.findOne({ codePrefix: codePrefix.trim().toUpperCase() })
+      .session(session || null)
+      .exec();
+  },
+
   create(data: Record<string, unknown>, session?: ClientSession) {
     return ApparatusCategoryModel.create([data], { session }).then((docs) => docs[0]);
   },

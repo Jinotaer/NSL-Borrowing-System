@@ -99,6 +99,12 @@ export const editItemSchema = z.object({
   serialNumber: z.string().trim().max(100, 'Maximum 100 characters').optional(),
   categoryId: z.string().trim().optional(),
   otherCategory: z.string().trim().max(100, 'Maximum 100 characters').optional(),
+  // Empty is allowed: the field is hidden unless the target category is OTHER.
+  otherCategoryPrefix: z
+    .string()
+    .trim()
+    .optional()
+    .refine((v) => !v || /^[A-Za-z]{2}$/.test(v), 'Use two letters'),
 }).superRefine((v, ctx) => {
   if (v.registry === 'APPARATUS' && !v.categoryId?.trim()) {
     ctx.addIssue({
@@ -117,7 +123,7 @@ export const editItemSchema = z.object({
 });
 export type EditItemInput = z.infer<typeof editItemSchema>;
 
-// Laboratory apparatus: containers and tools (APPG-#### → APP-####).
+// Laboratory apparatus: containers and tools (APPG-#### → category prefix, e.g. BA-0001).
 export const apparatusSchema = z.object({
   ...catalogFields,
   // categoryId is deliberately absent: the picker owns it, including the

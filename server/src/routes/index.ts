@@ -48,7 +48,7 @@ router.post('/borrowings/:transactionId/returns', requireRole('STAFF', 'ADMIN'),
 
 // Two peer registries, each a catalog of named batches. Equipment = instruments
 // and machines (EQG-#### catalog, EQ-#### per item). Apparatus = containers and
-// tools (APPG-#### catalog, APP-#### per item). Neither is a child of the other.
+// tools (APPG-#### catalog, <category>-#### per item, e.g. BA-0001). Neither is a child of the other.
 router.get('/equipment', requireRole('STAFF', 'ADMIN'), EquipmentController.list);
 router.get('/apparatus', requireRole('STAFF', 'ADMIN'), ApparatusController.list);
 

@@ -26,7 +26,7 @@ async function main() {
   console.log(
     seeded.seeded
       ? `Seeded ${seeded.count} default categories.`
-      : `Categories already present (${seeded.count}); not seeding.`,
+      : `Categories already present (${seeded.count}); backfilled ${seeded.backfilled} barcode prefixes.`,
   );
 
   const all = await ApparatusCategoryRepository.list({});
@@ -62,7 +62,7 @@ async function main() {
     console.log('\nCould not resolve these. Add the category, then re-run:');
     for (const line of unresolved) console.log(`  - ${line}`);
     console.log('\nCategories available now:');
-    for (const c of all) console.log(`  ${c.categoryId}  ${c.name}`);
+    for (const c of all) console.log(`  ${c.codePrefix ?? '--'}  ${c.categoryId}  ${c.name}`);
   }
 
   await mongoose.connection.close();

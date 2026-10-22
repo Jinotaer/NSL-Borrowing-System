@@ -60,10 +60,13 @@ npm run seed:admin -- --id EMP-0001 --email admin@labtrack.local --password "Cha
 - **Self-registration is STAFF-only.** `POST /api/auth/register` always creates
   an active STAFF account and ignores any `role` in the body. Admin accounts are
   created by an ADMIN through `POST /api/users`, or by the first-run setup.
-- **Barcode format: Code 128 over the unit's own code** (`EQ-####` equipment, `APP-####`
-  apparatus) validated by regex + multikey index. Catalog codes (`EQG-####`, `APPG-####`)
-  identify a batch, not an object, so they are rejected on scan. Retired units are
-  unborrowable but history is preserved.
+- **Barcode format: Code 128 over the unit's own code** (`EQ-####` equipment,
+  `<category>-####` apparatus — `BA-0001`, `CA-0001`, `PA-0001`, `GL-0001`; legacy
+  `APP-####` still resolves) validated by regex + multikey index. The apparatus
+  prefix comes from `ApparatusCategory.codePrefix` and each prefix has its own
+  counter. Catalog codes (`EQG-####`, `APPG-####`) identify a batch, not an object,
+  so they are rejected on scan. Retired units are unborrowable but history is
+  preserved.
 
 ## Implementation order
 

@@ -83,6 +83,17 @@ describe('registry item edit validation', () => {
       name: 'Beaker', registry: 'APPARATUS', categoryId: 'OTHER', otherCategory: 'Glassware',
     }).success).toBe(true);
   });
+  test('allows a blank custom prefix but rejects a one-letter prefix', () => {
+    expect(editItemSchema.safeParse({
+      name: 'Beaker', registry: 'APPARATUS', categoryId: 'cat-glassware', otherCategoryPrefix: '',
+    }).success).toBe(true);
+    expect(editItemSchema.safeParse({
+      name: 'Beaker', registry: 'APPARATUS', categoryId: 'cat-glassware', otherCategoryPrefix: 'G',
+    }).success).toBe(false);
+    expect(editItemSchema.safeParse({
+      name: 'Beaker', registry: 'APPARATUS', categoryId: 'OTHER', otherCategory: 'Glassware', otherCategoryPrefix: 'GW',
+    }).success).toBe(true);
+  });
 });
 
 describe('error mapping', () => {

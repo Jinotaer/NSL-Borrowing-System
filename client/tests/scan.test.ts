@@ -5,6 +5,8 @@ import { createScanDeduper, isUnitCode, normalizeScan } from '../src/lib/scan';
 describe('barcode scan helpers', () => {
   test('accepts complete unit codes from both registries', () => {
     expect(isUnitCode('EQ-0001')).toBe(true);
+    expect(isUnitCode('BA-0001')).toBe(true);
+    expect(isUnitCode('CA-0042')).toBe(true);
     expect(isUnitCode('APP-9999')).toBe(true);
     expect(isUnitCode(' eq-0001 ')).toBe(true);
   });
@@ -21,7 +23,7 @@ describe('barcode scan helpers', () => {
   });
 
   test('normalizes scanner whitespace and case', () => {
-    expect(normalizeScan(' app-0042\r\n')).toBe('APP-0042');
+    expect(normalizeScan(' ba-0042\r\n')).toBe('BA-0042');
   });
 
   test('ignores the terminator copy of the same scan', () => {
@@ -33,7 +35,7 @@ describe('barcode scan helpers', () => {
   test('allows a different code immediately', () => {
     const dedupe = createScanDeduper(500);
     expect(dedupe('EQ-0001', 1000)).toBe(true);
-    expect(dedupe('APP-0001', 1000)).toBe(true);
+    expect(dedupe('BA-0001', 1000)).toBe(true);
   });
 
   test('allows the same code again after the window', () => {

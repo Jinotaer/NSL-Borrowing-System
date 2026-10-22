@@ -51,6 +51,7 @@ export function EditItemDialog({
       serialNumber: item.serialNumber ?? '',
       categoryId: item.categoryId ?? '',
       otherCategory: '',
+      otherCategoryPrefix: '',
     },
   });
 
@@ -91,7 +92,14 @@ export function EditItemDialog({
           ? { serialNumber: v.serialNumber?.trim() }
           : {
               categoryId: v.categoryId,
-              ...(v.categoryId === OTHER ? { otherCategory: v.otherCategory?.trim() } : {}),
+              ...(v.categoryId === OTHER
+                ? {
+                    otherCategory: v.otherCategory?.trim(),
+                    ...(v.otherCategoryPrefix?.trim()
+                      ? { otherCategoryPrefix: v.otherCategoryPrefix.trim().toUpperCase() }
+                      : {}),
+                  }
+                : {}),
             }),
       });
       push({
@@ -200,6 +208,7 @@ export function EditItemDialog({
                       {categoryOptions.map((c) => (
                         <option key={c.categoryId} value={c.categoryId}>
                           {c.active ? c.name : `${c.name} (retired)`}
+                          {c.codePrefix ? ` (${c.codePrefix})` : ''}
                         </option>
                       ))}
                       <option value={OTHER}>Other…</option>
@@ -207,18 +216,35 @@ export function EditItemDialog({
                   </Field>
 
                   {categoryId === OTHER && (
-                    <Field
-                      label="New Category Name"
-                      error={errors.otherCategory?.message}
-                      htmlFor="edit-item-other-category"
-                    >
-                      <TextInput
-                        id="edit-item-other-category"
-                        {...register('otherCategory')}
-                        placeholder="Category name"
-                        autoComplete="off"
-                      />
-                    </Field>
+                    <>
+                      <Field
+                        label="New Category Name"
+                        error={errors.otherCategory?.message}
+                        htmlFor="edit-item-other-category"
+                      >
+                        <TextInput
+                          id="edit-item-other-category"
+                          {...register('otherCategory')}
+                          placeholder="Category name"
+                          autoComplete="off"
+                        />
+                      </Field>
+                      <Field
+                        label="Category Code (Optional)"
+                        error={errors.otherCategoryPrefix?.message}
+                        hint="Two letters used for future item barcodes. Existing barcodes do not change."
+                        htmlFor="edit-item-other-category-prefix"
+                      >
+                        <TextInput
+                          id="edit-item-other-category-prefix"
+                          {...register('otherCategoryPrefix')}
+                          placeholder="MB"
+                          maxLength={2}
+                          autoComplete="off"
+                          className="uppercase"
+                        />
+                      </Field>
+                    </>
                   )}
                 </>
               )}

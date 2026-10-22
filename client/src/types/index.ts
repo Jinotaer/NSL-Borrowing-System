@@ -68,8 +68,8 @@ export interface Equipment {
 }
 
 // Laboratory APPARATUS CATALOG — a named batch of containers and tools (beaker,
-// test tube, flask). Catalog code is APPG-####, items are APP-####. Peer of
-// Equipment: it has no parent equipment.
+// test tube, flask). Catalog code is APPG-####; item codes use the category
+// prefix (BA-0001, CA-0001). Peer of Equipment: it has no parent equipment.
 export interface Apparatus {
   apparatusId: string; code: string;
   /** Authority: must resolve to a live ApparatusCategory row. Never free text. */
@@ -85,6 +85,8 @@ export interface Apparatus {
 export interface ApparatusCategory {
   categoryId: string;
   name: string;
+  /** Two-letter prefix for apparatus item barcodes, e.g. BA for Biology. */
+  codePrefix: string;
   description?: string;
   active: boolean;
 }

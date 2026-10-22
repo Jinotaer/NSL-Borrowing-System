@@ -49,6 +49,7 @@ export const ApparatusController = {
         name: req.body.name,
         categoryId: req.body.categoryId,
         otherCategory: req.body.otherCategory,
+        otherCategoryPrefix: req.body.otherCategoryPrefix,
         description: req.body.description,
         notes: req.body.notes,
       },
@@ -86,7 +87,11 @@ export const ApparatusCategoryController = {
 
   create: asyncHandler(async (req: Request, res: Response) => {
     const cat = await ApparatusCategoryService.create(
-      { name: req.body.name, description: req.body.description },
+      {
+        name: req.body.name,
+        description: req.body.description,
+        codePrefix: req.body.codePrefix,
+      },
       req.user!.userId,
     );
     created(res, cat, 'Apparatus category created');
@@ -140,6 +145,7 @@ export const InventoryItemsController = {
         serialNumber: req.body.serialNumber,
         categoryId: req.body.categoryId,
         otherCategory: req.body.otherCategory,
+        otherCategoryPrefix: req.body.otherCategoryPrefix,
       },
       req.user!.userId,
     );

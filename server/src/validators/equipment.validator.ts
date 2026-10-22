@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 // Codes are never supplied by the client. A catalog gets EQG-#### / APPG-#### and
-// each of its units gets EQ-#### / APP-####, all minted server-side.
-// The catalog fields hold the name. Equipment may also send `initialUnit` so the
+// each of its units gets EQ-#### / <category-prefix>-####, all minted
+// server-side. The catalog fields hold the name. Equipment may also send `initialUnit` so the
 // catalog and its first item (with an optional serial) commit together; condition
 // otherwise belongs to a unit (see addUnits).
 const catalogFields = {
@@ -36,6 +36,9 @@ export const createApparatusSchema = z.object({
     // 'OTHER' is the escape hatch and must carry the typed name with it.
     categoryId: z.string().min(1),
     otherCategory: z.string().max(100).optional(),
+    // Optional two-letter prefix for a newly created custom category. The
+    // service derives one when it is omitted.
+    otherCategoryPrefix: z.string().trim().regex(/^[A-Za-z]{2}$/, 'Use two letters').optional(),
     // No trackingMethod: apparatus is always INDIVIDUAL. The service ignores any
     // value that still arrives on the raw body.
   }).refine((b) => b.categoryId !== 'OTHER' || Boolean(b.otherCategory?.trim()), {
@@ -49,6 +52,7 @@ export const createApparatusCategorySchema = z.object({
   body: z.object({
     name: z.string().min(2).max(100),
     description: z.string().max(300).optional(),
+    codePrefix: z.string().trim().regex(/^[A-Za-z]{2}$/, 'Use two letters').optional(),
   }),
 });
 
@@ -85,6 +89,7 @@ export const updateRegistryItemSchema = z.object({
     serialNumber: z.string().trim().max(100).optional(),
     categoryId: z.string().trim().max(100).optional(),
     otherCategory: z.string().trim().max(100).optional(),
+    otherCategoryPrefix: z.string().trim().regex(/^[A-Za-z]{2}$/, 'Use two letters').optional(),
   }).superRefine((body, ctx) => {
     if (
       body.targetKind === 'APPARATUS' &&
@@ -102,9 +107,11 @@ export const updateRegistryItemSchema = z.object({
 
 // Unit codes only in practice — catalog codes pass this regex on purpose so
 // BarcodeService can reject them with an explanation ("that is a batch, scan the
-// item") rather than a bare format error. Genuine garbage is still refused.
+// item") rather than a bare format error. The two-letter alternative admits
+// category-prefixed apparatus codes (BA-0001); APP is the legacy series.
+// Genuine garbage is still refused.
 export const barcodeLookupSchema = z.object({
   params: z.object({
-    code: z.string().regex(/^(EQ|APP|EQG|APPG)-\d{4}$/, 'Invalid barcode format'),
+    code: z.string().regex(/^(APP|[A-Z]{2}|APPG|EQG)-\d{4}$/, 'Invalid barcode format'),
   }),
 });

@@ -28,6 +28,7 @@ export function NewApparatusDialog({
   const categories = useApparatusCategories();
   const [categoryId, setCategoryId] = useState('');
   const [otherCategory, setOtherCategory] = useState('');
+  const [otherCategoryPrefix, setOtherCategoryPrefix] = useState('');
 
   const {
     register, handleSubmit,
@@ -46,7 +47,14 @@ export function NewApparatusDialog({
       const catalog = await apparatusApi.create({
         name: v.name,
         categoryId,
-        ...(categoryId === OTHER ? { otherCategory: otherCategory.trim() } : {}),
+        ...(categoryId === OTHER
+          ? {
+              otherCategory: otherCategory.trim(),
+              ...(otherCategoryPrefix.trim()
+                ? { otherCategoryPrefix: otherCategoryPrefix.trim().toUpperCase() }
+                : {}),
+            }
+          : {}),
         description: v.description || undefined,
       });
       push({ kind: 'success', title: `${catalog.code} registered.` });
@@ -98,7 +106,7 @@ export function NewApparatusDialog({
                   <option value="">{categories.isPending ? 'Loading categories…' : 'Choose a category…'}</option>
                   {options.map((c) => (
                     <option key={c.categoryId} value={c.categoryId}>
-                      {c.name}
+                      {c.name}{c.codePrefix ? ` (${c.codePrefix})` : ''}
                     </option>
                   ))}
                   <option value={OTHER}>Other…</option>
@@ -116,6 +124,22 @@ export function NewApparatusDialog({
                     onChange={(e) => setOtherCategory(e.target.value)}
                     placeholder="Category name"
                     aria-label="New category name"
+                  />
+                </Field>
+              )}
+
+              {categoryId === OTHER && (
+                <Field
+                  label="Category Code (Optional)"
+                  hint="Two letters used for item barcodes, e.g. MB-0001. Leave blank to generate one."
+                >
+                  <TextInput
+                    value={otherCategoryPrefix}
+                    onChange={(e) => setOtherCategoryPrefix(e.target.value.toUpperCase())}
+                    placeholder="MB"
+                    maxLength={2}
+                    pattern="[A-Za-z]{2}"
+                    aria-label="New category barcode prefix"
                   />
                 </Field>
               )}

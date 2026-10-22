@@ -2,9 +2,105 @@ import mongoose from 'mongoose';
 import { ApparatusCategoryRepository } from '../repositories/ApparatusCategoryRepository';
 import { AppError, NotFoundError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
-import { newId } from '../utils/ids';
-import { DEFAULT_CATEGORY_NAMES } from '../models/ApparatusCategory';
+import {
+  isValidCategoryPrefix,
+  newId,
+  normalizeCategoryPrefix,
+} from '../utils/ids';
+import { ApparatusCategoryDoc, DEFAULT_CATEGORY_NAMES } from '../models/ApparatusCategory';
 import { AuditService } from './AuditService';
+
+export interface CreateCategoryInput {
+  name: string;
+  description?: string;
+  /**
+   * Optional two-letter barcode prefix. When omitted, one is derived from the
+   * name and checked against the current vocabulary. The UI sends this for a
+   * custom "Other" category so staff choose the label prefix explicitly.
+   */
+  codePrefix?: string;
+}
+
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+function invalidPrefix(message: string): AppError {
+  return new AppError(ErrorCodes.APPARATUS_CATEGORY_INVALID, message, 400);
+}
+
+function requireValidPrefix(raw: string): string {
+  const prefix = normalizeCategoryPrefix(raw);
+  if (!isValidCategoryPrefix(prefix)) {
+    throw invalidPrefix('Category code must be two letters (for example BA or CA) and cannot be EQ.');
+  }
+  return prefix;
+}
+
+/**
+ * Pick a free two-letter prefix. The first choice is the first two letters of
+ * the name (Microbiology -> MI); collisions walk the two-letter space rather
+ * than silently reusing another category's barcode prefix.
+ */
+async function allocatePrefix(name: string, requested?: string): Promise<string> {
+  if (requested?.trim()) {
+    const prefix = requireValidPrefix(requested);
+    const existing = await ApparatusCategoryRepository.findByPrefix(prefix);
+    if (existing) {
+      throw new AppError(
+        ErrorCodes.CONFLICT,
+        `Category code ${prefix} is already used by "${existing.name}".`,
+        409,
+      );
+    }
+    return prefix;
+  }
+
+  const existing = await ApparatusCategoryRepository.list({});
+  const taken = new Set(
+    existing
+      .map((c) => normalizeCategoryPrefix(String(c.codePrefix ?? '')))
+      .filter((p) => p.length > 0),
+  );
+  const letters = name.replace(/[^A-Za-z]/g, '').toUpperCase();
+  const firstLetter = letters[0] ?? 'X';
+  const secondLetter = letters[1] ?? 'X';
+  const base = `${firstLetter}${secondLetter}`;
+  const candidates = [base];
+  // Prefer the same initial (Glassware -> GA when GL is taken), then the same
+  // second letter, then the full two-letter space.
+  for (const second of ALPHABET) candidates.push(`${firstLetter}${second}`);
+  for (const first of ALPHABET) candidates.push(`${first}${secondLetter}`);
+  for (const first of ALPHABET) {
+    for (const second of ALPHABET) candidates.push(`${first}${second}`);
+  }
+  const chosen = candidates.find((p) => !taken.has(p) && isValidCategoryPrefix(p));
+  if (!chosen) {
+    throw invalidPrefix('No two-letter category codes are left. Reuse an existing category.');
+  }
+  return chosen;
+}
+
+/** Backfill a pre-prefix category on first use; keeps old databases loadable. */
+async function ensurePrefix(category: ApparatusCategoryDoc) {
+  if (category.codePrefix && isValidCategoryPrefix(category.codePrefix)) return category;
+  const known = DEFAULT_CATEGORY_NAMES.find(
+    (d) => d.name.trim().toLowerCase() === String(category.name).trim().toLowerCase(),
+  );
+  const preferred = known?.codePrefix;
+  let prefix: string;
+  if (preferred) {
+    const holder = await ApparatusCategoryRepository.findByPrefix(preferred);
+    if (!holder || String(holder.categoryId) === String(category.categoryId)) {
+      prefix = preferred;
+    } else {
+      prefix = await allocatePrefix(category.name);
+    }
+  } else {
+    prefix = await allocatePrefix(category.name);
+  }
+  category.codePrefix = prefix;
+  await category.save();
+  return category;
+}
 
 // Apparatus categories are a controlled vocabulary, not free text. The picker and
 // the validation both come from this collection, so the only way a bad category
@@ -14,12 +110,13 @@ export const ApparatusCategoryService = {
     return ApparatusCategoryRepository.list(includeInactive ? {} : { active: true });
   },
 
-  async create(input: { name: string; description?: string }, actorId: string) {
+  async create(input: CreateCategoryInput, actorId: string) {
     const name = input.name.trim();
     const existing = await ApparatusCategoryRepository.findByName(name);
     if (existing) {
       throw new AppError(ErrorCodes.CONFLICT, `Category "${name}" already exists`, 409);
     }
+    const codePrefix = await allocatePrefix(name, input.codePrefix);
 
     const session = await mongoose.startSession();
     try {
@@ -29,6 +126,7 @@ export const ApparatusCategoryService = {
           {
             categoryId: newId(),
             name,
+            codePrefix,
             description: input.description?.trim() || undefined,
             active: true,
           },
@@ -40,9 +138,27 @@ export const ApparatusCategoryService = {
         action: 'APPARATUS_CATEGORY_CREATE',
         entityType: 'apparatusCategory',
         entityId: created.categoryId,
-        newValues: { name: created.name },
+        newValues: { name: created.name, codePrefix: created.codePrefix },
       });
       return created;
+    } catch (e: any) {
+      // The name and prefix indexes are the race backstop. Prefer the more
+      // specific message when the prefix lost.
+      if (e?.code === 11000) {
+        const racedName = await ApparatusCategoryRepository.findByName(name);
+        if (racedName) {
+          throw new AppError(ErrorCodes.CONFLICT, `Category "${name}" already exists`, 409);
+        }
+        const racedPrefix = await ApparatusCategoryRepository.findByPrefix(codePrefix);
+        if (racedPrefix) {
+          throw new AppError(
+            ErrorCodes.CONFLICT,
+            `Category code ${codePrefix} is already used by "${racedPrefix.name}".`,
+            409,
+          );
+        }
+      }
+      throw e;
     } finally {
       await session.endSession();
     }
@@ -83,17 +199,55 @@ export const ApparatusCategoryService = {
         400,
       );
     }
-    return cat;
+    return ensurePrefix(cat);
   },
 
-  /** Idempotent: only writes when the collection is empty. Safe to call at boot. */
-  async ensureSeeded() {
-    const existing = await ApparatusCategoryRepository.count({});
-    if (existing > 0) return { seeded: false, count: existing };
-    for (const c of DEFAULT_CATEGORY_NAMES) {
-      await ApparatusCategoryRepository.create({ categoryId: newId(), ...c, active: true });
+  /**
+   * Category lookup for an existing apparatus catalog. Unlike `resolve`, this
+   * accepts a retired category: restocking an existing catalog must not break
+   * because an administrator retired the discipline from the picker.
+   */
+  async getForCatalog(categoryId: string) {
+    const cat = await ApparatusCategoryRepository.findById(categoryId);
+    if (!cat) {
+      throw new AppError(
+        ErrorCodes.APPARATUS_CATEGORY_INVALID,
+        'This apparatus has no valid category. Choose one before adding stock.',
+        400,
+      );
     }
-    return { seeded: true, count: DEFAULT_CATEGORY_NAMES.length };
+    return ensurePrefix(cat);
+  },
+
+  /** Idempotent: seeds defaults and fills prefixes on a pre-prefix database. */
+  async ensureSeeded() {
+    const existing = await ApparatusCategoryRepository.list({});
+    if (existing.length === 0) {
+      for (const c of DEFAULT_CATEGORY_NAMES) {
+        await ApparatusCategoryRepository.create({ categoryId: newId(), ...c, active: true });
+      }
+      return { seeded: true, count: DEFAULT_CATEGORY_NAMES.length, backfilled: 0 };
+    }
+
+    // Give the seeded disciplines their documented prefixes first. Without this,
+    // an unrelated pre-prefix category could claim BA before Biology does.
+    const defaultRank = new Map(
+      DEFAULT_CATEGORY_NAMES.map((c, index) => [c.name.trim().toLowerCase(), index]),
+    );
+    const ordered = [...existing].sort((a, b) => {
+      const ra = defaultRank.get(String(a.name).trim().toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
+      const rb = defaultRank.get(String(b.name).trim().toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
+      return ra - rb;
+    });
+
+    let backfilled = 0;
+    for (const cat of ordered) {
+      if (!cat.codePrefix || !isValidCategoryPrefix(cat.codePrefix)) {
+        await ensurePrefix(cat);
+        backfilled += 1;
+      }
+    }
+    return { seeded: false, count: existing.length, backfilled };
   },
 
   /**
@@ -103,7 +257,7 @@ export const ApparatusCategoryService = {
    * rather than creating a near-duplicate. The unique index on `name` makes two
    * staff doing this at once resolve on the retry instead of both winning.
    */
-  async resolveOrCreate(name: string, actorId: string) {
+  async resolveOrCreate(name: string, actorId: string, codePrefix?: string) {
     const wanted = name.trim().replace(/\s+/g, ' ');
     if (wanted.length < 2) {
       throw new AppError(
@@ -113,14 +267,16 @@ export const ApparatusCategoryService = {
       );
     }
     const existing = await ApparatusCategoryRepository.findByName(wanted);
-    if (existing) return existing;
+    if (existing) return ensurePrefix(existing);
     try {
-      return await this.create({ name: wanted }, actorId);
+      return await this.create({ name: wanted, codePrefix }, actorId);
     } catch (e: any) {
       // Lost a race on the unique name: the other writer's row is the right one.
-      if (e?.code === 11000) {
+      // `create` translates the raw duplicate-key error into AppError(CONFLICT),
+      // so accept either shape and only resolve when the name actually exists.
+      if (e?.code === 11000 || e?.code === ErrorCodes.CONFLICT) {
         const raced = await ApparatusCategoryRepository.findByName(wanted);
-        if (raced) return raced;
+        if (raced) return ensurePrefix(raced);
       }
       throw e;
     }

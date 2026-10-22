@@ -6,14 +6,20 @@ import mongoose from 'mongoose';
 // ObjectId internally. Borrowing records use readable codes instead (TXN/BRW).
 export const newId = () => uuidv4();
 
-// SIX code series, two registries plus borrowing:
+// Code series, two registries plus borrowing:
 //
 //   EQ-0001      equipment UNIT       one physical instrument/machine
-//   APP-0001     apparatus UNIT       one physical container/tool
+//   BA-0001      apparatus UNIT       category prefix + sequence
+//   APP-0001     apparatus UNIT       legacy pre-category code
 //   EQG-0001     equipment CATALOG    a named batch of identical units
 //   APPG-0001    apparatus CATALOG    a named batch of identical units
 //   TXN-00001    borrow TRANSACTION   exactly one physical item out on loan
 //   BRW-00001    borrow BATCH         one borrow action, grouping TXNs
+//
+// Apparatus units use the category's two-letter prefix (BA, CA, PA, GL) and a
+// per-prefix counter, so Biology and Chemistry each start at 0001. The legacy
+// APP-#### series is still recognised for databases created before category
+// prefixes; new apparatus never mints it.
 //
 // Catalog codes are a separate series on purpose. A barcode is only ever
 // printed for a unit, so `EQ-####` keeps the invariant "any scannable code is
@@ -29,9 +35,23 @@ export const BORROW_CODE_PAD = 5;
 export const BORROW_CODE_MAX_SEQ = 10 ** BORROW_CODE_PAD - 1; // 99999
 
 export type CodePrefix = 'EQ' | 'APP' | 'EQG' | 'APPG' | 'TXN' | 'BRW';
-export type UnitCodePrefix = 'EQ' | 'APP';
+export type UnitCodePrefix = 'EQ' | 'APP' | 'CATEGORY';
 export type CatalogCodePrefix = 'EQG' | 'APPG';
 export type BorrowCodePrefix = 'TXN' | 'BRW';
+
+/** Apparatus category prefixes are exactly two uppercase letters. */
+export const CATEGORY_PREFIX_RE = /^[A-Z]{2}$/;
+/** EQ is reserved for equipment units, so a category can never shadow it. */
+export const RESERVED_CATEGORY_PREFIXES = new Set(['EQ']);
+
+export function normalizeCategoryPrefix(value: string): string {
+  return value.trim().toUpperCase();
+}
+
+export function isValidCategoryPrefix(value: string): boolean {
+  const prefix = normalizeCategoryPrefix(value);
+  return CATEGORY_PREFIX_RE.test(prefix) && !RESERVED_CATEGORY_PREFIXES.has(prefix);
+}
 
 /** Which registry a lendable item belongs to. Borrow lines are tagged with this. */
 export type ItemKind = 'EQUIPMENT' | 'APPARATUS';
@@ -45,10 +65,24 @@ const CODE_RE: Record<CodePrefix, RegExp> = {
   BRW: /^BRW-\d{5}$/,
 };
 
+// Unit codes are either the legacy APP-#### series or a two-letter category
+// prefix. Catalog codes have three/four letters, so they never match.
+const UNIT_CODE_RE = /^(APP|[A-Z]{2})-\d{4}$/;
+
 /** Scannable codes only: unit series, never catalog or borrowing series. */
 export function isValidCode(code: string): boolean {
+  return UNIT_CODE_RE.test(code.trim().toUpperCase());
+}
+
+export function isEquipmentUnitCode(code: string): boolean {
+  return CODE_RE.EQ.test(code.trim().toUpperCase());
+}
+
+/** True for category-prefixed apparatus units and the legacy APP-#### series. */
+export function isApparatusUnitCode(code: string): boolean {
   const n = code.trim().toUpperCase();
-  return CODE_RE.EQ.test(n) || CODE_RE.APP.test(n);
+  if (CODE_RE.EQ.test(n)) return false;
+  return CODE_RE.APP.test(n) || UNIT_CODE_RE.test(n);
 }
 
 export function isValidCatalogCode(code: string): boolean {
@@ -76,6 +110,7 @@ export function unitCodePrefixOf(code: string): UnitCodePrefix | null {
   const n = code.trim().toUpperCase();
   if (CODE_RE.EQ.test(n)) return 'EQ';
   if (CODE_RE.APP.test(n)) return 'APP';
+  if (UNIT_CODE_RE.test(n)) return 'CATEGORY';
   return null;
 }
 
@@ -89,9 +124,9 @@ export function catalogCodePrefixOf(code: string): CatalogCodePrefix | null {
 /** Registry for any item code, unit or catalog. Borrowing codes are not items. */
 export function itemKindOf(code: string): ItemKind | null {
   const p = codePrefixOf(code);
-  if (!p) return null;
   if (p === 'EQ' || p === 'EQG') return 'EQUIPMENT';
   if (p === 'APP' || p === 'APPG') return 'APPARATUS';
+  if (isApparatusUnitCode(code)) return 'APPARATUS';
   return null;
 }
 
@@ -110,24 +145,55 @@ const isBorrowPrefix = (prefix: CodePrefix): prefix is BorrowCodePrefix =>
 // Atomic counter: findOneAndUpdate with upsert + $inc is a single atomic document
 // update, so concurrent creates can never mint the same sequence number. Must be
 // called inside the create transaction so a rollback also rolls back the counter.
-export async function nextCode(prefix: CodePrefix, session?: mongoose.ClientSession): Promise<string> {
+async function nextSequence(
+  counterId: string,
+  prefix: string,
+  pad: number,
+  max: number,
+  session?: mongoose.ClientSession,
+): Promise<string> {
   // Driver returns the document directly (v6+); older typings expose it under
   // `value`. Accept either so this keeps working across driver bumps.
   const result = (await mongoose.connection
     .collection('counters')
     .findOneAndUpdate(
-      { _id: COUNTER_ID[prefix] } as never,
+      { _id: counterId } as never,
       { $inc: { seq: 1 } },
       { upsert: true, returnDocument: 'after', session } as never,
     )) as unknown as { seq?: number; value?: { seq?: number } } | null;
 
   const seq = result?.seq ?? result?.value?.seq;
-  const pad = isBorrowPrefix(prefix) ? BORROW_CODE_PAD : CODE_PAD;
-  const max = isBorrowPrefix(prefix) ? BORROW_CODE_MAX_SEQ : CODE_MAX_SEQ;
   if (typeof seq !== 'number' || seq > max) {
     throw new Error(`${prefix} code sequence exhausted (${max}).`);
   }
   return `${prefix}-${String(seq).padStart(pad, '0')}`;
+}
+
+export async function nextCode(prefix: CodePrefix, session?: mongoose.ClientSession): Promise<string> {
+  const borrow = isBorrowPrefix(prefix);
+  return nextSequence(
+    COUNTER_ID[prefix],
+    prefix,
+    borrow ? BORROW_CODE_PAD : CODE_PAD,
+    borrow ? BORROW_CODE_MAX_SEQ : CODE_MAX_SEQ,
+    session,
+  );
+}
+
+/**
+ * Mint one apparatus code from the category's own counter. Each prefix (BA, CA,
+ * PA, GL) starts at 0001 and advances independently. Callers must validate the
+ * prefix through `isValidCategoryPrefix` before reaching here.
+ */
+export async function nextCategoryCode(
+  categoryPrefix: string,
+  session?: mongoose.ClientSession,
+): Promise<string> {
+  const prefix = normalizeCategoryPrefix(categoryPrefix);
+  if (!isValidCategoryPrefix(prefix)) {
+    throw new Error(`Invalid apparatus category prefix "${categoryPrefix}".`);
+  }
+  return nextSequence(`apparatus_unit:${prefix}`, prefix, CODE_PAD, CODE_MAX_SEQ, session);
 }
 
 /**
@@ -142,5 +208,17 @@ export async function nextCodes(
 ): Promise<string[]> {
   const out: string[] = [];
   for (let i = 0; i < count; i += 1) out.push(await nextCode(prefix, session));
+  return out;
+}
+
+export async function nextCategoryCodes(
+  categoryPrefix: string,
+  count: number,
+  session?: mongoose.ClientSession,
+): Promise<string[]> {
+  const out: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    out.push(await nextCategoryCode(categoryPrefix, session));
+  }
   return out;
 }

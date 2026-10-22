@@ -18,7 +18,7 @@ const MAX = 500;
 /**
  * "Add items" — stock added to an existing catalog. Equipment is registered one
  * serialized item at a time; apparatus is counted in a batch, and every unit in
- * that batch still gets its own APP-#### barcode.
+ * that batch still gets its own category-prefixed barcode (BA-0001, CA-0001).
  */
 export function AddUnitsDialog({
   itemKind,

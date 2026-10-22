@@ -288,6 +288,6 @@ test('return lookup rejects catalog codes and unknown units', async () => {
 });
 
 test('return lookup requires authentication', async () => {
-  const r = await request(app).get('/api/borrowings/return-lookup/APP-0001');
+  const r = await request(app).get('/api/borrowings/return-lookup/BA-0001');
   expect(r.status).toBe(401);
 });

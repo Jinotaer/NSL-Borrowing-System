@@ -12,7 +12,7 @@ import { ErrorBanner } from '../ui/states';
 import { StatusPill } from '../registry/StatusPill';
 
 // Shared scanner field: autofocus on mount and submit as soon as a complete
-// EQ-#### / APP-#### arrives. Enter/Tab are optional fallbacks. The caller
+// unit code (EQ-#### / BA-0001 / APP-#### legacy) arrives. Enter/Tab are optional fallbacks. The caller
 // supplies the lookup — returns uses the loan lookup so one scan resolves the
 // transaction instead of asking staff to type it.
 export function BarcodeScanInput<T>({
@@ -68,7 +68,7 @@ export function BarcodeScanInput<T>({
         <ScanLine className="h-4 w-4" /> Scan item barcode
       </label>
       <TextInput
-        id="barcode-scan" ref={ref} value={value} placeholder="Scan EQ-0000 or APP-0000 — opens automatically"
+        id="barcode-scan" ref={ref} value={value} placeholder="Scan EQ-0000, BA-0000, or APP-0000 — opens automatically"
         className="tnum font-mono" autoComplete="off" autoFocus
         onChange={(e) => handleChange(e.target.value)} onKeyDown={submit.onKeyDown}
       />

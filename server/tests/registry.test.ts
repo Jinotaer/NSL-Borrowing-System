@@ -124,6 +124,68 @@ describe('new stock is immediately lendable', () => {
   });
 });
 
+describe('apparatus category barcode prefixes', () => {
+  test('mints per-category codes and keeps each prefix counter independent', async () => {
+    const list = await asStaff(request(app).get('/api/apparatus-categories'));
+    const biology = list.body.data.find((c: any) => c.name === 'Biology');
+    const chemistry = list.body.data.find((c: any) => c.name === 'Chemistry');
+    expect(biology?.codePrefix).toBe('BA');
+    expect(chemistry?.codePrefix).toBe('CA');
+
+    const bioFirst = await registerApparatus('Prefix Biology One', 1, biology.categoryId);
+    const bioSecond = await registerApparatus('Prefix Biology Two', 1, biology.categoryId);
+    const chemFirst = await registerApparatus('Prefix Chemistry One', 1, chemistry.categoryId);
+    expect(bioFirst.units[0].code).toMatch(/^BA-\d{4}$/);
+    expect(bioSecond.units[0].code).toMatch(/^BA-\d{4}$/);
+    expect(chemFirst.units[0].code).toMatch(/^CA-\d{4}$/);
+    expect(bioFirst.units[0].code).not.toBe(bioSecond.units[0].code);
+
+    const lookup = await asStaff(
+      request(app).get(`/api/inventory/barcode/${chemFirst.units[0].code}`),
+    );
+    expect(lookup.status).toBe(200);
+    expect(lookup.body.data.kind).toBe('APPARATUS');
+    expect(lookup.body.data.apparatus.code).toBe(chemFirst.units[0].code);
+  });
+
+  test('creates a custom category with an explicit prefix and uses it for the first item', async () => {
+    const category = await asAdmin(request(app).post('/api/apparatus-categories')).send({
+      name: 'Barcode Custom Category',
+      codePrefix: 'MZ',
+    });
+    expect(category.status).toBe(201);
+    expect(category.body.data.codePrefix).toBe('MZ');
+
+    const create = await asAdmin(request(app).post('/api/apparatus')).send({
+      name: 'Custom Prefix Beaker',
+      categoryId: 'OTHER',
+      otherCategory: 'Barcode Custom Category',
+      otherCategoryPrefix: 'MZ',
+    });
+    expect(create.status).toBe(201);
+    const units = await asStaff(
+      request(app).post(`/api/apparatus/${create.body.data.apparatusId}/units`),
+    ).send({ count: 1 });
+    expect(units.body.data[0].code).toBe('MZ-0001');
+  });
+
+  test('rejects a duplicate or reserved category prefix', async () => {
+    const duplicate = await asAdmin(request(app).post('/api/apparatus-categories')).send({
+      name: 'Duplicate Prefix Category',
+      codePrefix: 'BA',
+    });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error.code).toBe('CONFLICT');
+
+    const reserved = await asAdmin(request(app).post('/api/apparatus-categories')).send({
+      name: 'Reserved Prefix Category',
+      codePrefix: 'EQ',
+    });
+    expect(reserved.status).toBe(400);
+    expect(reserved.body.error.code).toBe('APPARATUS_CATEGORY_INVALID');
+  });
+});
+
 describe('equipment serials are optional and unique', () => {
   test('one request creates the catalog and its first item', async () => {
     const r = await asAdmin(request(app).post('/api/equipment')).send({
@@ -333,10 +395,12 @@ describe('changing an item between registries', () => {
     expect(stored!.units).toHaveLength(2);
   });
 
-  test('moves an equipment item into apparatus with a new APP code and archives an empty source', async () => {
+  test('moves an equipment item into apparatus with a category-prefixed code and archives an empty source', async () => {
     const equipment = await registerEquipment('Convertible Microscope', 1);
     const oldUnit = equipment.units[0];
     const categoryId = await firstCategoryId();
+    const categories = await asStaff(request(app).get('/api/apparatus-categories'));
+    const category = categories.body.data.find((c: any) => c.categoryId === categoryId);
 
     const r = await asStaff(
       request(app).patch(
@@ -351,7 +415,7 @@ describe('changing an item between registries', () => {
     expect(r.body.data.moved).toBe(true);
     expect(r.body.data.itemKind).toBe('APPARATUS');
     expect(r.body.data.itemId).not.toBe(equipment.equipmentId);
-    expect(r.body.data.code).toMatch(/^APP-\d{4}$/);
+    expect(r.body.data.code).toMatch(new RegExp(`^${category.codePrefix}-\\d{4}$`));
     expect(r.body.data.catalogCode).toMatch(/^APPG-\d{4}$/);
     expect(r.body.data.serialNumber).toBeUndefined();
 
