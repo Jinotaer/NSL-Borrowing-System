@@ -120,6 +120,11 @@ export const apparatusCategoriesApi = {
 };
 
 export const authApi = {
+  // Public first-run probe. The router's SetupGate uses it before deciding
+  // whether to show the one-time administrator form.
+  setupStatus: () => unwrap<{ needsSetup: boolean }>(apiClient.get('/auth/setup-status')),
+  setup: (body: { fullName: string; idNumber: string; email: string; password: string }) =>
+    unwrap<{ token: string; user: AuthUser }>(apiClient.post('/auth/setup', body)),
   login: (email: string, password: string) =>
     unwrap<{ token: string; user: AuthUser }>(apiClient.post('/auth/login', { email, password })),
   register: (body: { fullName: string; idNumber: string; email: string; password: string }) =>
@@ -128,12 +133,6 @@ export const authApi = {
   changePassword: (body: { currentPassword: string; newPassword: string }) =>
     unwrap<unknown>(apiClient.post('/auth/change-password', body)),
   logout: () => unwrap(apiClient.post('/auth/logout')),
-  forgotPassword: (email: string) =>
-    unwrap<{ message: string }>(apiClient.post('/auth/forgot-password', { email })),
-  verifyResetCode: (email: string, code: string) =>
-    unwrap<{ valid: boolean }>(apiClient.post('/auth/verify-reset-code', { email, code })),
-  resetPassword: (email: string, code: string, password: string) =>
-    unwrap<{ message: string }>(apiClient.post('/auth/reset-password', { email, code, password })),
 };
 
 export const borrowingApi = {
@@ -230,6 +229,10 @@ export const userApi = {
     unwrap<AuthUser>(apiClient.put('/users/me', body)),
   setActive: (id: string, active: boolean) =>
     unwrap<unknown>(apiClient.patch(`/users/${id}/active`, { active })),
+  // ADMIN-only offline recovery. The server refuses self-targets; use
+  // authApi.changePassword for the signed-in admin's own account.
+  resetPassword: (id: string, newPassword: string) =>
+    unwrap<unknown>(apiClient.post(`/users/${id}/reset-password`, { newPassword })),
 };
 
 export const settingsApi = {

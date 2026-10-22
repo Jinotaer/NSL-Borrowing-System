@@ -30,6 +30,8 @@ export const qk = {
   users: ['users'] as const,
   settings: ['settings'] as const,
   sync: ['sync', 'status'] as const,
+  // Public bootstrap probe read by SetupGate and updated after a successful setup.
+  setupStatus: ['auth', 'setup-status'] as const,
 };
 
 /** Invalidate every view that can show an item's status or count. */

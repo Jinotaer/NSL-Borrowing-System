@@ -14,6 +14,7 @@ import { UsersToolbar } from '../../components/users/UsersToolbar';
 import { UsersTable } from '../../components/users/UsersTable';
 import { NewStaffDialog } from '../../components/users/NewStaffDialog';
 import { EditStaffDialog } from '../../components/users/EditStaffDialog';
+import { ResetPasswordDialog } from '../../components/users/ResetPasswordDialog';
 import type { SortField, SortOrder, StatusFilter, RoleFilter } from '../../components/users/types';
 
 export function UsersPage() {
@@ -23,6 +24,7 @@ export function UsersPage() {
   const [showNew, setShowNew] = useState(false);
   const [toggling, setToggling] = useState<{ id: string; active: boolean } | null>(null);
   const [editing, setEditing] = useState<any | null>(null);
+  const [resetting, setResetting] = useState<any | null>(null);
 
   // Pagination state
   const [page, setPage] = useState(1);
@@ -202,6 +204,7 @@ export function UsersPage() {
             currentUserId={me?.id}
             onToggle={(id, active) => setToggling({ id, active })}
             onEdit={setEditing}
+            onResetPassword={setResetting}
           />
         )}
 
@@ -237,6 +240,15 @@ export function UsersPage() {
             setEditing(null);
             qc.invalidateQueries({ queryKey: ['users'] });
           }}
+        />
+      )}
+
+      {/* Reset a staff member's password (offline recovery) */}
+      {resetting && (
+        <ResetPasswordDialog
+          user={resetting}
+          onClose={() => setResetting(null)}
+          onDone={() => setResetting(null)}
         />
       )}
 

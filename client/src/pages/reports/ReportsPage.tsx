@@ -2,27 +2,24 @@ import { useState, useMemo, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
-  Search, X, ArrowUpDown, ArrowUp, ArrowDown, FileSpreadsheet,
+  Search, X, ChevronDown, ChevronUp, FileSpreadsheet, RotateCcw,
 } from 'lucide-react';
+import { cn } from '../../lib/utils';
 import { reportApi, qk } from '../../features/queries';
-import { toError } from '../../services/api/client';
-import { useUiStore } from '../../stores/uiStore';
 import { PageHeader } from '../../components/layout/shell';
 import { Button } from '../../components/ui/controls';
 import { TableSkeleton, EmptyState } from '../../components/ui/states';
 import { Pagination } from '../../components/ui/Pagination';
+import { ExportSummaryDialog } from '../../components/reports/ExportSummaryDialog';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
 type SortKey = 'code' | 'name' | 'totalUnits' | 'timesBorrowed' | 'activeCount' | 'returnedCount' | 'overdueCount';
 
 export function ReportsPage() {
-  const push = useUiStore((s) => s.push);
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth() + 1; // 1-12
@@ -41,8 +38,8 @@ export function ReportsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  // Export Loading State
-  const [exportingSummary, setExportingSummary] = useState(false);
+  // Export Dialog State
+  const [exportModalOpen, setExportModalOpen] = useState(false);
 
   // Debounce search query
   useEffect(() => {
@@ -58,6 +55,15 @@ export function ReportsPage() {
     setPage(1);
   }, [year, month, kind, onlyBorrowed]);
 
+  const isFiltered = Boolean(debouncedSearch || kind !== 'ALL' || onlyBorrowed);
+  const resetFilters = () => {
+    setSearch('');
+    setDebouncedSearch('');
+    setKind('ALL');
+    setOnlyBorrowed(false);
+    setPage(1);
+  };
+
   // Query monthly summary data
   const monthlyQuery = useQuery({
     queryKey: qk.monthlyReport({ year, month, kind, search: debouncedSearch }),
@@ -69,30 +75,6 @@ export function ReportsPage() {
         search: debouncedSearch || undefined,
       }),
   });
-
-  // Export monthly summary Excel
-  const handleExportMonthlyExcel = async () => {
-    setExportingSummary(true);
-    push({ kind: 'info', title: 'Generating monthly summary report…' });
-    try {
-      const blob = await reportApi.downloadMonthlyExcel({
-        year,
-        month,
-        kind: kind !== 'ALL' ? kind : undefined,
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `labtrack-monthly-summary-${year}-${SHORT_MONTHS[month - 1]}.xlsx`;
-      a.click();
-      URL.revokeObjectURL(url);
-      push({ kind: 'success', title: 'Monthly summary report downloaded.' });
-    } catch (e) {
-      push({ kind: 'error', title: 'Export failed.', body: toError(e).message });
-    } finally {
-      setExportingSummary(false);
-    }
-  };
 
   // Filter and sort items for the table
   const filteredAndSortedItems = useMemo(() => {
@@ -130,7 +112,33 @@ export function ReportsPage() {
       setSortKey(key);
       setSortOrder('desc');
     }
+    setPage(1);
   };
+
+  const sortIcon = (field: SortKey) => {
+    if (sortKey !== field) return <ChevronDown className="h-3.5 w-3.5 opacity-30" aria-hidden />;
+    return sortOrder === 'asc'
+      ? <ChevronUp className="h-3.5 w-3.5 text-blue-600" aria-hidden />
+      : <ChevronDown className="h-3.5 w-3.5 text-blue-600" aria-hidden />;
+  };
+
+  const ariaSort = (field: SortKey) =>
+    sortKey !== field ? 'none' : sortOrder === 'asc' ? 'ascending' : 'descending';
+
+  const sortButton = (field: SortKey, label: string, align: 'left' | 'center' | 'right' = 'left') => (
+    <button
+      type="button"
+      onClick={() => handleSort(field)}
+      className={cn(
+        'flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 transition-colors hover:text-slate-700',
+        align === 'center' && 'mx-auto justify-center',
+        align === 'right' && 'ml-auto justify-end',
+      )}
+    >
+      <span>{label}</span>
+      {sortIcon(field)}
+    </button>
+  );
 
   const periodLabel = `${MONTH_NAMES[month - 1]} ${year}`;
 
@@ -142,12 +150,11 @@ export function ReportsPage() {
         subtitle="Monthly borrowing frequency and utilization summary across all inventory items"
         action={
           <Button
-            onClick={handleExportMonthlyExcel}
-            disabled={exportingSummary || monthlyQuery.isPending}
+            onClick={() => setExportModalOpen(true)}
             className="bg-[#0F5C6E] text-white hover:bg-[#0D4F5E]"
           >
             <FileSpreadsheet className="h-4 w-4" />
-            <span>{exportingSummary ? 'Exporting…' : 'Export Monthly Summary'}</span>
+            <span>Export Monthly Summary</span>
           </Button>
         }
       />
@@ -155,27 +162,35 @@ export function ReportsPage() {
       {/* Main Table Card: Monthly Borrowing Summary */}
       <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden shadow-none">
         {/* Table Filter Controls Toolbar */}
-        <div className="border-b border-slate-100 p-5 space-y-4">
+        <div className="space-y-4 border-b border-slate-100 p-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-lg font-bold text-slate-900">
                 Monthly Borrowing Frequency by Item
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="mt-0.5 text-xs text-slate-500">
                 Period: <span className="font-semibold text-slate-800">{periodLabel}</span> &middot;{' '}
                 {totalItems} items matching filters
               </p>
             </div>
 
             {/* Quick Registry Switcher */}
-            <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+            <div
+              className="inline-flex items-center gap-1 rounded-xl border border-neutral-200/80 bg-neutral-50 p-1"
+              role="radiogroup"
+              aria-label="Filter items by registry"
+            >
               {(['ALL', 'EQUIPMENT', 'APPARATUS'] as const).map((k) => (
                 <button
                   key={k}
                   type="button"
+                  role="radio"
+                  aria-checked={kind === k}
                   onClick={() => setKind(k)}
-                  className={`rounded-lg px-3 py-1.5 transition-colors ${
-                    kind === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 ${
+                    kind === k
+                      ? 'bg-white text-neutral-900 shadow-sm'
+                      : 'text-neutral-500 hover:text-neutral-800'
                   }`}
                 >
                   {k === 'ALL' ? 'All Registries' : k === 'EQUIPMENT' ? 'Equipment' : 'Apparatus'}
@@ -184,63 +199,79 @@ export function ReportsPage() {
             </div>
           </div>
 
-          {/* Second Row of Filters: Month Picker, Year Picker, Search, Toggle */}
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            {/* Year Selector */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-medium text-slate-500">Year:</span>
-              <select
-                value={year}
-                onChange={(e) => setYear(Number(e.target.value))}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-[#0F5C6E] focus:outline-none"
-              >
-                {[currentYear, currentYear - 1, currentYear - 2].map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {/* Second Row of Filters: Search, Year, Month, Reset, Toggle */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-1 flex-wrap items-center gap-2.5">
+              {/* Search Box */}
+              <div className="relative w-full sm:w-80">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" aria-hidden />
+                <input
+                  type="text"
+                  aria-label="Search inventory items"
+                  placeholder="Search item name or code..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  autoComplete="off"
+                  className="w-full rounded-xl border border-neutral-200 bg-white py-2.5 pl-10 pr-8 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-[#0F5C6E] focus:outline-none focus:ring-1 focus:ring-[#0F5C6E]"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-neutral-500 hover:text-neutral-900"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                )}
+              </div>
 
-            {/* Month Selector */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-medium text-slate-500">Month:</span>
-              <select
-                value={String(month)}
-                onChange={(e) => setMonth(Number(e.target.value))}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-[#0F5C6E] focus:outline-none"
-              >
-                {MONTH_NAMES.map((mName, idx) => (
-                  <option key={idx + 1} value={idx + 1}>
-                    {mName}
-                  </option>
-                ))}
-              </select>
-            </div>
+              {/* Year Selector */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-medium text-slate-500">Year:</span>
+                <select
+                  value={year}
+                  onChange={(e) => setYear(Number(e.target.value))}
+                  className="rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 focus:border-[#0F5C6E] focus:outline-none focus:ring-1 focus:ring-[#0F5C6E]"
+                >
+                  {[currentYear, currentYear - 1, currentYear - 2].map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            {/* Search Box */}
-            <div className="relative flex-1 min-w-[200px] max-w-sm">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search item name or code..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white pl-8 pr-8 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0F5C6E] focus:outline-none"
-              />
-              {search && (
+              {/* Month Selector */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-medium text-slate-500">Month:</span>
+                <select
+                  value={String(month)}
+                  onChange={(e) => setMonth(Number(e.target.value))}
+                  className="rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 focus:border-[#0F5C6E] focus:outline-none focus:ring-1 focus:ring-[#0F5C6E]"
+                >
+                  {MONTH_NAMES.map((mName, idx) => (
+                    <option key={idx + 1} value={idx + 1}>
+                      {mName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {isFiltered && (
                 <button
                   type="button"
-                  onClick={() => setSearch('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  onClick={resetFilters}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-neutral-600 transition-colors hover:text-neutral-900"
                 >
-                  <X className="h-3 w-3" />
+                  <RotateCcw className="h-3 w-3" aria-hidden />
+                  <span>Reset</span>
                 </button>
               )}
             </div>
 
             {/* Only items with borrows toggle */}
-            <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none ml-auto">
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none sm:ml-auto">
               <input
                 type="checkbox"
                 checked={onlyBorrowed}
@@ -264,115 +295,56 @@ export function ReportsPage() {
         ) : paginatedItems.length === 0 ? (
           <div className="p-10 text-center text-slate-500">
             <EmptyState
-              title="No items found"
-              body="No inventory items match the selected period and search filters."
+              title={isFiltered ? 'No matching items' : 'No items found'}
+              body={
+                isFiltered
+                  ? 'Try clearing your search query or adjusting your filters.'
+                  : 'No inventory items match the selected period and search filters.'
+              }
+              action={
+                isFiltered ? (
+                  <Button variant="secondary" onClick={resetFilters} className="mt-2 text-xs">
+                    Clear filters
+                  </Button>
+                ) : undefined
+              }
             />
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left">
+            <table className="w-full min-w-[860px] border-collapse text-left">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/75 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <th
-                    scope="col"
-                    onClick={() => handleSort('code')}
-                    className="cursor-pointer py-3.5 pl-6 pr-4 hover:text-slate-900"
-                  >
-                    <div className="flex items-center gap-1">
-                      <span>Code</span>
-                      {sortKey === 'code' ? (
-                        sortOrder === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                      ) : (
-                        <ArrowUpDown className="h-3 w-3 opacity-40" />
-                      )}
-                    </div>
+                <tr className="select-none border-b border-slate-100">
+                  <th scope="col" aria-sort={ariaSort('code')} className="py-4 pl-5 pr-4">
+                    {sortButton('code', 'Code')}
                   </th>
-                  <th
-                    scope="col"
-                    onClick={() => handleSort('name')}
-                    className="cursor-pointer px-4 py-3.5 hover:text-slate-900"
-                  >
-                    <div className="flex items-center gap-1">
-                      <span>Item Name</span>
-                      {sortKey === 'name' ? (
-                        sortOrder === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                      ) : (
-                        <ArrowUpDown className="h-3 w-3 opacity-40" />
-                      )}
-                    </div>
+
+                  <th scope="col" aria-sort={ariaSort('name')} className="px-4 py-4">
+                    {sortButton('name', 'Item Name')}
                   </th>
-                  <th scope="col" className="px-4 py-3.5">
-                    Registry
+
+                  <th scope="col" className="px-4 py-4 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    <span>Registry</span>
                   </th>
-                  <th
-                    scope="col"
-                    onClick={() => handleSort('totalUnits')}
-                    className="cursor-pointer px-4 py-3.5 text-right hover:text-slate-900"
-                  >
-                    <div className="flex items-center justify-end gap-1">
-                      <span>Units</span>
-                      {sortKey === 'totalUnits' ? (
-                        sortOrder === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                      ) : (
-                        <ArrowUpDown className="h-3 w-3 opacity-40" />
-                      )}
-                    </div>
+
+                  <th scope="col" aria-sort={ariaSort('totalUnits')} className="px-4 py-4 text-right">
+                    {sortButton('totalUnits', 'Units', 'right')}
                   </th>
-                  <th
-                    scope="col"
-                    onClick={() => handleSort('timesBorrowed')}
-                    className="cursor-pointer px-4 py-3.5 text-center hover:text-slate-900"
-                  >
-                    <div className="flex items-center justify-center gap-1 text-[#0F5C6E]">
-                      <span>Times Borrowed</span>
-                      {sortKey === 'timesBorrowed' ? (
-                        sortOrder === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                      ) : (
-                        <ArrowUpDown className="h-3 w-3 opacity-60" />
-                      )}
-                    </div>
+
+                  <th scope="col" aria-sort={ariaSort('timesBorrowed')} className="px-4 py-4 text-center">
+                    {sortButton('timesBorrowed', 'Times Borrowed', 'center')}
                   </th>
-                  <th
-                    scope="col"
-                    onClick={() => handleSort('activeCount')}
-                    className="cursor-pointer px-4 py-3.5 text-center hover:text-slate-900"
-                  >
-                    <div className="flex items-center justify-center gap-1">
-                      <span>Active</span>
-                      {sortKey === 'activeCount' ? (
-                        sortOrder === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                      ) : (
-                        <ArrowUpDown className="h-3 w-3 opacity-40" />
-                      )}
-                    </div>
+
+                  <th scope="col" aria-sort={ariaSort('activeCount')} className="px-4 py-4 text-center">
+                    {sortButton('activeCount', 'Active', 'center')}
                   </th>
-                  <th
-                    scope="col"
-                    onClick={() => handleSort('returnedCount')}
-                    className="cursor-pointer px-4 py-3.5 text-center hover:text-slate-900"
-                  >
-                    <div className="flex items-center justify-center gap-1">
-                      <span>Returned</span>
-                      {sortKey === 'returnedCount' ? (
-                        sortOrder === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                      ) : (
-                        <ArrowUpDown className="h-3 w-3 opacity-40" />
-                      )}
-                    </div>
+
+                  <th scope="col" aria-sort={ariaSort('returnedCount')} className="px-4 py-4 text-center">
+                    {sortButton('returnedCount', 'Returned', 'center')}
                   </th>
-                  <th
-                    scope="col"
-                    onClick={() => handleSort('overdueCount')}
-                    className="cursor-pointer px-4 py-3.5 text-center hover:text-slate-900"
-                  >
-                    <div className="flex items-center justify-center gap-1">
-                      <span>Overdue</span>
-                      {sortKey === 'overdueCount' ? (
-                        sortOrder === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                      ) : (
-                        <ArrowUpDown className="h-3 w-3 opacity-40" />
-                      )}
-                    </div>
+
+                  <th scope="col" aria-sort={ariaSort('overdueCount')} className="py-4 pl-4 pr-5 text-center">
+                    {sortButton('overdueCount', 'Overdue', 'center')}
                   </th>
                 </tr>
               </thead>
@@ -381,7 +353,7 @@ export function ReportsPage() {
                   return (
                     <tr key={`${item.itemKind}-${item.itemId}`} className="transition-colors hover:bg-slate-50/60">
                       {/* Code */}
-                      <td className="whitespace-nowrap py-3.5 pl-6 pr-4 font-mono text-xs font-semibold text-slate-800 tnum">
+                      <td className="whitespace-nowrap py-4 pl-5 pr-4 font-mono text-xs font-semibold text-slate-800 tnum">
                         <Link
                           to={`/inventory?search=${encodeURIComponent(item.code)}`}
                           className="hover:text-[#0F5C6E] hover:underline"
@@ -392,12 +364,12 @@ export function ReportsPage() {
                       </td>
 
                       {/* Name */}
-                      <td className="px-4 py-3.5">
+                      <td className="px-4 py-4">
                         <span className="block font-semibold text-slate-900">{item.name}</span>
                       </td>
 
                       {/* Registry */}
-                      <td className="whitespace-nowrap px-4 py-3.5">
+                      <td className="whitespace-nowrap px-4 py-4">
                         <span
                           className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                             item.itemKind === 'EQUIPMENT'
@@ -410,12 +382,12 @@ export function ReportsPage() {
                       </td>
 
                       {/* Total Units */}
-                      <td className="whitespace-nowrap px-4 py-3.5 text-right font-mono text-xs text-slate-600 tnum">
+                      <td className="whitespace-nowrap px-4 py-4 text-right font-mono text-xs text-slate-600 tnum">
                         {item.totalUnits}
                       </td>
 
                       {/* Times Borrowed */}
-                      <td className="whitespace-nowrap px-4 py-3.5 text-center">
+                      <td className="whitespace-nowrap px-4 py-4 text-center">
                         <span
                           className={`inline-flex min-w-8 items-center justify-center rounded-full px-2.5 py-1 text-xs font-bold tnum ${
                             item.timesBorrowed > 0
@@ -428,7 +400,7 @@ export function ReportsPage() {
                       </td>
 
                       {/* Active Count */}
-                      <td className="whitespace-nowrap px-4 py-3.5 text-center font-mono text-xs text-slate-700 tnum">
+                      <td className="whitespace-nowrap px-4 py-4 text-center font-mono text-xs text-slate-700 tnum">
                         {item.activeCount > 0 ? (
                           <span className="font-semibold text-amber-900">{item.activeCount}</span>
                         ) : (
@@ -437,7 +409,7 @@ export function ReportsPage() {
                       </td>
 
                       {/* Returned Count */}
-                      <td className="whitespace-nowrap px-4 py-3.5 text-center font-mono text-xs text-slate-700 tnum">
+                      <td className="whitespace-nowrap px-4 py-4 text-center font-mono text-xs text-slate-700 tnum">
                         {item.returnedCount > 0 ? (
                           <span className="font-semibold text-emerald-800">{item.returnedCount}</span>
                         ) : (
@@ -446,7 +418,7 @@ export function ReportsPage() {
                       </td>
 
                       {/* Overdue Count */}
-                      <td className="whitespace-nowrap px-4 py-3.5 text-center">
+                      <td className="whitespace-nowrap py-4 pl-4 pr-5 text-center">
                         {item.overdueCount > 0 ? (
                           <span className="inline-flex rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700 tnum">
                             {item.overdueCount}
@@ -476,6 +448,16 @@ export function ReportsPage() {
           pageSizeOptions={[10, 25, 50]}
         />
       </div>
+
+      {exportModalOpen && (
+        <ExportSummaryDialog
+          open={exportModalOpen}
+          onClose={() => setExportModalOpen(false)}
+          initialYear={year}
+          initialMonth={month}
+          initialKind={kind}
+        />
+      )}
     </div>
   );
 }

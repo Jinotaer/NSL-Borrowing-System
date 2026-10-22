@@ -1,4 +1,4 @@
-// LabTrack Electron main process.
+// NSL Borrowing System Electron main process.
 //
 // Packaged flow: start a private mongod on 127.0.0.1, start the Express API on
 // another private loopback port, then give the renderer a narrow IPC bridge. The
@@ -15,9 +15,27 @@ const {
 } = require('./settings.cjs');
 
 const isDev = process.env.LABTRACK_DEV === '1';
+const APP_NAME = 'NSL Borrowing System';
+// Keep the internal scheme host stable: changing it would invalidate the CSP
+// and every packaged asset URL.
 const APP_SCHEME = 'app';
 const APP_HOST = 'labtrack';
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+// The packaged app has always derived userData from the package name
+// ("labtrack-client"), not from the product name. New installs get an NSL
+// folder, but the rename must not strand an existing database and encrypted
+// cloud token, so keep using the old folder when it is the one with app data.
+if (app.isPackaged) app.setName(APP_NAME);
+const legacyUserData = path.join(app.getPath('appData'), 'labtrack-client');
+// Compute the rename-era path instead of calling getPath('userData'), which
+// would create that directory before we can fall back to the legacy one.
+const defaultUserData = path.join(app.getPath('appData'), APP_NAME);
+const hasAppData = (dir) =>
+  fs.existsSync(path.join(dir, 'mongodb')) || fs.existsSync(path.join(dir, 'cloud-settings.json'));
+if (app.isPackaged && hasAppData(legacyUserData) && !hasAppData(defaultUserData)) {
+  app.setPath('userData', legacyUserData);
+}
 
 let mainWindow = null;
 let backend = null;
@@ -43,7 +61,7 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
   boot().catch((error) => {
-    dialog.showErrorBox('LabTrack could not start', error && error.stack ? error.stack : String(error));
+    dialog.showErrorBox(`${APP_NAME} could not start`, error && error.stack ? error.stack : String(error));
     app.quit();
   });
 }
@@ -88,7 +106,7 @@ async function startProductionServices() {
       if (shuttingDown) return;
       dialog.showErrorBox(
         'Local database stopped',
-        `The LabTrack local database exited unexpectedly (code ${code}). Your data is still on disk. Restart LabTrack to recover.`,
+        `The ${APP_NAME} local database exited unexpectedly (code ${code}). Your data is still on disk. Restart ${APP_NAME} to recover.`,
       );
       void cleanup().finally(() => app.quit());
     });
@@ -121,6 +139,8 @@ function createWindow() {
     height: 900,
     minWidth: 1180,
     minHeight: 700,
+    title: APP_NAME,
+    icon: path.join(__dirname, 'assets', 'icon.png'),
     autoHideMenuBar: true,
     backgroundColor: '#f8fafc',
     webPreferences: {
@@ -366,7 +386,7 @@ function safeCloudSummary() {
 }
 
 function sanitizeFilename(value) {
-  const fallback = 'labtrack-download';
+  const fallback = 'nsl-borrowing-download';
   if (typeof value !== 'string' || !value.trim()) return fallback;
   return path.basename(value).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
 }

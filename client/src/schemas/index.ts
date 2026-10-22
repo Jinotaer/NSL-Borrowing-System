@@ -23,39 +23,16 @@ export const registerSchema = z.object({
 });
 export type RegisterInput = z.infer<typeof registerSchema>;
 
-// Mirrors server forgotPasswordSchema / resetPasswordSchema (confirmPassword is client-only).
-export const forgotPasswordSchema = z.object({
-  email: z.string().email('Enter a valid email address'),
-});
-export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
-
-export const resetPasswordSchema = z.object({
-  email: z.string().email('Enter a valid email address'),
-  code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code'),
-  password: z.string().min(8, 'Minimum 8 characters'),
-  confirmPassword: z.string().min(8, 'Confirm your new password'),
-}).refine((v) => v.password === v.confirmPassword, {
+// ADMIN-only reset from the Users page. Mirrors the server resetUserPasswordSchema
+// body (newPassword); the confirmation box is client-only.
+export const adminResetPasswordSchema = z.object({
+  newPassword: z.string().min(8, 'Minimum 8 characters').max(128),
+  confirmPassword: z.string().min(8, 'Confirm the new password').max(128),
+}).refine((v) => v.newPassword === v.confirmPassword, {
   message: 'Passwords do not match',
   path: ['confirmPassword'],
 });
-export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
-
-// Split-flow schemas: code confirmation mirrors the server verifyResetCodeSchema,
-// the new-password step is client-only (the server re-verifies the code on reset).
-export const verifyCodeSchema = z.object({
-  email: z.string().email('Enter a valid email address'),
-  code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code'),
-});
-export type VerifyCodeInput = z.infer<typeof verifyCodeSchema>;
-
-export const newPasswordSchema = z.object({
-  password: z.string().min(8, 'Minimum 8 characters'),
-  confirmPassword: z.string().min(8, 'Confirm your new password'),
-}).refine((v) => v.password === v.confirmPassword, {
-  message: 'Passwords do not match',
-  path: ['confirmPassword'],
-});
-export type NewPasswordInput = z.infer<typeof newPasswordSchema>;
+export type AdminResetPasswordInput = z.infer<typeof adminResetPasswordSchema>;
 
 export const borrowerSchema = z.object({
   borrowerType: z.enum(['STUDENT', 'FACULTY']),

@@ -9,6 +9,7 @@ interface AuthState {
   user: AuthUser | null;
   login: (email: string, password: string) => Promise<void>;
   register: (input: { fullName: string; idNumber: string; email: string; password: string }) => Promise<void>;
+  setup: (input: { fullName: string; idNumber: string; email: string; password: string }) => Promise<void>;
   setUser: (user: AuthUser) => void;
   logout: () => Promise<void>;
   clearSession: () => void;
@@ -29,6 +30,11 @@ export const useAuthStore = create<AuthState>()(
       },
       register: async (input) => {
         const { token, user } = await authApi.register(input);
+        localStorage.setItem(TOKEN_STORAGE_KEY, token);
+        set({ token, user });
+      },
+      setup: async (input) => {
+        const { token, user } = await authApi.setup(input);
         localStorage.setItem(TOKEN_STORAGE_KEY, token);
         set({ token, user });
       },

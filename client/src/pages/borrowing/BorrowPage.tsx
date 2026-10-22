@@ -14,6 +14,7 @@ import type { BorrowingTransaction, InventoryItem } from '../../types';
 import { electron } from '../../services/electron/bridge';
 import { isUnitCode } from '../../lib/scan';
 import { cn } from '../../lib/utils';
+import { PageHeader } from '../../components/layout/shell';
 import { Button, Field, TextInput, Select } from '../../components/ui/controls';
 import { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableCell } from '../../components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogBody, DialogFooter, DialogClose } from '../../components/ui/dialog';
@@ -160,22 +161,19 @@ export function BorrowPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Borrow</h1>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Items currently signed out, and the ones past their return date.
-          </p>
-        </div>
-
-        <Button
-          onClick={() => setWizardOpen(true)}
-          className="self-start sm:self-auto"
-        >
-          <Plus className="h-4 w-4" aria-hidden />
-          <span>Borrow items</span>
-        </Button>
-      </div>
+      <PageHeader
+        title="Borrow"
+        subtitle="Items currently signed out, and the ones past their return date."
+        action={
+          <Button
+            onClick={() => setWizardOpen(true)}
+            className="inline-flex items-center gap-1.5"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Borrow items</span>
+          </Button>
+        }
+      />
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-none">
         <BorrowingsToolbar

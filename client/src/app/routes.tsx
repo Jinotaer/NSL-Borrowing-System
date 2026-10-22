@@ -1,9 +1,10 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { AuthLayout } from '../layouts/AuthLayout';
 import { DashboardLayout } from '../layouts/DashboardLayout';
-import { ProtectedRoute, RoleRoute } from './guards';
+import { SetupGate, ProtectedRoute, RoleRoute } from './guards';
 import { LoginPage } from '../pages/auth/LoginPage';
 import { CreateAccountPage } from '../pages/auth/CreateAccountPage';
+import { SetupPage } from '../pages/auth/SetupPage';
 import { DashboardPage } from '../pages/dashboard/DashboardPage';
 import { BorrowPage } from '../pages/borrowing/BorrowPage';
 import { BorrowDetailPage } from '../pages/borrowing/BorrowDetailPage';
@@ -16,39 +17,47 @@ import { UsersPage } from '../pages/users/UsersPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { SyncPage } from '../pages/sync/SyncPage';
 
+// SetupGate wraps every route: on a fresh database it funnels any URL to the
+// one-time /setup screen, and after bootstrap it keeps /setup unreachable.
 export const router = createBrowserRouter([
-  { element: <AuthLayout />, children: [
-    { path: '/login', element: <LoginPage /> },
-    { path: '/register', element: <CreateAccountPage /> },
-  ] },
   {
-    element: <ProtectedRoute />,
+    element: <SetupGate />,
     children: [
+      { element: <AuthLayout />, children: [
+        { path: '/login', element: <LoginPage /> },
+        { path: '/register', element: <CreateAccountPage /> },
+        { path: '/setup', element: <SetupPage /> },
+      ] },
       {
-        element: <DashboardLayout />,
+        element: <ProtectedRoute />,
         children: [
-          { path: '/', element: <Navigate to="/dashboard" replace /> },
-          { path: '/dashboard', element: <DashboardPage /> },
-          { path: '/borrow', element: <BorrowPage /> },
-          // Static segment first: "batches" must not be read as a transactionId.
-          { path: '/borrow/batches/:batchId', element: <BatchDetailPage /> },
-          { path: '/borrow/:transactionId', element: <BorrowDetailPage /> },
-          { path: '/returns', element: <ReturnsPage /> },
-          { path: '/returns/:transactionId', element: <ReturnsPage /> },
-          // Single inventory view over both registries, with a registry filter.
-          { path: '/inventory', element: <InventoryPage /> },
-          { path: '/reports', element: <ReportsPage /> },
-          // Personal settings are available to every signed-in role; the page
-          // hides system configuration unless the user is an ADMIN.
-          { path: '/settings', element: <SettingsPage /> },
-          { element: <RoleRoute roles={['ADMIN']} />, children: [
-            { path: '/audit', element: <AuditPage /> },
-            { path: '/sync', element: <SyncPage /> },
-            { path: '/users', element: <UsersPage /> },
-          ]},
+          {
+            element: <DashboardLayout />,
+            children: [
+              { path: '/', element: <Navigate to="/dashboard" replace /> },
+              { path: '/dashboard', element: <DashboardPage /> },
+              { path: '/borrow', element: <BorrowPage /> },
+              // Static segment first: "batches" must not be read as a transactionId.
+              { path: '/borrow/batches/:batchId', element: <BatchDetailPage /> },
+              { path: '/borrow/:transactionId', element: <BorrowDetailPage /> },
+              { path: '/returns', element: <ReturnsPage /> },
+              { path: '/returns/:transactionId', element: <ReturnsPage /> },
+              // Single inventory view over both registries, with a registry filter.
+              { path: '/inventory', element: <InventoryPage /> },
+              { path: '/reports', element: <ReportsPage /> },
+              // Personal settings are available to every signed-in role; the page
+              // hides system configuration unless the user is an ADMIN.
+              { path: '/settings', element: <SettingsPage /> },
+              { element: <RoleRoute roles={['ADMIN']} />, children: [
+                { path: '/audit', element: <AuditPage /> },
+                { path: '/sync', element: <SyncPage /> },
+                { path: '/users', element: <UsersPage /> },
+              ]},
+            ],
+          },
         ],
       },
+      { path: '*', element: <Navigate to="/dashboard" replace /> },
     ],
   },
-  { path: '*', element: <Navigate to="/dashboard" replace /> },
 ]);

@@ -3,8 +3,8 @@ import labIllustration from '../assets/icon.png';
 import { Toaster } from '../components/feedback/Toaster';
 
 // Shared frame for the public account screens. The left panel and decorative
-// arcs are intentionally identical on login and registration so the two pages
-// read as one flow; each route supplies only the card contents.
+// arcs are intentionally identical on login, registration and first-run setup
+// so the pages read as one flow; each route supplies only the card contents.
 export function AuthLayout() {
   return (
     <div className="relative min-h-screen w-full overflow-x-hidden bg-white font-sans selection:bg-emerald-500/20 selection:text-emerald-900">

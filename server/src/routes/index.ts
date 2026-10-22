@@ -10,19 +10,20 @@ import {
 import { authenticate } from '../middleware/auth.middleware';
 import { requireRole } from '../middleware/role.middleware';
 import { validate } from '../middleware/validate.middleware';
-import { loginLimiter, passwordResetLimiter, registrationLimiter, passwordChangeLimiter } from '../middleware/rateLimit.middleware';
-import { loginSchema, registerSchema, createUserSchema, forgotPasswordSchema, resetPasswordSchema, verifyResetCodeSchema, updateUserSchema, updateOwnProfileSchema, changePasswordSchema } from '../validators/auth.validator';
+import { loginLimiter, setupLimiter, registrationLimiter, passwordChangeLimiter } from '../middleware/rateLimit.middleware';
+import { loginSchema, registerSchema, setupSchema, createUserSchema, resetUserPasswordSchema, updateUserSchema, updateOwnProfileSchema, changePasswordSchema } from '../validators/auth.validator';
 import { createEquipmentSchema, createApparatusSchema, createApparatusCategorySchema, addUnitsSchema, updateRegistryItemSchema, barcodeLookupSchema } from '../validators/equipment.validator';
 import { createBorrowingSchema, createReturnSchema } from '../validators/borrowing.validator';
 
 export const router = Router();
 
-// Public
+// Public. Setup is the one-time bootstrap that creates the first ADMIN; it
+// self-disables as soon as any user exists. Registration is refused while the
+// database is still empty so a public request cannot steal the first account.
+router.get('/auth/setup-status', AuthController.setupStatus);
+router.post('/auth/setup', setupLimiter, validate(setupSchema), AuthController.setup);
 router.post('/auth/login', loginLimiter, validate(loginSchema), AuthController.login);
 router.post('/auth/register', registrationLimiter, validate(registerSchema), AuthController.register);
-router.post('/auth/forgot-password', passwordResetLimiter, validate(forgotPasswordSchema), AuthController.forgotPassword);
-router.post('/auth/verify-reset-code', passwordResetLimiter, validate(verifyResetCodeSchema), AuthController.verifyResetCode);
-router.post('/auth/reset-password', passwordResetLimiter, validate(resetPasswordSchema), AuthController.resetPassword);
 
 // Authenticated
 router.use(authenticate);
@@ -98,6 +99,9 @@ router.get('/reports/borrowing-history', requireRole('ADMIN'), ReportController.
 router.post('/users', requireRole('ADMIN'), validate(createUserSchema), UserController.create);
 router.get('/users', requireRole('ADMIN'), UserController.list);
 router.put('/users/:id', requireRole('ADMIN'), validate(updateUserSchema), UserController.update);
+// Offline labs have no email channel: an ADMIN sets the new password directly.
+// The route lives on /users (not /auth) so it is protected by requireRole.
+router.post('/users/:id/reset-password', requireRole('ADMIN'), validate(resetUserPasswordSchema), UserController.resetPassword);
 router.patch('/users/:id/active', requireRole('ADMIN'), UserController.setActive);
 router.get('/audit', requireRole('ADMIN'), AuditController.list);
 router.get('/settings', requireRole('ADMIN'), SettingsController.get);

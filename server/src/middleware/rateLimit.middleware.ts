@@ -11,12 +11,14 @@ export const loginLimiter = rateLimit({
   message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many login attempts, try again later.' } },
 });
 
-export const passwordResetLimiter = rateLimit({
+// First-run setup is unauthenticated. Only one request should ever succeed, but
+// failed/invalid attempts still count, so cap them like account creation.
+export const setupLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many reset attempts, try again later.' } },
+  message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many setup attempts, try again later.' } },
 });
 
 // Current-password verification is also a guessing surface when a token is

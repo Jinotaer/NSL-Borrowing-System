@@ -5,6 +5,13 @@ import { asyncHandler } from '../middleware/errorHandler.middleware';
 
 // Thin controllers: parse input → call service → respond. No business logic here.
 export const AuthController = {
+  setupStatus: asyncHandler(async (_req: Request, res: Response) => {
+    ok(res, { needsSetup: await AuthService.needsSetup() });
+  }),
+  setup: asyncHandler(async (req: Request, res: Response) => {
+    // First-run only; the service forces ADMIN and refuses any later call.
+    created(res, await AuthService.setup(req.body), 'Administrator account created');
+  }),
   login: asyncHandler(async (req: Request, res: Response) => {
     const { email, idNumber, password } = req.body;
     const result = await AuthService.login(email ?? idNumber, password, req.ip);
@@ -25,14 +32,5 @@ export const AuthController = {
     const { currentPassword, newPassword } = req.body;
     await AuthService.changePassword(req.user!.userId, currentPassword, newPassword);
     ok(res, {}, 'Password changed');
-  }),
-  forgotPassword: asyncHandler(async (req: Request, res: Response) => {
-    ok(res, await AuthService.requestPasswordReset(req.body.email));
-  }),
-  verifyResetCode: asyncHandler(async (req: Request, res: Response) => {
-    ok(res, await AuthService.verifyResetCode(req.body.email, req.body.code));
-  }),
-  resetPassword: asyncHandler(async (req: Request, res: Response) => {
-    ok(res, await AuthService.resetPassword(req.body.email, req.body.code, req.body.password), 'Password reset');
   }),
 };

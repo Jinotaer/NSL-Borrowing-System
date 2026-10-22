@@ -71,6 +71,32 @@ export const UserService = {
     await AuditService.record({ actorId, action: 'USER_UPDATE', entityType: 'user', entityId: publicId, newValues: update });
     return sanitize(user);
   },
+  // Offline labs have no email channel, so password recovery is an ADMIN task.
+  // The caller has already passed requireRole('ADMIN'); self-service stays on
+  // /auth/change-password, which requires the current password.
+  async resetPassword(publicId: string, newPassword: string, actorId: string) {
+    if (publicId === actorId) {
+      throw new AppError(
+        ErrorCodes.USER_CANNOT_RESET_OWN_PASSWORD,
+        'Use Change password for your own account',
+        403,
+      );
+    }
+    const target = await UserRepository.findByPublicId(publicId);
+    if (!target) throw new NotFoundError(ErrorCodes.NOT_FOUND, 'User not found');
+    const passwordHash = await hashPassword(newPassword);
+    const user = await UserRepository.resetPassword(publicId, passwordHash);
+    if (!user) throw new NotFoundError(ErrorCodes.NOT_FOUND, 'User not found');
+    const { AuditService } = await import('./AuditService');
+    await AuditService.record({
+      actorId,
+      action: 'USER_PASSWORD_RESET',
+      entityType: 'user',
+      entityId: publicId,
+      newValues: { idNumber: target.idNumber },
+    });
+    return { id: publicId };
+  },
   async setActive(publicId: string, active: boolean, actorId: string) {
     if (!active && publicId === actorId) {
       throw new AppError(ErrorCodes.USER_CANNOT_DISABLE_SELF, 'You cannot disable your own account', 403);

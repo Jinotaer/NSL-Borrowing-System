@@ -1,0 +1,262 @@
+import { useState, useId } from 'react';
+import { FileSpreadsheet, Loader2, Calendar, Layers } from 'lucide-react';
+import { reportApi } from '../../features/queries';
+import { toError } from '../../services/api/client';
+import { useUiStore } from '../../stores/uiStore';
+import { Button } from '../ui/controls';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogBody,
+  DialogFooter,
+  DialogClose,
+} from '../ui/dialog';
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+interface ExportSummaryDialogProps {
+  open: boolean;
+  onClose: () => void;
+  initialYear?: number;
+  initialMonth?: number;
+  initialKind?: 'ALL' | 'EQUIPMENT' | 'APPARATUS';
+}
+
+export function ExportSummaryDialog({
+  open,
+  onClose,
+  initialYear,
+  initialMonth,
+  initialKind = 'ALL',
+}: ExportSummaryDialogProps) {
+  const push = useUiStore((s) => s.push);
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth() + 1;
+
+  const [year, setYear] = useState<number>(initialYear ?? currentYear);
+  const [month, setMonth] = useState<number>(initialMonth ?? currentMonth);
+  const [kind, setKind] = useState<'ALL' | 'EQUIPMENT' | 'APPARATUS'>(initialKind);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const yearSelectId = useId();
+  const monthSelectId = useId();
+
+  const handleExport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setExporting(true);
+    setError(null);
+
+    const periodStr = month > 0 ? `${SHORT_MONTHS[month - 1]}-${year}` : `${year}`;
+    const kindStr = kind === 'EQUIPMENT' ? 'equipment' : kind === 'APPARATUS' ? 'apparatus' : 'all-items';
+    const filename = `labtrack-monthly-summary-${periodStr}-${kindStr}.xlsx`;
+
+    try {
+      const blob = await reportApi.downloadMonthlyExcel({
+        year,
+        month: month > 0 ? month : undefined as any,
+        kind: kind !== 'ALL' ? kind : undefined,
+      });
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      push({
+        kind: 'success',
+        title: 'Monthly summary exported.',
+        body: `Saved as ${filename}`,
+      });
+      onClose();
+    } catch (err) {
+      const appErr = toError(err);
+      setError(appErr.message || 'Failed to generate monthly summary Excel report.');
+      push({
+        kind: 'error',
+        title: 'Export failed.',
+        body: appErr.message,
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const periodLabel = month > 0 ? `${MONTH_NAMES[month - 1]} ${year}` : `Full Year ${year}`;
+  const kindLabel =
+    kind === 'EQUIPMENT'
+      ? 'Equipment items only'
+      : kind === 'APPARATUS'
+      ? 'Apparatus items only'
+      : 'All Registries (Equipment & Apparatus)';
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v && !exporting) onClose(); }}>
+      <DialogContent className="max-w-lg">
+        <form onSubmit={handleExport} aria-label="Export monthly borrowing summary">
+          <DialogHeader className="border-b border-neutral-100 pb-4">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0F5C6E]/10 text-[#0F5C6E]">
+                <FileSpreadsheet className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <DialogTitle>Export Monthly Summary</DialogTitle>
+                <DialogDescription>
+                  Configure period and registry filters to export item borrowing records.
+                </DialogDescription>
+              </div>
+            </div>
+            <DialogClose onClose={onClose} />
+          </DialogHeader>
+
+          <DialogBody className="space-y-4 pt-4">
+            {error && (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                {error}
+              </div>
+            )}
+
+            {/* Time Period Controls */}
+            <div className="rounded-xl border border-neutral-200/90 bg-white p-4 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                <Calendar className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                <span>Report Period</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                {/* Year Selection */}
+                <div>
+                  <label htmlFor={yearSelectId} className="block text-xs font-semibold text-slate-700 mb-1">
+                    Year
+                  </label>
+                  <select
+                    id={yearSelectId}
+                    value={year}
+                    onChange={(e) => setYear(Number(e.target.value))}
+                    disabled={exporting}
+                    className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-[#0F5C6E] focus:outline-none focus:ring-1 focus:ring-[#0F5C6E] disabled:bg-slate-50"
+                  >
+                    {[currentYear, currentYear - 1, currentYear - 2, currentYear - 3].map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Month Selection */}
+                <div>
+                  <label htmlFor={monthSelectId} className="block text-xs font-semibold text-slate-700 mb-1">
+                    Month
+                  </label>
+                  <select
+                    id={monthSelectId}
+                    value={month}
+                    onChange={(e) => setMonth(Number(e.target.value))}
+                    disabled={exporting}
+                    className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-[#0F5C6E] focus:outline-none focus:ring-1 focus:ring-[#0F5C6E] disabled:bg-slate-50"
+                  >
+                    {MONTH_NAMES.map((mName, idx) => (
+                      <option key={idx + 1} value={idx + 1}>
+                        {mName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Item Type / Registry Selection */}
+            <div className="rounded-xl border border-neutral-200/90 bg-white p-4 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                <Layers className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                <span>Item Type (Registry)</span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { value: 'ALL', label: 'All Items', desc: 'Equipment & Apparatus' },
+                  { value: 'EQUIPMENT', label: 'Equipment', desc: 'Machines & devices' },
+                  { value: 'APPARATUS', label: 'Apparatus', desc: 'Tools & glassware' },
+                ].map((item) => {
+                  const selected = kind === item.value;
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      disabled={exporting}
+                      onClick={() => setKind(item.value as any)}
+                      className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition-all ${
+                        selected
+                          ? 'border-[#0F5C6E] bg-[#0F5C6E]/5 text-slate-900 shadow-xs'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50/60'
+                      }`}
+                    >
+                      <span className="text-xs font-bold">{item.label}</span>
+                      <span className="mt-0.5 text-[10px] text-slate-500 leading-tight">
+                        {item.desc}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Scope Summary Preview */}
+            <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-xs space-y-1">
+              <p className="font-semibold text-slate-800">
+                Export Scope: <span className="text-[#0F5C6E]">{periodLabel}</span> &middot; {kindLabel}
+              </p>
+              <p className="text-slate-500 text-[11px] leading-relaxed">
+                All registered inventory items in this registry will be exported with their total stock,
+                period borrow counts, active out, returned, and overdue tallies.
+              </p>
+            </div>
+          </DialogBody>
+
+          <DialogFooter className="border-t border-neutral-100 pt-3">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={onClose}
+              disabled={exporting}
+              className="text-xs"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={exporting}
+              className="bg-[#0F5C6E] text-white hover:bg-[#0D4F5E] text-xs inline-flex items-center gap-1.5"
+            >
+              {exporting ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  <span>Generating Excel…</span>
+                </>
+              ) : (
+                <>
+                  <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Export Excel</span>
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

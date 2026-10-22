@@ -1,6 +1,8 @@
+# Keep the original appId so this build upgrades an existing LabTrack install
+# instead of appearing as a second application in Windows.
 appId: ph.labtrack.desktop
-productName: LabTrack
-artifactName: LabTrack-${version}-${os}-${arch}.${ext}
+productName: NSL Borrowing System
+artifactName: NSL-Borrowing-System-${version}-${os}-${arch}.${ext}
 directories:
   output: release
   buildResources: build
@@ -28,6 +30,7 @@ extraResources:
     filter:
       - "**/*"
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch:
@@ -39,12 +42,16 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: LabTrack
+  shortcutName: NSL Borrowing System
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
 mac:
+  icon: build/icon.png
   target:
     - dmg
   category: public.app-category.education
 linux:
+  icon: build/icon.png
   target:
     - AppImage
   category: Education

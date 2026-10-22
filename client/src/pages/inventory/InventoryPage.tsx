@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Plus, Search, X, RotateCcw, Filter, Check } from 'lucide-react';
 import { useInventoryItems } from '../../features/queries';
 import { useUiStore } from '../../stores/uiStore';
+import { PageHeader } from '../../components/layout/shell';
 import { Button, TextInput } from '../../components/ui/controls';
 import { EmptyState, TableSkeleton, ErrorBanner } from '../../components/ui/states';
 import { Pagination } from '../../components/ui/Pagination';
@@ -176,20 +177,19 @@ export function InventoryPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">{meta.label}</h1>
-          <p className="mt-0.5 text-xs text-slate-500">{meta.definition}</p>
-        </div>
-
-        <Button
-          onClick={() => setAddKind(kind)}
-          className="self-start sm:self-auto"
-        >
-          <Plus className="h-4 w-4" aria-hidden />
-          <span>Add {meta.label.toLowerCase()}</span>
-        </Button>
-      </div>
+      <PageHeader
+        title={meta.label}
+        subtitle={meta.definition}
+        action={
+          <Button
+            onClick={() => setAddKind(kind)}
+            className="inline-flex items-center gap-1.5"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Add {meta.label.toLowerCase()}</span>
+          </Button>
+        }
+      />
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white">
         <div className="border-b border-slate-100 p-4">

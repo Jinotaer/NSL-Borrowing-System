@@ -108,4 +108,12 @@ describe('admin user edit', () => {
       .send({ fullName: 'Hacked' });
     expect(r.status).toBe(403);
   });
+  test('cannot disable your own account', async () => {
+    await expect(UserService.setActive(adminPublicId, false, adminPublicId))
+      .rejects.toMatchObject({ code: 'USER_CANNOT_DISABLE_SELF' });
+  });
+  test('cannot disable the last active admin', async () => {
+    await expect(UserService.setActive(adminPublicId, false, 'someone-else'))
+      .rejects.toMatchObject({ code: 'USER_LAST_ADMIN' });
+  });
 });

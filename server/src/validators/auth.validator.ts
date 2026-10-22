@@ -35,26 +35,10 @@ export const registerSchema = z.object({
   }),
 });
 
-export const forgotPasswordSchema = z.object({
-  body: z.object({
-    email: z.string().email('Enter a valid email address').max(128),
-  }),
-});
+// First-run bootstrap uses the same public fields as registration. The service
+// forces the ADMIN role, so a role in the body can never affect the result.
+export const setupSchema = registerSchema;
 
-export const resetPasswordSchema = z.object({
-  body: z.object({
-    email: z.string().email('Enter a valid email address').max(128),
-    code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code'),
-    password: z.string().min(8, 'Minimum 8 characters').max(128),
-  }),
-});
-
-export const verifyResetCodeSchema = z.object({
-  body: z.object({
-    email: z.string().email('Enter a valid email address').max(128),
-    code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code'),
-  }),
-});
 export const updateUserSchema = z.object({
   params: z.object({ id: z.string().min(1) }),
   body: z.object({
@@ -64,6 +48,15 @@ export const updateUserSchema = z.object({
     email: z.string().email().optional(),
     role: z.enum(['ADMIN', 'STAFF']).optional(),
     active: z.boolean().optional(),
+  }),
+});
+
+// ADMIN-only reset for another account. The target is identified by publicId;
+// the acting admin never supplies the old password.
+export const resetUserPasswordSchema = z.object({
+  params: z.object({ id: z.string().min(1) }),
+  body: z.object({
+    newPassword: z.string().min(8, 'Minimum 8 characters').max(128),
   }),
 });
 

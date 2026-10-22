@@ -83,15 +83,7 @@ function ProfileSection({ user }: { user: AuthUser }) {
 
       <form onSubmit={handleSubmit((values) => save.mutate(values))} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Full name" htmlFor="profile-fullName" error={errors.fullName?.message}>
-            <TextInput
-              id="profile-fullName"
-              {...register('fullName')}
-              placeholder="Full name"
-              autoComplete="name"
-            />
-          </Field>
-          <Field
+         <Field
             label="Staff ID"
             htmlFor="profile-idNumber"
             error={errors.idNumber?.message}
@@ -103,6 +95,14 @@ function ProfileSection({ user }: { user: AuthUser }) {
               placeholder="e.g. EMP-00123"
               autoComplete="off"
               className="tnum font-mono"
+            />
+          </Field>
+          <Field label="Full name" htmlFor="profile-fullName" error={errors.fullName?.message}>
+            <TextInput
+              id="profile-fullName"
+              {...register('fullName')}
+              placeholder="Full name"
+              autoComplete="name"
             />
           </Field>
         </div>

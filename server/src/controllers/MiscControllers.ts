@@ -30,6 +30,13 @@ export const UserController = {
       'Profile updated',
     );
   }),
+  resetPassword: asyncHandler(async (req: Request, res: Response) => {
+    ok(
+      res,
+      await UserService.resetPassword(req.params.id, req.body.newPassword, req.user!.userId),
+      'Password reset',
+    );
+  }),
 };
 
 export const InventoryController = {

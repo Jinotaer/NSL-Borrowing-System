@@ -27,15 +27,6 @@ export const env = {
   SYNC_MAX_DELAY_MS: parseInt(process.env.SYNC_MAX_DELAY_MS || '300000', 10),
   FRONTEND_ORIGIN: (process.env.FRONTEND_ORIGIN || 'http://localhost:5173').split(','),
   LOG_LEVEL: process.env.LOG_LEVEL || 'info',
-  // Outbound mail (Gmail SMTP). Empty SMTP_USER/SMTP_PASS = mail disabled;
-  // requestPasswordReset still succeeds in dev/test with the code server-logged.
-  SMTP_HOST: process.env.SMTP_HOST || 'smtp.gmail.com',
-  SMTP_PORT: parseInt(process.env.SMTP_PORT || '587', 10),
-  SMTP_USER: process.env.SMTP_USER || '',
-  SMTP_PASS: process.env.SMTP_PASS || '',
-  SMTP_FROM: process.env.SMTP_FROM || process.env.SMTP_USER || 'LabTrack <noreply@labtrack.local>',
-  RESET_CODE_TTL_MINUTES: parseInt(process.env.RESET_CODE_TTL_MINUTES || '15', 10),
-  RESET_CODE_MAX_ATTEMPTS: parseInt(process.env.RESET_CODE_MAX_ATTEMPTS || '5', 10),
 };
 
 if (env.NODE_ENV === 'production' && env.JWT_SECRET.startsWith('dev-only')) {

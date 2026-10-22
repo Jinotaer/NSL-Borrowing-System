@@ -2,7 +2,7 @@
   "name": "labtrack-client",
   "private": true,
   "version": "1.0.0",
-  "description": "LabTrack desktop frontend — React + Vite + Electron renderer (API-only, never touches MongoDB)",
+  "description": "NSL Borrowing System desktop client - React + Vite + Electron renderer (API-only, never touches MongoDB)",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
@@ -49,5 +49,6 @@
     "typescript": "^5.4.5",
     "vite": "^8.3.2",
     "vitest": "^5.0.3"
-  }
+  },
+  "author": "NSL"
 }

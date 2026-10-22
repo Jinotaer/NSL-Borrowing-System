@@ -2,14 +2,14 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { apparatusSchema } from '../../schemas';
-import { apparatusApi, useAddUnits, useApparatusCategories } from '../../features/queries';
+import { apparatusApi, useApparatusCategories } from '../../features/queries';
 import { toError } from '../../services/api/client';
 import { friendlyError } from '../../constants';
 import { useUiStore } from '../../stores/uiStore';
 import { Field, TextInput, TextArea, Select, Button } from '../ui/controls';
 import { ErrorBanner } from '../ui/states';
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
   DialogBody, DialogFooter, DialogClose,
 } from '../ui/dialog';
 import type { RegistryUnit } from '../../types';
@@ -24,13 +24,10 @@ export function NewApparatusDialog({
   onClose: () => void;
   onDone: (result: { itemId: string; code: string; name: string; units: RegistryUnit[] }) => void;
 }) {
-  const [startCount, setStartCount] = useState(1);
   const push = useUiStore((s) => s.push);
-  const addUnits = useAddUnits();
   const categories = useApparatusCategories();
   const [categoryId, setCategoryId] = useState('');
   const [otherCategory, setOtherCategory] = useState('');
-  const [phase, setPhase] = useState<'catalog' | 'units'>('catalog');
 
   const {
     register, handleSubmit,
@@ -40,7 +37,7 @@ export function NewApparatusDialog({
     defaultValues: { name: '', description: '' },
   });
 
-  const busy = isSubmitting || phase === 'units';
+  const busy = isSubmitting;
   const options = categories.data ?? [];
   const categoriesFailed = categories.isError;
 
@@ -53,21 +50,10 @@ export function NewApparatusDialog({
         description: v.description || undefined,
       });
       push({ kind: 'success', title: `${catalog.code} registered.` });
-
-      if (startCount < 1) {
-        onDone({ itemId: catalog.apparatusId, code: catalog.code, name: catalog.name, units: [] });
-        return;
-      }
-
-      setPhase('units');
-      const units = await addUnits.mutateAsync({
-        itemKind: 'APPARATUS',
-        itemId: catalog.apparatusId,
-        count: startCount,
-      });
-      onDone({ itemId: catalog.apparatusId, code: catalog.code, name: catalog.name, units });
+      // The catalog has no physical items yet, so InventoryPage opens the
+      // "Add items" step next — that is where the stock count is set.
+      onDone({ itemId: catalog.apparatusId, code: catalog.code, name: catalog.name, units: [] });
     } catch (e) {
-      setPhase('catalog');
       push({ kind: 'error', title: friendlyError(toError(e).code, toError(e).message) });
     }
   };
@@ -77,7 +63,12 @@ export function NewApparatusDialog({
       <DialogContent className="max-w-xl">
         <form onSubmit={handleSubmit(onSubmit)} aria-label="New apparatus form">
           <DialogHeader className="border-b border-neutral-100 pb-4">
-            <DialogTitle>Register Apparatus</DialogTitle>
+            <div>
+              <DialogTitle>Register Apparatus</DialogTitle>
+              <DialogDescription>
+                Name the apparatus and choose its category. You'll add the physical items next.
+              </DialogDescription>
+            </div>
             <DialogClose onClose={onClose} />
           </DialogHeader>
 
@@ -94,43 +85,25 @@ export function NewApparatusDialog({
                 <TextInput {...register('name')} placeholder="Name" autoFocus />
               </Field>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field
-                  label="Category"
-                  error={!categoryId ? 'Choose a category' : undefined}
+              <Field
+                label="Category"
+                error={!categoryId ? 'Choose a category' : undefined}
+              >
+                <Select
+                  aria-label="Category"
+                  value={categoryId}
+                  disabled={categories.isPending}
+                  onChange={(e) => setCategoryId(e.target.value)}
                 >
-                  <Select
-                    aria-label="Category"
-                    value={categoryId}
-                    disabled={categories.isPending}
-                    onChange={(e) => setCategoryId(e.target.value)}
-                  >
-                    <option value="">{categories.isPending ? 'Loading categories…' : 'Choose a category…'}</option>
-                    {options.map((c) => (
-                      <option key={c.categoryId} value={c.categoryId}>
-                        {c.name}
-                      </option>
-                    ))}
-                    <option value={OTHER}>Other…</option>
-                  </Select>
-                </Field>
-
-                <Field
-                  label="Quantity"
-                  hint="Each item gets its own APP-#### barcode label."
-                >
-                  <TextInput
-                    type="number"
-                    min={0}
-                    max={500}
-                    value={startCount}
-                    onChange={(e) =>
-                      setStartCount(Math.max(0, Math.min(500, parseInt(e.target.value || '0', 10) || 0)))
-                    }
-                    className="tnum"
-                  />
-                </Field>
-              </div>
+                  <option value="">{categories.isPending ? 'Loading categories…' : 'Choose a category…'}</option>
+                  {options.map((c) => (
+                    <option key={c.categoryId} value={c.categoryId}>
+                      {c.name}
+                    </option>
+                  ))}
+                  <option value={OTHER}>Other…</option>
+                </Select>
+              </Field>
 
               {categoryId === OTHER && (
                 <Field

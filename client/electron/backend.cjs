@@ -18,13 +18,13 @@ function loadServerRuntime() {
       errors.push(`${candidate}: ${error.message}`);
     }
   }
-  throw new Error(`Cannot load the LabTrack backend.\n${errors.join('\n')}`);
+  throw new Error(`Cannot load the NSL Borrowing System backend.\n${errors.join('\n')}`);
 }
 
 async function startBackend({ mongoUri, sync }) {
   const runtime = loadServerRuntime();
   if (typeof runtime.startServer !== 'function') {
-    throw new Error('The LabTrack backend runtime does not export startServer()');
+    throw new Error('The NSL Borrowing System backend runtime does not export startServer()');
   }
   const desktopSecret = crypto.randomBytes(32).toString('hex');
   const running = await runtime.startServer({

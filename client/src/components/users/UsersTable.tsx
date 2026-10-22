@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Ban, Check, MoreVertical, Pencil, ChevronDown, ChevronUp } from 'lucide-react';
+import { Ban, Check, MoreVertical, Pencil, KeyRound, ChevronDown, ChevronUp } from 'lucide-react';
 import type { SortField, SortOrder } from './types';
 
 interface UsersTableProps {
@@ -11,9 +11,10 @@ interface UsersTableProps {
   currentUserId?: string;
   onToggle: (id: string, active: boolean) => void;
   onEdit: (user: any) => void;
+  onResetPassword: (user: any) => void;
 }
 
-export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, onToggle, onEdit }: UsersTableProps) {
+export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, onToggle, onEdit, onResetPassword }: UsersTableProps) {
   // Open menu anchor: rendered through a portal on document.body (position:
   // fixed) so it floats outside the table's scroll container instead of being
   // clipped by it. Closes on scroll, resize, Escape, or outside click.
@@ -51,7 +52,7 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
   const menuStyle = menu
     ? (() => {
         const left = Math.max(8, Math.min(menu.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - 8));
-        const fitsBelow = menu.bottom + 8 + 140 <= window.innerHeight;
+        const fitsBelow = menu.bottom + 8 + 200 <= window.innerHeight;
         return fitsBelow
           ? { left, top: menu.bottom + 4 }
           : { left, top: Math.max(8, menu.top - 4), transform: 'translateY(-100%)' };
@@ -244,7 +245,7 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
           <div className="fixed inset-0 z-40" onClick={dismiss} aria-hidden="true" />
           {/* Plain buttons in a named group, not role="menu": the APG menu
               pattern promises arrow-key navigation and a roving tabindex,
-              which this two-item popover does not implement. */}
+              which this small popover does not implement. */}
           <div
             ref={popoverRef}
             className="fixed z-50 w-48 rounded-xl border border-slate-200 bg-white p-1.5"
@@ -263,6 +264,19 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
               <Pencil className="h-4 w-4 text-slate-400" />
               <span>Edit details</span>
             </button>
+            {menuRow.id !== currentUserId && (
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  onResetPassword(menuRow);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors text-left"
+              >
+                <KeyRound className="h-4 w-4 text-slate-400" />
+                <span>Reset password</span>
+              </button>
+            )}
             {menuRow.id !== currentUserId ? (
               <button
                 type="button"

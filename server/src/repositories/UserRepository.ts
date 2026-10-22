@@ -1,3 +1,4 @@
+import { ClientSession } from 'mongoose';
 import { UserModel, UserDoc, normalizeIdNumber } from '../models/User';
 
 // All Mongo access for users lives here — services never import Mongoose directly.
@@ -7,9 +8,6 @@ export const UserRepository = {
   },
   findByEmail(email: string) {
     return UserModel.findOne({ email: email.toLowerCase().trim() }).select('+passwordHash').exec();
-  },
-  findByEmailWithReset(email: string) {
-    return UserModel.findOne({ email: email.toLowerCase().trim() }).select('+passwordResetCodeHash').exec();
   },
   findByPublicId(publicId: string) {
     return UserModel.findOne({ publicId }).exec();
@@ -31,8 +29,19 @@ export const UserRepository = {
   count() {
     return UserModel.countDocuments().exec();
   },
+  // First-run setup reads and writes inside one transaction so the zero-user
+  // check cannot race another bootstrap request.
+  countInSession(session: ClientSession) {
+    return UserModel.countDocuments().session(session).exec();
+  },
+  createInSession(data: Partial<UserDoc>, session: ClientSession) {
+    return UserModel.create([data], { session }).then(([user]) => user);
+  },
   create(data: Partial<UserDoc>) {
     return UserModel.create(data);
+  },
+  resetPassword(publicId: string, passwordHash: string) {
+    return UserModel.findOneAndUpdate({ publicId }, { passwordHash }, { new: true }).exec();
   },
   updateByPublicId(publicId: string, patch: Partial<UserDoc>) {
     return UserModel.findOneAndUpdate({ publicId }, patch, { new: true }).exec();

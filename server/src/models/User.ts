@@ -9,9 +9,6 @@ export interface UserDoc extends Document {
   passwordHash: string;
   role: Role;
   active: boolean;
-  passwordResetCodeHash?: string;
-  passwordResetExpires?: Date;
-  passwordResetAttempts: number;
   lastLoginAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -28,9 +25,6 @@ const userSchema = new Schema<UserDoc>(
     passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: ['ADMIN', 'STAFF'], required: true },
     active: { type: Boolean, default: true, index: true },
-    passwordResetCodeHash: { type: String, select: false },
-    passwordResetExpires: Date,
-    passwordResetAttempts: { type: Number, default: 0 },
     lastLoginAt: Date,
   },
   { timestamps: true },
