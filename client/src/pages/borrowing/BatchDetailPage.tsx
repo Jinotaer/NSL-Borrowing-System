@@ -81,8 +81,14 @@ export function BatchDetailPage() {
             <dd className="mt-1 font-semibold text-neutral-900">{batch.borrower.college || '-'}</dd>
           </div>
           <div>
-            <dt className="text-neutral-500 font-medium">Course / Program</dt>
-            <dd className="mt-1 font-semibold text-neutral-900">{batch.borrower.course || '-'}</dd>
+            <dt className="text-neutral-500 font-medium">
+              {batch.borrower.borrowerType === 'FACULTY' ? 'Department' : 'Course / Program'}
+            </dt>
+            <dd className="mt-1 font-semibold text-neutral-900">
+              {batch.borrower.borrowerType === 'FACULTY'
+                ? batch.borrower.department || '-'
+                : batch.borrower.course || '-'}
+            </dd>
           </div>
           <div>
             <dt className="text-neutral-500 font-medium">Borrowed At</dt>

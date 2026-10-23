@@ -10,6 +10,7 @@ import { BorrowingTransactionModel } from '../src/models/BorrowingTransaction';
 import { hashPassword } from '../src/auth/password';
 import { newId } from '../src/utils/ids';
 import { ReportService } from '../src/services/ReportService';
+import { InventoryService } from '../src/services/InventoryService';
 
 const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/labtrack_test';
 const app = buildApp();
@@ -373,6 +374,10 @@ describe('Semester item quantity report', () => {
       start: '2026-02-01', end: '2026-02-20', search: 'chemistry',
     });
     expect(byCategory.items).toHaveLength(1);
+    // Date-only values cover the whole local day, not UTC midnight to UTC
+    // midnight. That keeps early-morning movements inside the selected range.
+    expect(new Date(byCategory.start).getTime()).toBe(new Date(2026, 1, 1).getTime());
+    expect(new Date(byCategory.end).getTime()).toBe(new Date(2026, 1, 20, 23, 59, 59, 999).getTime());
     // The LOST movement happened at 09:00 on 20 February and is included even
     // though the end was sent as a date without a time.
     expect(byCategory.items[0].missingQuantity).toBe(1);
@@ -395,5 +400,241 @@ describe('Semester item quantity report', () => {
     expect(r.body.data.totalStart).toBe(10);
     expect(r.body.data.totalEnd).toBe(9);
     expect(r.body.data.items[0].code).toBe('CA-0100');
+  });
+
+  it('excludes missing pieces from physical stock totals', async () => {
+    const [summary, overview] = await Promise.all([
+      ReportService.summary(),
+      InventoryService.overview(),
+    ]);
+    // Eight available plus one damaged remain on hand; the missing beaker is
+    // still reported in the movement ledger but is no longer physical stock.
+    expect(summary.totalApparatus).toBe(9);
+    expect(overview.totalApparatus).toBe(9);
+  });
+});
+
+describe('Apparatus monthly borrowing frequency', () => {
+  const apparatusId = newId();
+  const groupId = newId();
+  const year = 2026;
+  const month = 10;
+
+  beforeAll(async () => {
+    await ApparatusModel.create({
+      apparatusId,
+      code: 'APPG-0300',
+      categoryId: 'cat-monthly-frequency',
+      category: 'Chemistry',
+      trackingMethod: 'QUANTITY',
+      name: 'Monthly Frequency Beakers',
+      group: {
+        groupId,
+        code: 'CA-0300',
+        quantities: {
+          pending: 0,
+          available: 92,
+          borrowed: 8,
+          damaged: 0,
+          maintenance: 0,
+          missing: 0,
+          retired: 0,
+        },
+        openingVerifiedAt: new Date('2026-01-15T08:00:00.000Z'),
+        openingVerifiedBy: 'REP-ADMIN',
+        semesterSnapshots: [],
+        createdAt: new Date('2026-01-15T08:00:00.000Z'),
+        updatedAt: new Date('2026-01-15T08:00:00.000Z'),
+      },
+    });
+
+    await BorrowingTransactionModel.create([
+      {
+        transactionId: 'TXN-FREQ-1',
+        batchId: 'BRW-FREQ-1',
+        borrower: {
+          borrowerType: 'STUDENT',
+          studentId: '2026-0002',
+          fullName: 'Frequency Student',
+          college: 'College of Science',
+        },
+        item: {
+          itemKind: 'APPARATUS',
+          itemId: apparatusId,
+          unitId: groupId,
+          code: 'CA-0300',
+          catalogCode: 'APPG-0300',
+          name: 'Monthly Frequency Beakers',
+          quantity: 5,
+          returnedQuantity: 5,
+          conditionBefore: 'GOOD',
+        },
+        borrowedAt: new Date(year, month - 1, 3, 10, 0, 0),
+        expectedReturnAt: new Date(year, month - 1, 5, 10, 0, 0),
+        status: 'COMPLETED',
+        processedBy: 'REP-ADMIN',
+      },
+      {
+        transactionId: 'TXN-FREQ-2',
+        batchId: 'BRW-FREQ-2',
+        borrower: {
+          borrowerType: 'STUDENT',
+          studentId: '2026-0003',
+          fullName: 'Frequency Student 2',
+          college: 'College of Science',
+        },
+        item: {
+          itemKind: 'APPARATUS',
+          itemId: apparatusId,
+          unitId: groupId,
+          code: 'CA-0300',
+          catalogCode: 'APPG-0300',
+          name: 'Monthly Frequency Beakers',
+          quantity: 3,
+          returnedQuantity: 1,
+          conditionBefore: 'GOOD',
+        },
+        borrowedAt: new Date(year, month - 1, 10, 10, 0, 0),
+        expectedReturnAt: new Date(year, month - 1, 12, 10, 0, 0),
+        status: 'ACTIVE',
+        processedBy: 'REP-ADMIN',
+      },
+    ]);
+  });
+
+  it('counts borrow transactions, not apparatus pieces', async () => {
+    const summary = await ReportService.monthlyItemSummary({
+      year,
+      month,
+      kind: 'APPARATUS',
+    });
+    const item = summary.items.find((row) => row.itemId === apparatusId);
+    expect(item).toBeDefined();
+    expect(item!.timesBorrowed).toBe(2);
+    expect(item!.weeklyCounts).toEqual([1, 1, 0, 0, 0]);
+    expect(item!.monthlyCounts[9]).toBe(2);
+    expect(item!.totalYearBorrows).toBe(2);
+    // Stock-state counters remain pieces: 3 borrowed less 1 returned = 2 out.
+    expect(item!.activeCount).toBe(2);
+    expect(item!.returnedCount).toBe(5);
+  });
+
+  it('carries transaction counts into the per-group export row', async () => {
+    const summary = await ReportService.monthlyItemSummary({
+      year,
+      month,
+      kind: 'APPARATUS',
+      includeUnits: true,
+    });
+    const item = summary.items.find((row) => row.itemId === apparatusId);
+    expect(item?.units).toHaveLength(1);
+    expect(item!.units![0].timesBorrowed).toBe(2);
+    expect(item!.units![0].weeklyCounts).toEqual([1, 1, 0, 0, 0]);
+  });
+
+  it('writes transaction counts and semester stock into the apparatus Excel rows', async () => {
+    const buf = await ReportService.monthlyItemSummaryExcel({
+      year,
+      month,
+      kind: 'APPARATUS',
+      semesterStart: '2026-02-01',
+      semesterEnd: '2026-02-28',
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as any);
+    const ws = wb.worksheets[0];
+
+    // The apparatus workbook keeps the same month row but adds a semester
+    // range line in the old spacer row; the table still starts at row 8/9.
+    const semesterLine = String(ws.getCell('A7').value);
+    expect(semesterLine).toContain('Start of Semester: February 1, 2026');
+    expect(semesterLine).toContain('End of Semester: February 28, 2026');
+
+    const headers = ws.getRow(8);
+    expect(headers.getCell(3).value).toBe('Week 1');
+    expect(headers.getCell(4).value).toBe('Week 2');
+    expect(headers.getCell(5).value).toBe('Week 3');
+    expect(headers.getCell(6).value).toBe('Week 4');
+    expect(headers.getCell(7).value).toBe('Week 5');
+    expect(headers.getCell(8).value).toBe('Total Monthly Usage');
+    // Semester stock sits immediately before Remarks.
+    expect(headers.getCell(9).value).toBe('Start of Sem');
+    expect(headers.getCell(10).value).toBe('End of Sem');
+    expect(headers.getCell(11).value).toBe('Remarks');
+
+    const findRow = (code: string) => {
+      for (let rowNumber = 9; rowNumber <= ws.rowCount; rowNumber += 1) {
+        if (ws.getRow(rowNumber).getCell(1).value === code) return ws.getRow(rowNumber);
+      }
+      return null;
+    };
+
+    const target = findRow('CA-0300');
+    expect(target).not.toBeNull();
+    const targetRowNumber = target!.number;
+    expect(target!.getCell(3).value).toBe(1);
+    expect(target!.getCell(4).value).toBe(1);
+    expect(target!.getCell(5).value).toBe(0);
+    expect(target!.getCell(6).value).toBe(0);
+    expect(target!.getCell(7).value).toBe(0);
+    const total = target!.getCell(8).value as any;
+    expect(total.formula).toBe(`SUM(C${targetRowNumber}:G${targetRowNumber})`);
+    expect(total.result).toBe(2);
+    expect(target!.getCell(9).value).toBe(0);
+    expect(target!.getCell(10).value).toBe(0);
+
+    // CA-0100 comes from the semester describe above and has real opening and
+    // closing movements, so the semester columns are not just blanks.
+    const semesterTarget = findRow('CA-0100');
+    expect(semesterTarget).not.toBeNull();
+    expect(semesterTarget!.getCell(9).value).toBe(10);
+    expect(semesterTarget!.getCell(10).value).toBe(9);
+  });
+
+  it('serves the apparatus Excel with semester columns over the API', async () => {
+    const res = await auth(
+      request(app)
+        .get('/api/reports/monthly-items/excel')
+        .query({
+          year,
+          month,
+          kind: 'APPARATUS',
+          semesterStart: '2026-02-01',
+          semesterEnd: '2026-02-28',
+        }),
+    )
+      .buffer(true)
+      .parse((response, callback) => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => chunks.push(chunk));
+        response.on('end', () => callback(null, Buffer.concat(chunks)));
+      });
+
+    expect(res.status).toBe(200);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(res.body as any);
+    const ws = wb.worksheets[0];
+    expect(ws.getRow(8).getCell(9).value).toBe('Start of Sem');
+    expect(ws.getRow(8).getCell(10).value).toBe('End of Sem');
+    expect(ws.getRow(8).getCell(11).value).toBe('Remarks');
+    const semesterLine = String(ws.getCell('A7').value);
+    expect(semesterLine).toContain('February 1, 2026');
+    expect(semesterLine).toContain('February 28, 2026');
+  });
+
+  it('rejects an inverted semester range', async () => {
+    const res = await auth(
+      request(app)
+        .get('/api/reports/monthly-items/excel')
+        .query({
+          year,
+          month,
+          kind: 'APPARATUS',
+          semesterStart: '2026-02-28',
+          semesterEnd: '2026-02-01',
+        }),
+    );
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 });

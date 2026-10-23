@@ -1,5 +1,5 @@
-// Only unit codes are scannable: EQ-####, category-prefixed apparatus codes
-// (BA-0001, CA-0001), and the legacy APP-#### series. The server owns the same
+// Only item/group codes are scannable: EQ-####, category-prefixed apparatus
+// group codes (BA-0001, CA-0001), and the legacy APP-#### series. The server owns the same
 // contract in server/src/utils/ids.ts, but the client needs to recognise a
 // completed scan before the scanner's Enter/Tab terminator arrives.
 const UNIT_CODE_RE = /^(APP|[A-Z]{2})-\d{4}$/;

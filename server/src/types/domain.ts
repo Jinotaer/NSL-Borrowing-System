@@ -2,10 +2,10 @@
 export type Role = 'ADMIN' | 'STAFF';
 
 /**
- * How an apparatus catalog is tracked. INDIVIDUAL mints one coded unit per
- * physical piece. QUANTITY tracks a stock balance instead of per-unit codes and
- * is not implemented yet: the picker offers it disabled rather than letting
- * staff register stock the borrowing flow cannot express.
+ * How a registry line is tracked. INDIVIDUAL keeps one coded unit per physical
+ * piece (equipment). QUANTITY keeps one group barcode and a stock balance
+ * (apparatus). Apparatus is always QUANTITY; INDIVIDUAL remains readable for
+ * legacy records.
  */
 export type TrackingType = 'INDIVIDUAL' | 'QUANTITY';
 export const TRACKING_TYPES: TrackingType[] = ['INDIVIDUAL', 'QUANTITY'];
@@ -17,8 +17,8 @@ export type UnitStatus =
   | 'LOST'
   | 'RETIRED';
 export type Condition = 'GOOD' | 'FAIR' | 'DAMAGED' | 'MISSING';
-// One BorrowingTransaction is exactly one physical item, so it can only be
-// active, settled, or cancelled. Partial returns belong to the batch rollup.
+// A transaction covers one equipment unit or an apparatus quantity and stays
+// active until all its pieces are returned. The batch supplies the rollup.
 export type TxnStatus = 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
 export type BatchStatus = 'ACTIVE' | 'PARTIALLY_RETURNED' | 'COMPLETED' | 'CANCELLED';
 export type BorrowerType = 'STUDENT' | 'FACULTY';
@@ -34,6 +34,8 @@ export interface BorrowerSnapshot {
   yearLevel?: string;
   college: string;
   instructor?: string;
+  /** Faculty only; students keep course/yearLevel. */
+  department?: string;
 }
 
 declare global {

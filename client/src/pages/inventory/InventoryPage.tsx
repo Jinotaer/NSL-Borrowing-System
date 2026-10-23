@@ -408,7 +408,7 @@ export function InventoryPage() {
         )}
 
         {list.isPending ? (
-          <div className="p-4"><TableSkeleton cols={8} rows={6} /></div>
+          <div className="p-4"><TableSkeleton cols={kind === 'APPARATUS' ? 8 : 7} rows={6} /></div>
         ) : list.isError ? (
           <div className="p-4">
             <ErrorBanner message={`Cannot load ${meta.plural.toLowerCase()} from the local service.`} onRetry={() => list.refetch()} />

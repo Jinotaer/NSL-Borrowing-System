@@ -7,7 +7,7 @@ import {
   newId,
   normalizeCategoryPrefix,
 } from '../utils/ids';
-import { ApparatusCategoryDoc, DEFAULT_CATEGORY_NAMES } from '../models/ApparatusCategory';
+import { ApparatusCategoryDoc, DEFAULT_CATEGORY_NAMES, LEGACY_OTHER_CATEGORY } from '../models/ApparatusCategory';
 import { AuditService } from './AuditService';
 
 export interface CreateCategoryInput {
@@ -219,14 +219,14 @@ export const ApparatusCategoryService = {
     return ensurePrefix(cat);
   },
 
-  /** Idempotent: seeds defaults and fills prefixes on a pre-prefix database. */
+  /** Idempotent: seeds defaults, fills prefixes and retires the legacy "Other" row. */
   async ensureSeeded() {
     const existing = await ApparatusCategoryRepository.list({});
     if (existing.length === 0) {
       for (const c of DEFAULT_CATEGORY_NAMES) {
         await ApparatusCategoryRepository.create({ categoryId: newId(), ...c, active: true });
       }
-      return { seeded: true, count: DEFAULT_CATEGORY_NAMES.length, backfilled: 0 };
+      return { seeded: true, count: DEFAULT_CATEGORY_NAMES.length, backfilled: 0, retired: 0 };
     }
 
     // Give the seeded disciplines their documented prefixes first. Without this,
@@ -247,7 +247,24 @@ export const ApparatusCategoryService = {
         backfilled += 1;
       }
     }
-    return { seeded: false, count: existing.length, backfilled };
+
+    // Retire, never delete: apparatus already filed under "Other" must keep
+    // resolving (editing and restocking a catalog accepts a retired category),
+    // but the registration picker no longer offers it.
+    const legacyOther = ordered.find(
+      (c) =>
+        c.active
+        && String(c.name).trim().toLowerCase() === LEGACY_OTHER_CATEGORY.name.toLowerCase()
+        && String(c.codePrefix ?? '').trim().toUpperCase() === LEGACY_OTHER_CATEGORY.codePrefix,
+    );
+    let retired = 0;
+    if (legacyOther) {
+      legacyOther.active = false;
+      await legacyOther.save();
+      retired = 1;
+    }
+
+    return { seeded: false, count: existing.length, backfilled, retired };
   },
 
   /**
@@ -267,7 +284,18 @@ export const ApparatusCategoryService = {
       );
     }
     const existing = await ApparatusCategoryRepository.findByName(wanted);
-    if (existing) return ensurePrefix(existing);
+    if (existing) {
+      // A retired row (the legacy "Other" catch-all) is not a valid target: it
+      // would silently put new stock back into a category the picker dropped.
+      if (!existing.active) {
+        throw new AppError(
+          ErrorCodes.APPARATUS_CATEGORY_INVALID,
+          `"${existing.name}" is retired. Choose a different category name.`,
+          400,
+        );
+      }
+      return ensurePrefix(existing);
+    }
     try {
       return await this.create({ name: wanted, codePrefix }, actorId);
     } catch (e: any) {

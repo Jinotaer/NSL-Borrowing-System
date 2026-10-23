@@ -9,11 +9,11 @@ export const newId = () => uuidv4();
 // Code series, two registries plus borrowing:
 //
 //   EQ-0001      equipment UNIT       one physical instrument/machine
-//   BA-0001      apparatus UNIT       category prefix + sequence
-//   APP-0001     apparatus UNIT       legacy pre-category code
+//   BA-0001      apparatus GROUP      category prefix + quantity balance
+//   APP-0001     apparatus GROUP      legacy pre-category code
 //   EQG-0001     equipment CATALOG    a named batch of identical units
-//   APPG-0001    apparatus CATALOG    a named batch of identical units
-//   TXN-00001    borrow TRANSACTION   exactly one physical item out on loan
+//   APPG-0001    apparatus CATALOG    one catalog owning one apparatus group
+//   TXN-00001    borrow TRANSACTION   one equipment unit or apparatus quantity
 //   BRW-00001    borrow BATCH         one borrow action, grouping TXNs
 //
 // Apparatus units use the category's two-letter prefix (BA, CA, PA, GL) and a

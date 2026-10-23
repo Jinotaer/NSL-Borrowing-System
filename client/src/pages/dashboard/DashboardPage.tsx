@@ -260,7 +260,7 @@ export function DashboardPage() {
                 {overview.data?.borrowedItems ?? 0}
               </p>
               <p className="text-xs text-slate-500 font-medium">
-                Active: {active.data?.length ?? 0}
+                Active loans: {active.data?.length ?? 0}
               </p>
             </div>
           </div>
@@ -526,7 +526,7 @@ export function DashboardPage() {
               <div className="text-right">
                 <p className="text-xs font-medium text-slate-500">Active now</p>
                 <p className="text-xs font-semibold text-slate-700">
-                  <span className="font-bold text-[#0F5C6E]">{active.data?.length ?? 0}</span> items on loan
+                  <span className="font-bold text-[#0F5C6E]">{overview.data?.borrowedItems ?? 0}</span> pieces on loan
                 </p>
               </div>
             </div>
@@ -723,8 +723,14 @@ export function DashboardPage() {
                         </span>
                         <span className="block truncate text-xs text-slate-500">
                           {t.borrower.borrowerType === 'STUDENT' ? 'Student' : 'Faculty'}
-                          {t.borrower.course && <> &middot; {t.borrower.course}</>}
-                          {t.borrower.yearLevel && <> ({t.borrower.yearLevel})</>}
+                          {t.borrower.borrowerType === 'FACULTY'
+                            ? t.borrower.department && <> &middot; {t.borrower.department}</>
+                            : (
+                              <>
+                                {t.borrower.course && <> &middot; {t.borrower.course}</>}
+                                {t.borrower.yearLevel && <> ({t.borrower.yearLevel})</>}
+                              </>
+                            )}
                         </span>
                       </td>
 
@@ -740,6 +746,7 @@ export function DashboardPage() {
                         </span>
                         <span className="mt-0.5 block font-mono text-[11px] text-slate-500 tnum">
                           {item.code}
+                          {item.quantity > 1 ? ` · x${item.quantity}` : ''}
                         </span>
                       </td>
 

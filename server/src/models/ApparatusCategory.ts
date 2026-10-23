@@ -70,17 +70,23 @@ export const ApparatusCategoryModel =
 // into one list would make the category meaningless, so this seeds disciplines
 // only.
 //
-// "Other" is the escape hatch: the registration form always offers it, and
-// picking it turns a text box on. The typed name is then resolved against this
-// collection, creating the row on first use, so the vocabulary still ends up as
-// real rows with real ids rather than as free text in the apparatus document.
+// There is deliberately no seeded catch-all: "Other" is not a discipline, and a
+// category that means "anything" makes the vocabulary meaningless. Staff who
+// need a new discipline use the "Other…" box in the picker, which resolves the
+// typed name into a real row with real id.
 export const DEFAULT_CATEGORY_NAMES: { name: string; codePrefix: string; description: string }[] = [
   { name: 'Chemistry', codePrefix: 'CA', description: 'Reagents, titrations, general wet chemistry.' },
   { name: 'Biology', codePrefix: 'BA', description: 'Specimen handling, cultures, life-science work.' },
   { name: 'Physics', codePrefix: 'PA', description: 'Measurement, optics, mechanics and electronics.' },
   { name: 'General Laboratory', codePrefix: 'GL', description: 'Shared stock not tied to one discipline.' },
-  { name: 'Other', codePrefix: 'OT', description: 'Anything the discipline list does not cover. Refine the name below when registering.' },
 ];
+
+/**
+ * Catch-all the seed used to create before the picker dropped it. Retired on
+ * boot instead of deleted: apparatus already filed under it keeps a resolvable
+ * category, while new registrations can no longer choose it.
+ */
+export const LEGACY_OTHER_CATEGORY = { name: 'Other', codePrefix: 'OT' } as const;
 
 /**
  * Sentinel the client sends when staff pick "Other". It is never persisted as a

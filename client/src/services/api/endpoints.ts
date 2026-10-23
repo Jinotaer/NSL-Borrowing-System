@@ -183,12 +183,19 @@ export interface MonthlyItemReportItem {
   code: string;
   name: string;
   totalUnits: number;
+  /** Borrow transactions in the selected month, not pieces. */
   timesBorrowed: number;
+  /** Pieces still out on loan. */
   activeCount: number;
+  /** Pieces returned on completed transactions. */
   returnedCount: number;
+  /** Pieces still out past their expected return date. */
   overdueCount: number;
+  /** Borrow transactions per calendar month. */
   monthlyCounts: number[];
+  /** Borrow transactions per week-of-month bucket. */
   weeklyCounts: [number, number, number, number, number];
+  /** Borrow transactions in the selected year. */
   totalYearBorrows: number;
 }
 
@@ -204,41 +211,6 @@ export interface MonthlyItemReport {
   items: MonthlyItemReportItem[];
 }
 
-export interface SemesterReportItem {
-  itemKind: 'APPARATUS';
-  itemId: string;
-  unitId: string;
-  code: string;
-  catalogCode: string;
-  name: string;
-  category: string;
-  startQuantity: number;
-  endQuantity: number;
-  startAvailable: number;
-  endAvailable: number;
-  currentQuantity: number;
-  borrowedQuantity: number;
-  returnedQuantity: number;
-  damagedQuantity: number;
-  missingQuantity: number;
-  periodCounts: number[];
-  status: string;
-}
-
-export interface SemesterItemReport {
-  start: string;
-  end: string;
-  periodLabels: string[];
-  totalGroups: number;
-  totalStart: number;
-  totalEnd: number;
-  totalBorrowed: number;
-  totalReturned: number;
-  totalDamaged: number;
-  totalMissing: number;
-  items: SemesterReportItem[];
-}
-
 export const reportApi = {
   summary: () =>
     unwrap<{ totalEquipment: number; totalApparatus: number; activeTransactions: number; overdueTransactions: number }>(
@@ -251,9 +223,14 @@ export const reportApi = {
   overdue: () => unwrap<BorrowingTransaction[]>(apiClient.get('/reports/overdue')),
   monthlyItems: (params: { year: number; month: number; kind?: string; search?: string }) =>
     unwrap<MonthlyItemReport>(apiClient.get('/reports/monthly-items', { params })),
-  semesterItems: (params: { start: string; end: string; search?: string }) =>
-    unwrap<SemesterItemReport>(apiClient.get('/reports/semester-items', { params })),
-  downloadMonthlyExcel: (params: { year: number; month: number; kind?: string; reviewedBy?: string }) =>
+  downloadMonthlyExcel: (params: {
+    year: number;
+    month: number;
+    kind?: string;
+    semesterStart?: string;
+    semesterEnd?: string;
+    reviewedBy?: string;
+  }) =>
     apiClient
       .get('/reports/monthly-items/excel', { params, responseType: 'blob' })
       .then((r) => new Blob([r.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })),

@@ -31,8 +31,9 @@ export const ApparatusRepository = {
   count(filter: Record<string, unknown>) {
     return ApparatusModel.countDocuments(filter).exec();
   },
-  // Physical pieces, not catalog rows. Missing pieces stay in the balance until
-  // staff write them off, so this counts every bucket.
+  // Physical pieces on hand, not catalog rows. Missing pieces are tracked for
+  // reporting but no longer exist in the group, so they are excluded here just
+  // like `totalQuantity()` does.
   countUnits(filter: Record<string, unknown>) {
     return ApparatusModel.aggregate<{ total: number }>([
       { $match: filter },
@@ -45,7 +46,6 @@ export const ApparatusRepository = {
               { $ifNull: [`$${Q}.borrowed`, 0] },
               { $ifNull: [`$${Q}.damaged`, 0] },
               { $ifNull: [`$${Q}.maintenance`, 0] },
-              { $ifNull: [`$${Q}.missing`, 0] },
               { $ifNull: [`$${Q}.retired`, 0] },
             ],
           },

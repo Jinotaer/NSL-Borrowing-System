@@ -21,6 +21,7 @@ interface BorrowInput {
     yearLevel?: string;
     college: string;
     instructor?: string;
+    department?: string;
   };
   // Equipment lines point at one unit. Apparatus lines point at the catalog and
   // its one group, plus the number of pieces the student takes. Each line becomes
@@ -174,6 +175,7 @@ export const BorrowingService = {
               quantityDelta: movementDelta,
               fromBucket: 'available',
               toBucket: 'borrowed',
+              transactionId: transactionIds[index],
               reason: 'Borrow',
               performedBy: processedBy,
               timestamp: borrowedAt,
@@ -264,22 +266,26 @@ export const BorrowingService = {
     const item = await BarcodeService.lookup(code);
     const unitId = item.kind === 'EQUIPMENT' ? item.equipment.unitId : item.apparatus.unitId;
     const active = await BorrowingRepository.findActiveByUnit(unitId);
-    const latest = active ?? (await BorrowingRepository.findLatestByUnit(unitId));
+    const latest = active[0] ?? (await BorrowingRepository.findLatestByUnit(unitId));
+    const view = (txn: any) => ({
+      transactionId: txn.transactionId,
+      status: txn.status,
+      returnedAt: txn.returnedAt ?? null,
+      borrowedAt: txn.borrowedAt ?? null,
+      expectedReturnAt: txn.expectedReturnAt ?? null,
+      borrowerName: txn.borrower?.fullName ?? null,
+      borrowerId: txn.borrower?.studentId ?? null,
+      quantity: txn.item?.quantity ?? 1,
+      returnedQuantity: txn.item?.returnedQuantity ?? 0,
+      remainingQuantity: Math.max(
+        0,
+        (txn.item?.quantity ?? 1) - (txn.item?.returnedQuantity ?? 0),
+      ),
+    });
     return {
       item,
-      latestTransaction: latest
-        ? {
-            transactionId: latest.transactionId,
-            status: latest.status,
-            returnedAt: latest.returnedAt ?? null,
-            quantity: latest.item?.quantity ?? 1,
-            returnedQuantity: latest.item?.returnedQuantity ?? 0,
-            remainingQuantity: Math.max(
-              0,
-              (latest.item?.quantity ?? 1) - (latest.item?.returnedQuantity ?? 0),
-            ),
-          }
-        : null,
+      latestTransaction: latest ? view(latest) : null,
+      activeTransactions: active.map(view),
     };
   },
 

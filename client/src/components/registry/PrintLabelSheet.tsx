@@ -63,7 +63,7 @@ export function PrintLabelSheet({
             Barcode label sheet · {items.length} {items.length === 1 ? 'label' : 'labels'}
           </h2>
           <p className="text-xs text-slate-500">
-            Stick each label on the item it identifies. Scanning it opens that item.
+            Stick each label on the item or container it identifies. Scanning it opens that record.
           </p>
         </div>
         <div className="flex items-center gap-2">

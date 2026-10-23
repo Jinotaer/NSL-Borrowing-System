@@ -11,7 +11,6 @@ import { Button } from '../../components/ui/controls';
 import { TableSkeleton, EmptyState } from '../../components/ui/states';
 import { Pagination } from '../../components/ui/Pagination';
 import { ExportSummaryDialog } from '../../components/reports/ExportSummaryDialog';
-import { SemesterReportCard } from '../../components/reports/SemesterReportCard';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -350,28 +349,58 @@ export function ReportsPage() {
                     {sortButton('totalUnits', 'Units', 'right')}
                   </th>
 
-                  <th scope="col" aria-sort={ariaSort('w1')} className="px-2 py-4 text-center" title="Week 1: Days 1-7">
+                  <th
+                    scope="col"
+                    aria-sort={ariaSort('w1')}
+                    className="px-2 py-4 text-center"
+                    title="Week 1: Days 1-7. Number of borrow transactions."
+                  >
                     {sortButton('w1', 'W1', 'center')}
                   </th>
 
-                  <th scope="col" aria-sort={ariaSort('w2')} className="px-2 py-4 text-center" title="Week 2: Days 8-14">
+                  <th
+                    scope="col"
+                    aria-sort={ariaSort('w2')}
+                    className="px-2 py-4 text-center"
+                    title="Week 2: Days 8-14. Number of borrow transactions."
+                  >
                     {sortButton('w2', 'W2', 'center')}
                   </th>
 
-                  <th scope="col" aria-sort={ariaSort('w3')} className="px-2 py-4 text-center" title="Week 3: Days 15-21">
+                  <th
+                    scope="col"
+                    aria-sort={ariaSort('w3')}
+                    className="px-2 py-4 text-center"
+                    title="Week 3: Days 15-21. Number of borrow transactions."
+                  >
                     {sortButton('w3', 'W3', 'center')}
                   </th>
 
-                  <th scope="col" aria-sort={ariaSort('w4')} className="px-2 py-4 text-center" title="Week 4: Days 22-28">
+                  <th
+                    scope="col"
+                    aria-sort={ariaSort('w4')}
+                    className="px-2 py-4 text-center"
+                    title="Week 4: Days 22-28. Number of borrow transactions."
+                  >
                     {sortButton('w4', 'W4', 'center')}
                   </th>
 
-                  <th scope="col" aria-sort={ariaSort('w5')} className="px-2 py-4 text-center" title="Week 5: Days 29+">
+                  <th
+                    scope="col"
+                    aria-sort={ariaSort('w5')}
+                    className="px-2 py-4 text-center"
+                    title="Week 5: Days 29-end. Number of borrow transactions."
+                  >
                     {sortButton('w5', 'W5', 'center')}
                   </th>
 
-                  <th scope="col" aria-sort={ariaSort('timesBorrowed')} className="py-4 pl-3 pr-5 text-center">
-                    {sortButton('timesBorrowed', 'Total Usage', 'center')}
+                  <th
+                    scope="col"
+                    aria-sort={ariaSort('timesBorrowed')}
+                    className="py-4 pl-3 pr-5 text-center"
+                    title="Number of borrow transactions. For apparatus, one borrow of multiple pieces counts once."
+                  >
+                    {sortButton('timesBorrowed', 'Times Borrowed', 'center')}
                   </th>
                 </tr>
               </thead>
@@ -458,9 +487,10 @@ export function ReportsPage() {
                         )}
                       </td>
 
-                      {/* Times Borrowed / Total Monthly Usage */}
+                      {/* Borrow transactions; apparatus pieces are not multiplied. */}
                       <td className="whitespace-nowrap py-4 pl-3 pr-5 text-center">
                         <span
+                          title="Number of borrow transactions"
                           className={`inline-flex min-w-8 items-center justify-center rounded-full px-2.5 py-1 text-xs font-bold tnum ${
                             item.timesBorrowed > 0
                               ? 'bg-[#0F5C6E]/10 text-[#0F5C6E]'
@@ -491,8 +521,6 @@ export function ReportsPage() {
           pageSizeOptions={[10, 25, 50]}
         />
       </div>
-
-      <SemesterReportCard />
 
       {exportModalOpen && (
         <ExportSummaryDialog

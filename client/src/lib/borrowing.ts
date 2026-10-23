@@ -14,7 +14,7 @@ export function isTransactionSettled(transaction: TxnState | null | undefined): 
   return transaction.status === 'COMPLETED' || transaction.status === 'CANCELLED';
 }
 
-/** Only an active item transaction may be handed back. */
+/** Only an active registry transaction may be handed back. */
 export function canProcessReturn(transaction: TxnState | null | undefined): boolean {
   return !!transaction && transaction.status === 'ACTIVE';
 }

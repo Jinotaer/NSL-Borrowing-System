@@ -42,6 +42,16 @@ export const borrowerSchema = z.object({
   yearLevel: z.string().optional(),
   college: z.string().min(2, 'College is required'),
   instructor: z.string().optional(),
+  // Faculty have no course/year/instructor; their academic unit is a department.
+  department: z.string().max(120, 'Maximum 120 characters').optional(),
+}).superRefine((v, ctx) => {
+  if (v.borrowerType === 'FACULTY' && !v.department?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['department'],
+      message: 'Department is required',
+    });
+  }
 });
 export type BorrowerInput = z.infer<typeof borrowerSchema>;
 

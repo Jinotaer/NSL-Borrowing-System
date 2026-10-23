@@ -169,6 +169,7 @@ describe('apparatus groups and opening verification', () => {
     const before = await lookup(created.group.code);
     expect(before.status).toBe(200);
     expect(before.body.data.borrowable).toBe(false);
+    expect(before.body.data.apparatus.status).toBe('PENDING_VERIFICATION');
     expect(before.body.data.apparatus.availableQuantity).toBe(0);
 
     const verified = await verifyOpening(created.apparatusId);
@@ -177,10 +178,12 @@ describe('apparatus groups and opening verification', () => {
 
     const after = await lookup(created.group.code);
     expect(after.body.data.borrowable).toBe(true);
+    expect(after.body.data.apparatus.status).toBe('AVAILABLE');
     expect(after.body.data.apparatus.availableQuantity).toBe(3);
     expect(after.body.data.apparatus.totalQuantity).toBe(3);
 
     const row = await inventoryRow('APPARATUS', created.group.groupId);
+    expect(row.status).toBe('AVAILABLE');
     expect(row.availableQuantity).toBe(3);
     expect(row.totalQuantity).toBe(3);
     expect(row.openingVerified).toBe(true);
@@ -193,6 +196,7 @@ describe('apparatus groups and opening verification', () => {
       pending: 0, available: 0, damaged: 2,
     });
     const scan = await lookup(damaged.group.code);
+    expect(scan.body.data.apparatus.status).toBe('DAMAGED');
     expect(scan.body.data.borrowable).toBe(false);
     expect(scan.body.data.apparatus.availableQuantity).toBe(0);
   });
@@ -237,6 +241,22 @@ describe('apparatus groups and opening verification', () => {
 
     const verified = await verifyOpening(created.apparatusId);
     expect(verified.group.quantities).toMatchObject({ pending: 0, available: 5 });
+  });
+
+  test('a damaged or missing restock still waits for opening verification', async () => {
+    const created = await createApparatus('Unverified Condition Group', 2, 'Chemistry');
+    const added = await asStaff(
+      request(app).post(`/api/apparatus/${created.apparatusId}/units`),
+    ).send({ count: 1, condition: 'MISSING' });
+    expect(added.status).toBe(201);
+    expect(added.body.data.group.quantities).toMatchObject({
+      pending: 3, available: 0, damaged: 0, missing: 0,
+    });
+
+    const verified = await verifyOpening(created.apparatusId, 'DAMAGED');
+    expect(verified.group.quantities).toMatchObject({
+      pending: 0, available: 0, damaged: 3, missing: 0,
+    });
   });
 
   test('movement history records the opening balance and verification transfer', async () => {
@@ -595,15 +615,42 @@ describe('barcode resolver and filters', () => {
 
   test('the seeded vocabulary has stable category prefixes', async () => {
     const seeded = await ApparatusCategoryModel.find({
-      name: { $in: ['Biology', 'Chemistry', 'Physics', 'General Laboratory', 'Other'] },
+      name: { $in: ['Biology', 'Chemistry', 'Physics', 'General Laboratory'] },
     }).lean();
     const prefixes = Object.fromEntries(seeded.map((c: any) => [c.name, c.codePrefix]));
-    expect(prefixes).toMatchObject({
+    expect(prefixes).toEqual({
       Biology: 'BA',
       Chemistry: 'CA',
       Physics: 'PA',
       'General Laboratory': 'GL',
-      Other: 'OT',
     });
+  });
+
+  test('the legacy Other category is retired rather than offered', async () => {
+    // A pre-existing database still carries the seeded catch-all.
+    await ApparatusCategoryModel.create({
+      categoryId: newId(),
+      name: 'Other',
+      codePrefix: 'OT',
+      active: true,
+    });
+    const result = await ApparatusCategoryService.ensureSeeded();
+    expect(result.retired).toBe(1);
+
+    const live = await asStaff(request(app).get('/api/apparatus-categories'));
+    expect(live.body.data.some((c: any) => c.name === 'Other')).toBe(false);
+
+    const all = await asStaff(request(app).get('/api/apparatus-categories?includeInactive=true'));
+    expect(all.body.data.find((c: any) => c.name === 'Other').active).toBe(false);
+
+    // It cannot sneak back in through the "Other…" text box either.
+    const reused = await asStaff(request(app).post('/api/apparatus')).send({
+      name: 'Retired Other Group',
+      categoryId: 'OTHER',
+      otherCategory: 'Other',
+      initialQuantity: 1,
+    });
+    expect(reused.status).toBe(400);
+    expect(reused.body.error.code).toBe('APPARATUS_CATEGORY_INVALID');
   });
 });

@@ -142,8 +142,14 @@ export function BorrowingsTable({ rows, sortField, sortOrder, onSort, onOpen }: 
                   </span>
                   <span className="block text-xs text-slate-500">
                     {t.borrower.borrowerType === 'STUDENT' ? 'Student' : 'Faculty'}
-                    {t.borrower.course && <> · {t.borrower.course}</>}
-                    {t.borrower.yearLevel && <> ({t.borrower.yearLevel})</>}
+                    {t.borrower.borrowerType === 'FACULTY'
+                      ? t.borrower.department && <> · {t.borrower.department}</>
+                      : (
+                        <>
+                          {t.borrower.course && <> · {t.borrower.course}</>}
+                          {t.borrower.yearLevel && <> ({t.borrower.yearLevel})</>}
+                        </>
+                      )}
                   </span>
                 </td>
 

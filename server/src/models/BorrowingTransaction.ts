@@ -64,6 +64,7 @@ const txnSchema = new Schema<BorrowingTransactionDoc>(
       yearLevel: String,
       college: { type: String, required: true },
       instructor: String,
+      department: String,
     },
     item: { type: itemSchema, required: true },
     borrowedAt: { type: Date, default: Date.now, index: true },

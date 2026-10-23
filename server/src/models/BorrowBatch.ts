@@ -27,6 +27,7 @@ const batchSchema = new Schema<BorrowBatchDoc>(
       yearLevel: String,
       college: { type: String, required: true },
       instructor: String,
+      department: String,
     },
     borrowedAt: { type: Date, default: Date.now, index: true },
     expectedReturnAt: { type: Date, required: true, index: true },

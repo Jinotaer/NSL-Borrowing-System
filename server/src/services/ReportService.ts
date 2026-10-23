@@ -16,9 +16,9 @@ import path from 'path';
 
 // All reports aggregate from stored records -- no hardcoded values.
 export const ReportService = {
-  // Totals count physical items (units) rather than catalog rows -- the lab owns
-  // nine microscopes, not one "microscope" catalog. One BorrowingTransaction is
-  // one physical item, so counting active transactions counts items out.
+  // Totals count physical pieces rather than catalog rows -- the lab owns nine
+  // microscopes, not one "microscope" catalog. Missing apparatus is excluded:
+  // it is tracked for reporting but is no longer on hand.
   async summary() {
     const now = new Date();
     const [equipmentAgg, apparatusAgg, active, overdue] = await Promise.all([
@@ -37,7 +37,6 @@ export const ReportService = {
                 { $ifNull: ['$group.quantities.borrowed', 0] },
                 { $ifNull: ['$group.quantities.damaged', 0] },
                 { $ifNull: ['$group.quantities.maintenance', 0] },
-                { $ifNull: ['$group.quantities.missing', 0] },
                 { $ifNull: ['$group.quantities.retired', 0] },
               ],
             },
@@ -186,19 +185,27 @@ export const ReportService = {
     }).select('item borrowedAt status expectedReturnAt').lean();
 
     type ItemStats = {
+      /** Borrow transactions in the selected month, not pieces. */
       timesBorrowedInPeriod: number;
+      /** Pieces still out on loan. */
       activeCount: number;
+      /** Pieces returned on completed transactions. */
       returnedCount: number;
+      /** Pieces still out past their expected return date. */
       overdueCount: number;
+      /** Borrow transactions per calendar month. */
       monthlyCounts: number[];
+      /** Borrow transactions per week-of-month bucket. */
       weeklyCounts: [number, number, number, number, number];
+      /** Borrow transactions in the selected year. */
       totalYearBorrows: number;
     };
 
     const now = new Date();
-    // Per-unit stats: every borrowing transaction is one physical item, so the
-    // same counters that drive the catalog rollup can be kept per unit. The
-    // Excel export renders one row per unit (the template's "Unit Code").
+    // The per-unit breakdown mirrors the same counters when the Excel export
+    // asks for it: equipment rows are physical units, apparatus is one group
+    // row. Frequency counters count borrow transactions; stock-state counters
+    // (active/returned/overdue) count pieces.
     const unitStatsMap = new Map<string, ItemStats>();
     const statsMap = new Map<string, ItemStats>();
 
@@ -215,19 +222,22 @@ export const ReportService = {
     const bumpStats = (stat: ItemStats, t: any) => {
       const tDate = new Date(t.borrowedAt);
       const tMonth = tDate.getMonth() + 1; // 1..12
-      // Apparatus transactions carry a quantity; equipment is always one piece.
+      // Frequency is measured in borrow events, not pieces. An apparatus
+      // transaction can carry several pieces; counting its quantity here would
+      // make one borrow of five beakers look like five separate borrows.
+      // The stock-state counters below still use the piece quantity.
       const quantity = t.item?.quantity ?? 1;
-      stat.totalYearBorrows += quantity;
-      stat.monthlyCounts[tMonth - 1] += quantity;
+      stat.totalYearBorrows += 1;
+      stat.monthlyCounts[tMonth - 1] += 1;
 
       // In selected period?
       if (month && tMonth !== month) return;
 
-      stat.timesBorrowedInPeriod += quantity;
+      stat.timesBorrowedInPeriod += 1;
       const day = tDate.getDate();
       // 7-day blocks: Days 1-7 (W1), 8-14 (W2), 15-21 (W3), 22-28 (W4), 29+ (W5)
       const weekIdx = day <= 7 ? 0 : day <= 14 ? 1 : day <= 21 ? 2 : day <= 28 ? 3 : 4;
-      stat.weeklyCounts[weekIdx] += quantity;
+      stat.weeklyCounts[weekIdx] += 1;
 
       const returnedQuantity = t.item?.returnedQuantity ?? (t.status === 'COMPLETED' ? quantity : 0);
       if (t.status === 'ACTIVE') {
@@ -407,16 +417,23 @@ export const ReportService = {
     search?: string;
   }) {
     const now = new Date();
-    const start = params.start ? new Date(params.start) : new Date(now.getFullYear(), 0, 1);
-    const end = params.end ? new Date(params.end) : now;
+    const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
+    // A date-only value names a local calendar day, not a UTC instant. Parsing
+    // 'YYYY-MM-DD' with `new Date()` treats it as UTC midnight, which lands on
+    // the previous day in timezones behind UTC.
+    const parseDate = (value: string, endOfDay = false) => {
+      if (!dateOnly.test(value)) return new Date(value);
+      const [year, month, day] = value.split('-').map(Number);
+      return endOfDay
+        ? new Date(year, month - 1, day, 23, 59, 59, 999)
+        : new Date(year, month - 1, day);
+    };
+    const start = params.start ? parseDate(params.start) : new Date(now.getFullYear(), 0, 1);
+    const end = params.end ? parseDate(params.end, true) : now;
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
       throw new Error('Semester start and end must be valid dates');
     }
     if (end < start) throw new Error('Semester end must be after the start');
-    // A date-only end means the whole day.
-    if (params.end && /^\d{4}-\d{2}-\d{2}$/.test(params.end)) {
-      end.setHours(23, 59, 59, 999);
-    }
 
     const search = params.search?.trim().toLowerCase();
     const catalogs = await ApparatusModel.find({})
@@ -555,6 +572,8 @@ export const ReportService = {
     year?: number;
     month?: number;
     kind?: 'EQUIPMENT' | 'APPARATUS' | 'ALL';
+    semesterStart?: string;
+    semesterEnd?: string;
     preparedBy?: string;
     reviewedBy?: string;
   }): Promise<Buffer> {
@@ -564,6 +583,40 @@ export const ReportService = {
       kind: params.kind,
       includeUnits: true,
     });
+
+    const isApparatus = params.kind === 'APPARATUS';
+    const columnCount = isApparatus ? 11 : 9;
+    const lastColumn = String.fromCharCode(64 + columnCount); // I or K
+    const defaultSemesterRange = (year: number, month: number | null) => {
+      // The desktop app has no academic-calendar setting. These are the common
+      // BukSU terms; the export dialog sends explicit dates, so this fallback
+      // only matters for direct API callers.
+      if (!month) return { start: `${year}-01-01`, end: `${year}-12-31` };
+      if (month >= 8) return { start: `${year}-08-01`, end: `${year}-12-31` };
+      if (month <= 5) return { start: `${year}-01-01`, end: `${year}-05-31` };
+      return { start: `${year}-06-01`, end: `${year}-07-31` };
+    };
+    const fallbackSemester = defaultSemesterRange(data.year, data.month);
+    const semesterStart = params.semesterStart || fallbackSemester.start;
+    const semesterEnd = params.semesterEnd || fallbackSemester.end;
+    const semester = isApparatus
+      ? await this.semesterItemSummary({ start: semesterStart, end: semesterEnd })
+      : null;
+    const semesterByItem = new Map(
+      (semester?.items ?? []).map((item) => [item.itemId, item]),
+    );
+    const formatDisplayDate = (value: string) => {
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
+        ? new Date(`${value}T00:00:00`)
+        : new Date(value);
+      if (Number.isNaN(date.getTime())) return value;
+      return date.toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      });
+    };
+
     const wb = new ExcelJS.Workbook();
     const monthFullNames = [
       'January', 'February', 'March', 'April', 'May', 'June',
@@ -578,18 +631,48 @@ export const ReportService = {
       views: [{ showGridLines: true }],
     });
 
-    // Column definitions matching the BukSU template
-    ws.columns = [
-      { key: 'code', width: 16 },
-      { key: 'name', width: 38 },
-      { key: 'w1', width: 10 },
-      { key: 'w2', width: 10 },
-      { key: 'w3', width: 10 },
-      { key: 'w4', width: 10 },
-      { key: 'w5', width: 10 },
-      { key: 'total', width: 22 },
-      { key: 'remarks', width: 26 },
-    ];
+    if (isApparatus) {
+      ws.pageSetup.orientation = 'landscape';
+      ws.pageSetup.fitToPage = true;
+      ws.pageSetup.fitToWidth = 1;
+      ws.pageSetup.fitToHeight = 0;
+      ws.pageSetup.margins = {
+        left: 0.25,
+        right: 0.25,
+        top: 0.5,
+        bottom: 0.5,
+        header: 0.2,
+        footer: 0.2,
+      };
+    }
+
+    // Column definitions matching the BukSU template. Apparatus adds the
+    // semester opening and closing stock columns immediately before Remarks.
+    ws.columns = isApparatus
+      ? [
+          { key: 'code', width: 16 },
+          { key: 'name', width: 38 },
+          { key: 'w1', width: 10 },
+          { key: 'w2', width: 10 },
+          { key: 'w3', width: 10 },
+          { key: 'w4', width: 10 },
+          { key: 'w5', width: 10 },
+          { key: 'total', width: 22 },
+          { key: 'start', width: 14 },
+          { key: 'end', width: 14 },
+          { key: 'remarks', width: 26 },
+        ]
+      : [
+          { key: 'code', width: 16 },
+          { key: 'name', width: 38 },
+          { key: 'w1', width: 10 },
+          { key: 'w2', width: 10 },
+          { key: 'w3', width: 10 },
+          { key: 'w4', width: 10 },
+          { key: 'w5', width: 10 },
+          { key: 'total', width: 22 },
+          { key: 'remarks', width: 26 },
+        ];
 
     // Insert University Logo (left) and Department Emblem (right) if available
     const buksuSealPath = path.join(__dirname, '../assets/buksu_seal.png');
@@ -628,7 +711,7 @@ export const ReportService = {
           extension: 'png',
         });
         ws.addImage(rightImgId, {
-          tl: { col: 7.2, row: 0.15 },
+          tl: { col: isApparatus ? 9.2 : 7.2, row: 0.15 },
           ext: { width: 75, height: 75 },
         });
       } catch {
@@ -638,21 +721,21 @@ export const ReportService = {
 
     // Set Header Text (Rows 1 to 6)
     // Row 1: BUKIDNON STATE UNIVERSITY
-    ws.mergeCells('C1:G1');
+    ws.mergeCells(`C1:${isApparatus ? 'I' : 'G'}1`);
     const row1 = ws.getCell('C1');
     row1.value = 'BUKIDNON STATE UNIVERSITY';
     row1.font = { name: 'Arial', size: 13, bold: true, color: { argb: 'FF000000' } };
     row1.alignment = { horizontal: 'center', vertical: 'middle' };
 
     // Row 2: Malaybalay City, Bukidnon 8700
-    ws.mergeCells('C2:G2');
+    ws.mergeCells(`C2:${isApparatus ? 'I' : 'G'}2`);
     const row2 = ws.getCell('C2');
     row2.value = 'Malaybalay City, Bukidnon 8700';
     row2.font = { name: 'Arial', size: 10, color: { argb: 'FF000000' } };
     row2.alignment = { horizontal: 'center', vertical: 'middle' };
 
     // Row 3: Contact details
-    ws.mergeCells('C3:G3');
+    ws.mergeCells(`C3:${isApparatus ? 'I' : 'G'}3`);
     const row3 = ws.getCell('C3');
     row3.value = 'Tel (088) 813-5661 to 5663; Telefax (088) 813-2717, www.buksu.edu.ph';
     row3.font = { name: 'Arial', size: 9, color: { argb: 'FF000000' } };
@@ -662,7 +745,7 @@ export const ReportService = {
     ws.getRow(4).height = 10;
 
     // Row 5: Title
-    ws.mergeCells('A5:I5');
+    ws.mergeCells(`A5:${lastColumn}5`);
     const row5 = ws.getCell('A5');
     row5.value = 'Laboratory Usage Frequency Record';
     row5.font = { name: 'Times New Roman', size: 16, bold: true, color: { argb: 'FF000000' } };
@@ -670,34 +753,59 @@ export const ReportService = {
     ws.getRow(5).height = 24;
 
     // Row 6: Month
-    ws.mergeCells('A6:I6');
+    ws.mergeCells(`A6:${lastColumn}6`);
     const row6 = ws.getCell('A6');
     row6.value = `Month: ${monthName ? `${monthName} ${data.year}` : `Full Year ${data.year}`}`;
     row6.font = { name: 'Times New Roman', size: 12, bold: true, underline: true, color: { argb: 'FF000000' } };
     row6.alignment = { horizontal: 'center', vertical: 'middle' };
     ws.getRow(6).height = 20;
 
-    // Row 7: Blank spacer
-    ws.getRow(7).height = 10;
+    // Row 7: semester range for apparatus, blank spacer for equipment.
+    if (isApparatus) {
+      ws.mergeCells(`A7:${lastColumn}7`);
+      const semesterRow = ws.getCell('A7');
+      semesterRow.value =
+        `Start of Semester: ${formatDisplayDate(semesterStart)}` +
+        `     |     End of Semester: ${formatDisplayDate(semesterEnd)}`;
+      semesterRow.font = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FF000000' } };
+      semesterRow.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(7).height = 18;
+    } else {
+      ws.getRow(7).height = 10;
+    }
 
     // Row 8: Table Headers
     const headerRow = ws.getRow(8);
     headerRow.height = 28;
-    const headerTitles = [
-      'Unit Code',
-      'Item Descripton',
-      'Week 1',
-      'Week 2',
-      'Week 3',
-      'Week 4',
-      'Week 5',
-      'Total Monthly Usage',
-      'Remarks',
-    ];
+    const headerTitles = isApparatus
+      ? [
+          'Unit Code',
+          'Item Descripton',
+          'Week 1',
+          'Week 2',
+          'Week 3',
+          'Week 4',
+          'Week 5',
+          'Total Monthly Usage',
+          'Start of Sem',
+          'End of Sem',
+          'Remarks',
+        ]
+      : [
+          'Unit Code',
+          'Item Descripton',
+          'Week 1',
+          'Week 2',
+          'Week 3',
+          'Week 4',
+          'Week 5',
+          'Total Monthly Usage',
+          'Remarks',
+        ];
 
     headerRow.values = headerTitles;
 
-    for (let c = 1; c <= 9; c++) {
+    for (let c = 1; c <= columnCount; c++) {
       const cell = headerRow.getCell(c);
       cell.fill = {
         type: 'pattern',
@@ -712,7 +820,7 @@ export const ReportService = {
       };
       cell.alignment = {
         vertical: 'middle',
-        horizontal: c === 1 || c === 2 || c === 9 ? 'left' : 'center',
+        horizontal: c === 1 || c === 2 || c === columnCount ? 'left' : 'center',
       };
       cell.border = {
         top: { style: 'thin', color: { argb: 'FF000000' } },
@@ -728,9 +836,15 @@ export const ReportService = {
     const rows = data.items.flatMap((item) => {
       const units = item.units ?? [];
       if (!units.length) {
-        return [{ code: item.code, name: item.name, weeklyCounts: item.weeklyCounts }];
+        return [{
+          itemId: item.itemId,
+          code: item.code,
+          name: item.name,
+          weeklyCounts: item.weeklyCounts,
+        }];
       }
       return units.map((unit) => ({
+        itemId: item.itemId,
         code: unit.code,
         name: item.name,
         weeklyCounts: unit.weeklyCounts,
@@ -742,11 +856,21 @@ export const ReportService = {
       const dataRow = ws.getRow(currentRowIdx);
       dataRow.height = 22;
 
-      const w1 = item.weeklyCounts?.[0] ?? 0;
-      const w2 = item.weeklyCounts?.[1] ?? 0;
-      const w3 = item.weeklyCounts?.[2] ?? 0;
-      const w4 = item.weeklyCounts?.[3] ?? 0;
-      const w5 = item.weeklyCounts?.[4] ?? 0;
+      const weekly = [
+        item.weeklyCounts?.[0] ?? 0,
+        item.weeklyCounts?.[1] ?? 0,
+        item.weeklyCounts?.[2] ?? 0,
+        item.weeklyCounts?.[3] ?? 0,
+        item.weeklyCounts?.[4] ?? 0,
+      ];
+      const semesterRow = isApparatus ? semesterByItem.get(item.itemId) : undefined;
+      // Usage columns are identical in both workbooks; apparatus appends the
+      // semester opening/closing stock just before Remarks.
+      const firstWeekCol = 3;
+      const totalCol = 8;
+      const startCol = 9;
+      const endCol = 10;
+      const remarksCol = isApparatus ? 11 : 9;
 
       dataRow.getCell(1).value = item.code;
       dataRow.getCell(1).font = { name: 'Arial', size: 10, color: { argb: 'FF0563C1' }, underline: true };
@@ -756,40 +880,38 @@ export const ReportService = {
       dataRow.getCell(2).font = { name: 'Arial', size: 10, color: { argb: 'FF000000' } };
       dataRow.getCell(2).alignment = { vertical: 'middle', horizontal: 'left' };
 
-      dataRow.getCell(3).value = w1;
-      dataRow.getCell(3).font = { name: 'Arial', size: 10 };
-      dataRow.getCell(3).alignment = { vertical: 'middle', horizontal: 'center' };
+      if (isApparatus) {
+        dataRow.getCell(startCol).value = semesterRow?.startQuantity ?? 0;
+        dataRow.getCell(startCol).font = { name: 'Arial', size: 10, bold: true };
+        dataRow.getCell(startCol).alignment = { vertical: 'middle', horizontal: 'center' };
 
-      dataRow.getCell(4).value = w2;
-      dataRow.getCell(4).font = { name: 'Arial', size: 10 };
-      dataRow.getCell(4).alignment = { vertical: 'middle', horizontal: 'center' };
+        dataRow.getCell(endCol).value = semesterRow?.endQuantity ?? 0;
+        dataRow.getCell(endCol).font = { name: 'Arial', size: 10, bold: true };
+        dataRow.getCell(endCol).alignment = { vertical: 'middle', horizontal: 'center' };
+      }
 
-      dataRow.getCell(5).value = w3;
-      dataRow.getCell(5).font = { name: 'Arial', size: 10 };
-      dataRow.getCell(5).alignment = { vertical: 'middle', horizontal: 'center' };
+      for (let i = 0; i < 5; i++) {
+        const cell = dataRow.getCell(firstWeekCol + i);
+        cell.value = weekly[i];
+        cell.font = { name: 'Arial', size: 10 };
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      }
 
-      dataRow.getCell(6).value = w4;
-      dataRow.getCell(6).font = { name: 'Arial', size: 10 };
-      dataRow.getCell(6).alignment = { vertical: 'middle', horizontal: 'center' };
-
-      dataRow.getCell(7).value = w5;
-      dataRow.getCell(7).font = { name: 'Arial', size: 10 };
-      dataRow.getCell(7).alignment = { vertical: 'middle', horizontal: 'center' };
-
-      // Total Monthly Usage formula summing C through G for this row
-      dataRow.getCell(8).value = {
-        formula: `SUM(C${currentRowIdx}:G${currentRowIdx})`,
-        result: w1 + w2 + w3 + w4 + w5,
+      const firstWeekLetter = String.fromCharCode(64 + firstWeekCol);
+      const lastWeekLetter = String.fromCharCode(64 + firstWeekCol + 4);
+      dataRow.getCell(totalCol).value = {
+        formula: `SUM(${firstWeekLetter}${currentRowIdx}:${lastWeekLetter}${currentRowIdx})`,
+        result: weekly.reduce((sum, value) => sum + value, 0),
       };
-      dataRow.getCell(8).font = { name: 'Arial', size: 10, bold: true };
-      dataRow.getCell(8).alignment = { vertical: 'middle', horizontal: 'center' };
+      dataRow.getCell(totalCol).font = { name: 'Arial', size: 10, bold: true };
+      dataRow.getCell(totalCol).alignment = { vertical: 'middle', horizontal: 'center' };
 
-      dataRow.getCell(9).value = '';
-      dataRow.getCell(9).font = { name: 'Arial', size: 10 };
-      dataRow.getCell(9).alignment = { vertical: 'middle', horizontal: 'left' };
+      dataRow.getCell(remarksCol).value = '';
+      dataRow.getCell(remarksCol).font = { name: 'Arial', size: 10 };
+      dataRow.getCell(remarksCol).alignment = { vertical: 'middle', horizontal: 'left' };
 
-      // Border for all 9 cells in this data row
-      for (let c = 1; c <= 9; c++) {
+      // Border for all cells in this data row
+      for (let c = 1; c <= columnCount; c++) {
         dataRow.getCell(c).border = {
           top: { style: 'thin', color: { argb: 'FFCCCCCC' } },
           left: { style: 'thin', color: { argb: 'FFCCCCCC' } },
@@ -816,10 +938,17 @@ export const ReportService = {
     const signRow = ws.getRow(signRowIdx);
     signRow.height = 30;
 
-    // A | B-D | E-F | G-I  ->  label | line | label | line (58 chars each)
-    ws.mergeCells(`B${signRowIdx}:D${signRowIdx}`);
-    ws.mergeCells(`E${signRowIdx}:F${signRowIdx}`);
-    ws.mergeCells(`G${signRowIdx}:I${signRowIdx}`);
+    if (isApparatus) {
+      // A | B-E | F-G | H-K  ->  label | line | label | line
+      ws.mergeCells(`B${signRowIdx}:E${signRowIdx}`);
+      ws.mergeCells(`F${signRowIdx}:G${signRowIdx}`);
+      ws.mergeCells(`H${signRowIdx}:K${signRowIdx}`);
+    } else {
+      // A | B-D | E-F | G-I  ->  label | line | label | line (58 chars each)
+      ws.mergeCells(`B${signRowIdx}:D${signRowIdx}`);
+      ws.mergeCells(`E${signRowIdx}:F${signRowIdx}`);
+      ws.mergeCells(`G${signRowIdx}:I${signRowIdx}`);
+    }
 
     const preparedLabel = signRow.getCell(1);
     preparedLabel.value = 'Prepared by:';
@@ -830,18 +959,20 @@ export const ReportService = {
     preparedValue.value = params.preparedBy || '';
     preparedValue.font = valueFont;
     preparedValue.alignment = { vertical: 'middle', horizontal: 'center' };
-    for (let c = 2; c <= 4; c++) signRow.getCell(c).border = underline;
+    for (let c = 2; c <= (isApparatus ? 5 : 4); c++) signRow.getCell(c).border = underline;
 
-    const reviewedLabel = signRow.getCell(5);
+    const reviewedLabel = signRow.getCell(isApparatus ? 6 : 5);
     reviewedLabel.value = 'Reviewed by:';
     reviewedLabel.font = labelFont;
     reviewedLabel.alignment = { vertical: 'middle', horizontal: 'right' };
 
-    const reviewedValue = signRow.getCell(7);
+    const reviewedValue = signRow.getCell(isApparatus ? 8 : 7);
     reviewedValue.value = params.reviewedBy || '';
     reviewedValue.font = valueFont;
     reviewedValue.alignment = { vertical: 'middle', horizontal: 'center' };
-    for (let c = 7; c <= 9; c++) signRow.getCell(c).border = underline;
+    for (let c = isApparatus ? 8 : 7; c <= (isApparatus ? 11 : 9); c++) {
+      signRow.getCell(c).border = underline;
+    }
 
     return Buffer.from(await wb.xlsx.writeBuffer());
   },

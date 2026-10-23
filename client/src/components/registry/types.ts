@@ -3,7 +3,7 @@
 // all of the status styling lives here once.
 import { z } from 'zod';
 import { equipmentSchema, apparatusSchema, addUnitsSchema } from '../../schemas';
-import type { CatalogStatus, UnitStatus } from '../../types';
+import type { CatalogStatus, InventoryItem, UnitStatus } from '../../types';
 
 export type EqForm = z.infer<typeof equipmentSchema>;
 export type ApparatusForm = z.infer<typeof apparatusSchema>;
@@ -82,15 +82,49 @@ export function isLendable(row: {
   return (row.availableQuantity ?? 0) > 0 && row.openingVerified !== false;
 }
 
+/**
+ * The count that belongs to the status shown. `groupStatus()` rolls a group up
+ * to its worst bucket, so a DAMAGED pill counts damaged pieces, a LOST pill
+ * counts missing pieces, and pending stock is counted while it awaits
+ * verification. Equipment rows are one physical item, so their count is 1 and
+ * the status word already says it.
+ */
+export function statusCount(row: InventoryItem): number | undefined {
+  if (row.itemKind !== 'APPARATUS') return undefined;
+  switch (row.status) {
+    case 'PENDING_VERIFICATION':
+      return row.pendingQuantity ?? 0;
+    case 'DAMAGED':
+      return row.quantities?.damaged ?? 0;
+    case 'LOST':
+      return row.quantities?.missing ?? 0;
+    default:
+      return undefined;
+  }
+}
+
+/** Full condition breakdown for the pill tooltip, including buckets the rollup hides. */
+export function statusTitle(row: InventoryItem): string | undefined {
+  if (row.itemKind !== 'APPARATUS') return undefined;
+  const parts: string[] = [];
+  if ((row.pendingQuantity ?? 0) > 0) parts.push(`${row.pendingQuantity} pending`);
+  if ((row.quantities?.damaged ?? 0) > 0) parts.push(`${row.quantities.damaged} damaged`);
+  if ((row.quantities?.missing ?? 0) > 0) parts.push(`${row.quantities.missing} missing`);
+  return parts.length > 0 ? parts.join(' · ') : undefined;
+}
+
 /** Compact availability readout for a row: "9 of 12 available". */
 export function unitSummary(row: {
   totalQuantity?: number;
   availableQuantity?: number;
+  missingQuantity?: number;
   status?: CatalogStatus;
 }): string {
   const total = row.totalQuantity ?? 0;
-  if (total === 0) return 'No items yet';
+  const missing = row.missingQuantity ?? 0;
+  if (total === 0) return missing > 0 ? `${missing} missing` : 'No items yet';
   if (row.status === 'PENDING_VERIFICATION') return `${total} awaiting verification`;
+  if (missing > 0) return `${row.availableQuantity ?? 0} of ${total} · ${missing} missing`;
   return `${row.availableQuantity ?? 0} of ${total}`;
 }
 

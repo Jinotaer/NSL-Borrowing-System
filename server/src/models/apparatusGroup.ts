@@ -81,14 +81,20 @@ export type GroupStatus = UnitStatus | 'EMPTY' | 'PENDING_VERIFICATION';
  * was lost has no on-hand total but must still read as LOST, not blank.
  */
 export function groupStatus(q: Partial<QuantityBuckets> | undefined): GroupStatus {
-  const quantities = { ...emptyQuantities(), ...q };
-  if (quantities.missing > 0) return 'LOST';
-  if (totalQuantity(quantities) === 0) return 'EMPTY';
-  if (quantities.damaged > 0) return 'DAMAGED';
-  if (quantities.borrowed > 0) return 'BORROWED';
-  if (quantities.maintenance > 0) return 'MAINTENANCE';
-  if (quantities.retired > 0) return 'RETIRED';
-  if (quantities.pending > 0) return 'PENDING_VERIFICATION';
+  // Read bucket-by-bucket instead of spreading `q`. Callers pass
+  // `doc.group.quantities`, which is a Mongoose subdocument: spreading it copies
+  // internals ($__, _doc, ...) rather than the bucket paths, so every count read
+  // as zero and every populated group fell through to EMPTY ("No items yet").
+  const count = (bucket: QuantityBucket) => Number(q?.[bucket] ?? 0);
+  if (count('missing') > 0) return 'LOST';
+  if (QUANTITY_BUCKETS.every((bucket) => bucket === 'missing' || count(bucket) === 0)) {
+    return 'EMPTY';
+  }
+  if (count('damaged') > 0) return 'DAMAGED';
+  if (count('borrowed') > 0) return 'BORROWED';
+  if (count('maintenance') > 0) return 'MAINTENANCE';
+  if (count('retired') > 0) return 'RETIRED';
+  if (count('pending') > 0) return 'PENDING_VERIFICATION';
   return 'AVAILABLE';
 }
 

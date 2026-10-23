@@ -11,16 +11,20 @@ import { ErrorBanner, EmptyState } from '../../components/ui/states';
 import { BarcodeResultCard, BarcodeScanInput } from '../../components/barcode/BarcodeScan';
 import { TxnBadge } from '../../components/ui/Badge';
 import { canProcessReturn, isTransactionSettled, outstandingUnits } from '../../lib/borrowing';
-import type { BarcodeLookup, BorrowingTransaction, Condition, ReturnLookup } from '../../types';
+import type {
+  BarcodeLookup, BorrowingTransaction, Condition, ReturnLookup, ReturnTransactionView,
+} from '../../types';
 
-// One item in, one item back: a transaction covers a single physical object, so
-// the form asks only what happened to that object. The backend re-validates.
+// One barcode in, one return out. A transaction covers one equipment unit or an
+// apparatus quantity; a shared group can have several open loans, so a scan may
+// ask the desk which borrower is returning stock. The backend re-validates.
 export function ReturnsPage() {
   const params = useParams();
   const nav = useNavigate();
   const [txnId, setTxnId] = useState(params.transactionId ?? '');
   const [lookup, setLookup] = useState('');
   const [scanItem, setScanItem] = useState<BarcodeLookup | null>(null);
+  const [scanLoans, setScanLoans] = useState<ReturnTransactionView[]>([]);
   const [scanMessage, setScanMessage] = useState('');
   const [focusSignal, setFocusSignal] = useState(0);
   const [conditionAfter, setConditionAfter] = useState<Condition>('GOOD');
@@ -43,6 +47,7 @@ export function ReturnsPage() {
     setTxnId(fromRoute);
     setLookup('');
     setScanItem(null);
+    setScanLoans([]);
     setScanMessage('');
     setDone(false);
     setError('');
@@ -109,6 +114,17 @@ export function ReturnsPage() {
   const handleScan = (result: ReturnLookup) => {
     resetForm();
     setLookup('');
+    const active = result.activeTransactions ?? [];
+    if (active.length > 1) {
+      // A group barcode does not identify the borrower. Keep the scanned item
+      // visible and let the desk choose which open loan is coming back.
+      setTxnId('');
+      setScanItem(result.item);
+      setScanLoans(active);
+      setScanMessage(`This barcode is out on ${active.length} active loans. Choose the borrower returning stock.`);
+      return;
+    }
+    setScanLoans([]);
     const latest = result.latestTransaction;
     if (latest) {
       setTxnId(latest.transactionId);
@@ -128,9 +144,18 @@ export function ReturnsPage() {
       : 'No borrow record found. This item is not currently borrowed.');
   };
 
+  const chooseLoan = (transactionId: string) => {
+    setTxnId(transactionId);
+    setScanItem(null);
+    setScanLoans([]);
+    setScanMessage('');
+    resetForm();
+  };
+
   const nextItem = () => {
     resetForm();
     setScanItem(null);
+    setScanLoans([]);
     setScanMessage('');
     setTxnId('');
     // Drop a stale /returns/:transactionId from the URL; the next scan supplies
@@ -145,6 +170,7 @@ export function ReturnsPage() {
     setTxnId(next);
     setLookup('');
     setScanItem(null);
+    setScanLoans([]);
     setScanMessage('');
     resetForm();
     // Manual lookup should leave the cursor ready for the next item scan.
@@ -201,6 +227,34 @@ export function ReturnsPage() {
               <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
                 {scanMessage}
               </div>
+              {scanLoans.length > 0 && (
+                <div className="mt-3 space-y-2">
+                  {scanLoans.map((loan) => (
+                    <button
+                      key={loan.transactionId}
+                      type="button"
+                      onClick={() => chooseLoan(loan.transactionId)}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-left transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lab-600"
+                    >
+                      <span className="flex items-center justify-between gap-3">
+                        <span className="text-sm font-semibold text-slate-900">
+                          {loan.borrowerName ?? 'Unknown borrower'}
+                        </span>
+                        <span className="tnum text-xs font-medium text-slate-600">
+                          {loan.remainingQuantity} of {loan.quantity} out
+                        </span>
+                      </span>
+                      <span className="mt-0.5 block font-mono text-[11px] text-slate-500 tnum">
+                        {loan.transactionId}
+                        {loan.borrowerId ? ` · ${loan.borrowerId}` : ''}
+                        {loan.expectedReturnAt
+                          ? ` · due ${new Date(loan.expectedReturnAt).toLocaleDateString()}`
+                          : ''}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           {t && (
@@ -245,7 +299,7 @@ export function ReturnsPage() {
                     {isApparatus && (
                       <Field
                         label="Quantity returned"
-                        hint={`${remaining} of ${t.item.quantity} still out. Damaged or missing pieces leave available stock.`}
+                        hint={`${remaining} of ${t.item.quantity} still out. Damaged or missing pieces are not returned to available stock.`}
                       >
                         <div className="flex items-center gap-2">
                           <Button

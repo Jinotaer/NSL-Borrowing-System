@@ -84,29 +84,38 @@ export function BorrowDetailPage() {
           </div>
         </div>
 
-        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-3.5 text-xs">
+        <dl className={`grid grid-cols-2 gap-4 pt-3.5 text-xs ${t.borrower.borrowerType === 'FACULTY' ? 'sm:grid-cols-2' : 'sm:grid-cols-4'}`}>
           <div>
             <dt className="text-neutral-500 font-medium">College</dt>
             <dd className="mt-1 font-semibold text-neutral-900">{t.borrower.college || '-'}</dd>
           </div>
-          <div>
-            <dt className="text-neutral-500 font-medium">Course / Program</dt>
-            <dd className="mt-1 font-semibold text-neutral-900">{t.borrower.course || '-'}</dd>
-          </div>
-          <div>
-            <dt className="text-neutral-500 font-medium">Year level</dt>
-            <dd className="mt-1 font-semibold text-neutral-900">
-              {t.borrower.yearLevel ? `Year ${t.borrower.yearLevel}` : '-'}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-neutral-500 font-medium">Instructor</dt>
-            <dd className="mt-1 font-semibold text-neutral-900">{t.borrower.instructor || '-'}</dd>
-          </div>
+          {t.borrower.borrowerType === 'FACULTY' ? (
+            <div>
+              <dt className="text-neutral-500 font-medium">Department</dt>
+              <dd className="mt-1 font-semibold text-neutral-900">{t.borrower.department || '-'}</dd>
+            </div>
+          ) : (
+            <>
+              <div>
+                <dt className="text-neutral-500 font-medium">Course / Program</dt>
+                <dd className="mt-1 font-semibold text-neutral-900">{t.borrower.course || '-'}</dd>
+              </div>
+              <div>
+                <dt className="text-neutral-500 font-medium">Year level</dt>
+                <dd className="mt-1 font-semibold text-neutral-900">
+                  {t.borrower.yearLevel ? `Year ${t.borrower.yearLevel}` : '-'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-neutral-500 font-medium">Instructor</dt>
+                <dd className="mt-1 font-semibold text-neutral-900">{t.borrower.instructor || '-'}</dd>
+              </div>
+            </>
+          )}
         </dl>
       </div>
 
-      {/* 2. The one physical item on this transaction */}
+      {/* 2. The equipment unit or apparatus group on this transaction */}
       <div className="rounded-xl border border-neutral-200/90 bg-white p-5">
         <div className="flex items-center justify-between pb-3.5 border-b border-neutral-100">
           <div className="flex items-center gap-2">

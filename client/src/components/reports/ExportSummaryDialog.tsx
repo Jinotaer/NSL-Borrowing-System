@@ -1,5 +1,5 @@
-import { useState, useId } from 'react';
-import { FileSpreadsheet, Loader2, Calendar, Layers, PenLine } from 'lucide-react';
+import { useEffect, useState, useId } from 'react';
+import { FileSpreadsheet, Loader2, Calendar, CalendarRange, Layers, PenLine } from 'lucide-react';
 import { reportApi } from '../../features/queries';
 import { toError } from '../../services/api/client';
 import { useAuthStore } from '../../stores/authStore';
@@ -22,6 +22,25 @@ const MONTH_NAMES = [
 ];
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// The desktop app has no academic-calendar setting. These defaults follow the
+// common BukSU terms, and the two date fields stay editable for other calendars.
+function defaultSemesterRange(year: number, month: number) {
+  if (month >= 8) return { start: `${year}-08-01`, end: `${year}-12-31` };
+  if (month <= 5) return { start: `${year}-01-01`, end: `${year}-05-31` };
+  return { start: `${year}-06-01`, end: `${year}-07-31` };
+}
+
+function shortDate(value: string) {
+  if (!value) return '';
+  const date = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
 
 interface ExportSummaryDialogProps {
   open: boolean;
@@ -47,18 +66,44 @@ export function ExportSummaryDialog({
   const [year, setYear] = useState<number>(initialYear ?? currentYear);
   const [month, setMonth] = useState<number>(initialMonth ?? currentMonth);
   const [kind, setKind] = useState<'EQUIPMENT' | 'APPARATUS'>(initialKind);
+  const [semesterStart, setSemesterStart] = useState(
+    () => defaultSemesterRange(initialYear ?? currentYear, initialMonth ?? currentMonth).start,
+  );
+  const [semesterEnd, setSemesterEnd] = useState(
+    () => defaultSemesterRange(initialYear ?? currentYear, initialMonth ?? currentMonth).end,
+  );
   const [reviewedBy, setReviewedBy] = useState('');
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const yearSelectId = useId();
   const monthSelectId = useId();
+  const semesterStartId = useId();
+  const semesterEndId = useId();
   const reviewedById = useId();
+
+  // Keep the semester default in step with the selected report period. The
+  // dates remain editable, so a different academic calendar can be used.
+  useEffect(() => {
+    const range = defaultSemesterRange(year, month);
+    setSemesterStart(range.start);
+    setSemesterEnd(range.end);
+  }, [year, month]);
+
+  const semesterValid =
+    kind !== 'APPARATUS' ||
+    (Boolean(semesterStart && semesterEnd) && semesterStart <= semesterEnd);
 
   const handleExport = async (e: React.FormEvent) => {
     e.preventDefault();
-    setExporting(true);
     setError(null);
+
+    if (kind === 'APPARATUS' && (!semesterStart || !semesterEnd || semesterStart > semesterEnd)) {
+      setError('Choose a semester start date that is on or before the end date.');
+      return;
+    }
+
+    setExporting(true);
 
     const periodStr = month > 0 ? `${SHORT_MONTHS[month - 1]}-${year}` : `${year}`;
     const kindStr = kind === 'EQUIPMENT' ? 'equipment' : 'apparatus';
@@ -69,6 +114,8 @@ export function ExportSummaryDialog({
         year,
         month: month > 0 ? month : undefined as any,
         kind,
+        semesterStart: kind === 'APPARATUS' ? semesterStart : undefined,
+        semesterEnd: kind === 'APPARATUS' ? semesterEnd : undefined,
         reviewedBy: reviewedBy.trim() || undefined,
       });
 
@@ -214,6 +261,59 @@ export function ExportSummaryDialog({
               </div>
             </div>
 
+            {/* Semester range — apparatus workbooks add opening/closing columns */}
+            {kind === 'APPARATUS' && (
+              <div className="rounded-xl border border-neutral-200/90 bg-white p-4 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                  <CalendarRange className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                  <span>Semester Range</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor={semesterStartId} className="block text-xs font-semibold text-slate-700 mb-1">
+                      Start of Sem
+                    </label>
+                    <input
+                      id={semesterStartId}
+                      type="date"
+                      value={semesterStart}
+                      max={semesterEnd || undefined}
+                      onChange={(e) => setSemesterStart(e.target.value)}
+                      disabled={exporting}
+                      className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-[#0F5C6E] focus:outline-none focus:ring-1 focus:ring-[#0F5C6E] disabled:bg-slate-50"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor={semesterEndId} className="block text-xs font-semibold text-slate-700 mb-1">
+                      End of Sem
+                    </label>
+                    <input
+                      id={semesterEndId}
+                      type="date"
+                      value={semesterEnd}
+                      min={semesterStart || undefined}
+                      onChange={(e) => setSemesterEnd(e.target.value)}
+                      disabled={exporting}
+                      className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-[#0F5C6E] focus:outline-none focus:ring-1 focus:ring-[#0F5C6E] disabled:bg-slate-50"
+                    />
+                  </div>
+                </div>
+
+                <p className="text-[10px] leading-tight text-slate-500">
+                  Adds Start of Sem and End of Sem stock columns to the apparatus workbook.
+                  Defaults to the semester containing the selected month; adjust it if your
+                  academic calendar differs.
+                </p>
+                {!semesterValid && (
+                  <p role="alert" className="text-xs font-medium text-red-700">
+                    The start of the semester must be on or before the end.
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Signatories — printed under the exported table */}
             <div className="rounded-xl border border-neutral-200/90 bg-white p-4 space-y-3">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -265,6 +365,12 @@ export function ExportSummaryDialog({
                 Every registered item in this registry is exported on its own row with its weekly
                 usage for the selected period.
               </p>
+              {kind === 'APPARATUS' && semesterValid && (
+                <p className="text-slate-500 text-[11px] leading-relaxed">
+                  Semester: {shortDate(semesterStart)} – {shortDate(semesterEnd)}. The workbook
+                  includes Start of Sem and End of Sem stock columns.
+                </p>
+              )}
             </div>
           </DialogBody>
 
@@ -280,7 +386,7 @@ export function ExportSummaryDialog({
             </Button>
             <Button
               type="submit"
-              disabled={exporting}
+              disabled={exporting || !semesterValid}
               className="bg-[#0F5C6E] text-white hover:bg-[#0D4F5E] text-xs inline-flex items-center gap-1.5"
             >
               {exporting ? (

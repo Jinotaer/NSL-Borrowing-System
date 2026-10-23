@@ -12,11 +12,12 @@ export const BorrowingRepository = {
   findByTransactionId(transactionId: string, session?: ClientSession) {
     return BorrowingTransactionModel.findOne({ transactionId }).session(session || null).exec();
   },
-  // Return-desk lookup: the exact unit is out on at most one active transaction.
-  // `item.unitId` is already indexed, so this is a single indexed query.
+  // Return-desk lookup. Equipment has at most one active loan per unit; an
+  // apparatus group can be split across several borrowers, so return every
+  // active loan newest-first and let the desk choose which one is coming back.
   findActiveByUnit(unitId: string) {
-    return BorrowingTransactionModel.findOne({ 'item.unitId': unitId, status: 'ACTIVE' })
-      .sort({ borrowedAt: -1 })
+    return BorrowingTransactionModel.find({ 'item.unitId': unitId, status: 'ACTIVE' })
+      .sort({ borrowedAt: -1, createdAt: -1 })
       .exec();
   },
   // Fallback for an already-returned item: newest record for the unit, whatever

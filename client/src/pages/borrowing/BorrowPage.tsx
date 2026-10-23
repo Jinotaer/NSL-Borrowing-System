@@ -21,7 +21,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { EmptyState, TableSkeleton, ErrorBanner } from '../../components/ui/states';
 import { Pagination } from '../../components/ui/Pagination';
 import { StatusPill } from '../../components/registry/StatusPill';
-import { isLendable } from '../../components/registry/types';
+import { isLendable, statusCount, statusTitle } from '../../components/registry/types';
 import { useBarcodeScannerFocus, useBarcodeSubmit, useGlobalScanFallback } from '../../hooks/useBarcodeScanner';
 import { BorrowingsTable } from '../../components/borrowing/BorrowingsTable';
 import { BorrowingsToolbar } from '../../components/borrowing/BorrowingsToolbar';
@@ -42,6 +42,7 @@ const FIELD_LABELS: Record<string, string> = {
   'body.borrower.yearLevel': 'Year level',
   'body.borrower.college': 'College',
   'body.borrower.instructor': 'Instructor',
+  'body.borrower.department': 'Department',
   'body.expectedReturnAt': 'Expected return date',
   'body.items': 'Items',
 };
@@ -109,6 +110,7 @@ export function BorrowPage() {
       if (t.transactionId?.toLowerCase().includes(q)) return true;
       if (t.borrower.college?.toLowerCase().includes(q)) return true;
       if (t.borrower.course?.toLowerCase().includes(q)) return true;
+      if (t.borrower.department?.toLowerCase().includes(q)) return true;
       if (t.batchId?.toLowerCase().includes(q)) return true;
       return (
         t.item.code?.toLowerCase().includes(q) || t.item.name?.toLowerCase().includes(q)
@@ -386,7 +388,7 @@ function BorrowWizard({ onClose }: { onClose: () => void }) {
 }
 
 function BorrowerForm({ initial, onNext }: { initial: BorrowerInput | null; onNext: (b: BorrowerInput) => void }) {
-  const { register, handleSubmit, watch, formState: { errors } } = useForm<BorrowerInput>({
+  const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm<BorrowerInput>({
     resolver: zodResolver(borrowerSchema),
     defaultValues: initial ?? { borrowerType: 'STUDENT', college: DEFAULT_COLLEGE },
   });
@@ -395,7 +397,23 @@ function BorrowerForm({ initial, onNext }: { initial: BorrowerInput | null; onNe
     <form className="rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5 space-y-4" onSubmit={handleSubmit(onNext)} aria-label="Borrower information">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-2">
         <Field label="Borrower type" htmlFor="b-type" error={errors.borrowerType?.message}>
-          <Select id="b-type" {...register('borrowerType')}>
+          <Select
+            id="b-type"
+            {...register('borrowerType', {
+              onChange: (e) => {
+                // Clear fields that belong to the other borrower type so a
+                // faculty record cannot keep a course/year/instructor and a
+                // student record cannot keep a department.
+                if (e.target.value === 'FACULTY') {
+                  setValue('course', '');
+                  setValue('yearLevel', '');
+                  setValue('instructor', '');
+                } else {
+                  setValue('department', '');
+                }
+              },
+            })}
+          >
             <option value="STUDENT">Student</option>
             <option value="FACULTY">Faculty</option>
           </Select>
@@ -411,18 +429,26 @@ function BorrowerForm({ initial, onNext }: { initial: BorrowerInput | null; onNe
             {COLLEGES.map((c) => <option key={c} value={c}>{c}</option>)}
           </Select>
         </Field>
-        <Field label="Course / program" htmlFor="b-course" error={errors.course?.message}>
-          <TextInput id="b-course" {...register('course')} autoComplete="off" placeholder='Ex. BS in Physics'/>
-        </Field>
-        <Field label="Year level" htmlFor="b-year" error={errors.yearLevel?.message}>
-          <Select id="b-year" {...register('yearLevel')}>
-            <option value="">Not stated</option>
-            {YEAR_LEVELS.map((y) => <option key={y} value={y}>{y}</option>)}
-          </Select>
-        </Field>
-        <Field label="Instructor" htmlFor="b-instructor" error={errors.instructor?.message}>
-          <TextInput id="b-instructor" {...register('instructor')} autoComplete="off" placeholder='Ex.Juan Dela Cruz@'/>
-        </Field>
+        {isFaculty ? (
+          <Field label="Department" htmlFor="b-department" error={errors.department?.message}>
+            <TextInput id="b-department" {...register('department')} autoComplete="off" placeholder='Ex. Department of Physics'/>
+          </Field>
+        ) : (
+          <>
+            <Field label="Course / program" htmlFor="b-course" error={errors.course?.message}>
+              <TextInput id="b-course" {...register('course')} autoComplete="off" placeholder='Ex. BS in Physics'/>
+            </Field>
+            <Field label="Year level" htmlFor="b-year" error={errors.yearLevel?.message}>
+              <Select id="b-year" {...register('yearLevel')}>
+                <option value="">Not stated</option>
+                {YEAR_LEVELS.map((y) => <option key={y} value={y}>{y}</option>)}
+              </Select>
+            </Field>
+            <Field label="Instructor" htmlFor="b-instructor" error={errors.instructor?.message}>
+              <TextInput id="b-instructor" {...register('instructor')} autoComplete="off" placeholder='Ex.Juan Dela Cruz@'/>
+            </Field>
+          </>
+        )}
       </div>
       <div className="flex justify-end border-t border-neutral-100 pt-4"><Button type="submit">Continue to items</Button></div>
     </form>
@@ -484,8 +510,8 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
   const handleBarcodeOrCodeSubmit = async (rawCode: string) => {
     const code = rawCode.trim().toUpperCase();
     if (!code) return;
-    // A complete unit code is a scan, not a search. Clear it before the lookup
-    // so the next scan starts clean even if this one fails.
+    // A complete item/group code is a scan, not a search. Clear it before the
+    // lookup so the next scan starts clean even if this one fails.
     if (isUnitCode(code)) setQuery('');
     setLastAdded(null);
     setScanning(true);
@@ -498,11 +524,14 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
         return;
       }
       if (!r.borrowable) {
+        const unverified = r.kind === 'APPARATUS' && r.apparatus?.openingVerified === false;
         const why = r.retired
           ? 'it is retired'
-          : (item.availableQuantity ?? 0) <= 0
-            ? 'it has no available units'
-            : `its status is ${item.status.toLowerCase().replace(/_/g, ' ')}`;
+          : unverified
+            ? 'its opening count has not been verified'
+            : (item.availableQuantity ?? 0) <= 0
+              ? 'it has no available pieces'
+              : `its status is ${item.status.toLowerCase().replace(/_/g, ' ')}`;
         setLocalErr(`${item.code} cannot be borrowed — ${why}.`);
         return;
       }
@@ -668,7 +697,11 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
                           </p>
                         </TableCell>
                         <TableCell>
-                          <StatusPill status={row.status} />
+                          <StatusPill
+                            status={row.status}
+                            count={statusCount(row)}
+                            title={statusTitle(row)}
+                          />
                         </TableCell>
                         <TableCell className="text-right">
                           {line ? (
@@ -845,31 +878,42 @@ function ReviewStep({ borrower, due, setDue, busy, onBack, onConfirm }: {
           </div>
         </div>
 
-        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 text-xs">
+        <dl className={`grid grid-cols-2 gap-3 pt-3 text-xs ${borrower.borrowerType === 'FACULTY' ? 'sm:grid-cols-2' : 'sm:grid-cols-4'}`}>
           <div>
             <dt className="text-neutral-500">College</dt>
             <dd className="mt-0.5 font-medium text-neutral-900 truncate" title={borrower.college}>
               {borrower.college || '—'}
             </dd>
           </div>
-          <div>
-            <dt className="text-neutral-500">Course / Program</dt>
-            <dd className="mt-0.5 font-medium text-neutral-900 truncate" title={borrower.course}>
-              {borrower.course || '—'}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-neutral-500">Year level</dt>
-            <dd className="mt-0.5 font-medium text-neutral-900">
-              {borrower.yearLevel ? `Year ${borrower.yearLevel}` : '—'}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-neutral-500">Instructor</dt>
-            <dd className="mt-0.5 font-medium text-neutral-900 truncate" title={borrower.instructor}>
-              {borrower.instructor || '—'}
-            </dd>
-          </div>
+          {borrower.borrowerType === 'FACULTY' ? (
+            <div>
+              <dt className="text-neutral-500">Department</dt>
+              <dd className="mt-0.5 font-medium text-neutral-900 truncate" title={borrower.department}>
+                {borrower.department || '—'}
+              </dd>
+            </div>
+          ) : (
+            <>
+              <div>
+                <dt className="text-neutral-500">Course / Program</dt>
+                <dd className="mt-0.5 font-medium text-neutral-900 truncate" title={borrower.course}>
+                  {borrower.course || '—'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-neutral-500">Year level</dt>
+                <dd className="mt-0.5 font-medium text-neutral-900">
+                  {borrower.yearLevel ? `Year ${borrower.yearLevel}` : '—'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-neutral-500">Instructor</dt>
+                <dd className="mt-0.5 font-medium text-neutral-900 truncate" title={borrower.instructor}>
+                  {borrower.instructor || '—'}
+                </dd>
+              </div>
+            </>
+          )}
         </dl>
       </div>
 

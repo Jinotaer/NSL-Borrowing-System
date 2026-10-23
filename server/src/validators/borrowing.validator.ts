@@ -8,6 +8,15 @@ const borrower = z.object({
   yearLevel: z.string().max(40).optional(),
   college: z.string().min(2).max(120),
   instructor: z.string().max(120).optional(),
+  department: z.string().max(120).optional(),
+}).superRefine((v, ctx) => {
+  if (v.borrowerType === 'FACULTY' && !v.department?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['department'],
+      message: 'Department is required for faculty',
+    });
+  }
 });
 
 // A borrow line points at an equipment unit or an apparatus group. `itemId` is

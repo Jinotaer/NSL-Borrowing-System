@@ -9,8 +9,9 @@ export type UnitStatus =
   | 'LOST'
   | 'RETIRED';
 export type Condition = 'GOOD' | 'FAIR' | 'DAMAGED' | 'MISSING';
-// One BorrowingTransaction is exactly one physical item. Partial returns are a
-// batch-level rollup, so an item transaction can only be open or settled.
+// A transaction covers one registry line: one equipment unit or a counted
+// apparatus quantity. It stays active until every piece in that line is
+// returned, so partial returns are per transaction as well as per batch.
 export type TxnStatus = 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
 export type BatchStatus = 'ACTIVE' | 'PARTIALLY_RETURNED' | 'COMPLETED' | 'CANCELLED';
 /**
@@ -156,6 +157,8 @@ export interface Borrower {
   borrowerType: 'STUDENT' | 'FACULTY'; studentId: string; fullName: string;
   course?: string; yearLevel?: string;
   college: string; instructor?: string;
+  /** Faculty only; students keep course/year level instead. */
+  department?: string;
 }
 
 /** One lendable line on one transaction. Apparatus lines carry a quantity. */
@@ -230,17 +233,25 @@ export interface BarcodeLookup {
   retired: boolean;
 }
 
+export interface ReturnTransactionView {
+  transactionId: string;
+  status: TxnStatus;
+  returnedAt: string | null;
+  borrowedAt: string | null;
+  expectedReturnAt: string | null;
+  borrowerName: string | null;
+  borrowerId: string | null;
+  quantity: number;
+  returnedQuantity: number;
+  remainingQuantity: number;
+}
+
 /** Returns-desk result: the scanned item plus its newest loan record, if any. */
 export interface ReturnLookup {
   item: BarcodeLookup;
-  latestTransaction: {
-    transactionId: string;
-    status: TxnStatus;
-    returnedAt: string | null;
-    quantity: number;
-    returnedQuantity: number;
-    remainingQuantity: number;
-  } | null;
+  latestTransaction: ReturnTransactionView | null;
+  /** Every open loan for an apparatus group; equipment has at most one. */
+  activeTransactions: ReturnTransactionView[];
 }
 
 export interface SyncCollectionCount {

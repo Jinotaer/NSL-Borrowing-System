@@ -165,6 +165,10 @@ test('a counted apparatus group can be borrowed and returned in parts', async ()
   const txn = created.transactions[0];
   expect(txn.item.quantity).toBe(4);
   expect(txn.item.code).toBe(apparatus.groupCode);
+  const borrowMovement = await InventoryMovementModel.findOne({
+    itemKind: 'APPARATUS', itemId: apparatus.apparatusId, type: 'BORROW',
+  }).lean();
+  expect(borrowMovement?.transactionId).toBe(txn.transactionId);
 
   let row = await inventoryRow('APPARATUS', apparatus.groupId);
   expect(row).toMatchObject({ availableQuantity: 1, borrowedQuantity: 4, totalQuantity: 5 });
@@ -378,6 +382,40 @@ test('return lookup resolves a group barcode to its active and last completed tr
     transactionId: txn.transactionId, status: 'COMPLETED', remainingQuantity: 0,
   });
   expect(after.body.data.latestTransaction.returnedAt).toBeTruthy();
+});
+
+test('return lookup lists every active loan when a group is shared by borrowers', async () => {
+  const apparatus = await createApparatus('Shared Group Return Lookup', 4);
+  const first = await borrow([{
+    itemKind: 'APPARATUS', itemId: apparatus.apparatusId, unitId: apparatus.groupId,
+    quantity: 2, conditionBefore: 'GOOD',
+  }]);
+  const second = await borrow([{
+    itemKind: 'APPARATUS', itemId: apparatus.apparatusId, unitId: apparatus.groupId,
+    quantity: 1, conditionBefore: 'GOOD',
+  }]);
+  // Make the request order deterministic even when both borrows land in the
+  // same millisecond.
+  await BorrowingTransactionModel.updateOne(
+    { transactionId: first.transactions[0].transactionId },
+    { borrowedAt: new Date(Date.now() - 60_000) },
+  );
+
+  const r = await lookupReturn(apparatus.groupCode);
+  expect(r.status).toBe(200);
+  expect(r.body.data.latestTransaction).toMatchObject({
+    transactionId: second.transactions[0].transactionId,
+    borrowerName: 'Return Test Student',
+    borrowerId: '2020-0001',
+    quantity: 1,
+    remainingQuantity: 1,
+  });
+  const activeIds = r.body.data.activeTransactions.map((t: any) => t.transactionId);
+  expect(activeIds).toHaveLength(2);
+  expect(activeIds).toEqual(expect.arrayContaining([
+    first.transactions[0].transactionId,
+    second.transactions[0].transactionId,
+  ]));
 });
 
 test('return lookup reports a group with no borrow history', async () => {

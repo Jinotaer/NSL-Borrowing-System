@@ -8,6 +8,7 @@ import { SyncService } from '../services/SyncService';
 import { SettingsService } from '../services/SettingsService';
 import { created, ok } from '../utils/response';
 import { asyncHandler } from '../middleware/errorHandler.middleware';
+import { ValidationError } from '../errors/AppError';
 
 export const UserController = {
   create: asyncHandler(async (req: Request, res: Response) => {
@@ -69,6 +70,16 @@ export const ReportController = {
     const year = req.query.year ? Number(req.query.year) : undefined;
     const month = req.query.month ? Number(req.query.month) : undefined;
     const kind = req.query.kind as any;
+    const semesterStart =
+      typeof req.query.semesterStart === 'string' ? req.query.semesterStart : undefined;
+    const semesterEnd =
+      typeof req.query.semesterEnd === 'string' ? req.query.semesterEnd : undefined;
+    if (kind === 'APPARATUS' && Boolean(semesterStart) !== Boolean(semesterEnd)) {
+      throw new ValidationError('Provide both the semester start and end dates, or neither');
+    }
+    if (kind === 'APPARATUS' && semesterStart && semesterEnd && semesterStart > semesterEnd) {
+      throw new ValidationError('Semester start must be on or before the semester end');
+    }
     // The preparer is whoever is signed in -- never trust a client-supplied name
     // for the signature block. The reviewer comes from the export dialog.
     const actor = await UserRepository.findByPublicId(req.user!.userId);
@@ -78,6 +89,8 @@ export const ReportController = {
       year,
       month,
       kind,
+      semesterStart,
+      semesterEnd,
       preparedBy: actor?.fullName,
       reviewedBy: reviewedBy || undefined,
     });

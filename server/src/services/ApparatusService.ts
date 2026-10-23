@@ -49,9 +49,13 @@ function stockBucket(
   verifiedAt: Date | undefined,
   condition: Condition | undefined,
 ): 'available' | 'damaged' | 'missing' | 'pending' {
+  // Before the one-time opening count, every piece waits so verification can
+  // classify the whole group with one condition. Afterwards the added stock is
+  // lendable immediately unless it arrived damaged or missing.
+  if (!verifiedAt) return 'pending';
   if (condition === 'DAMAGED') return 'damaged';
   if (condition === 'MISSING') return 'missing';
-  return verifiedAt ? 'available' : 'pending';
+  return 'available';
 }
 
 /**

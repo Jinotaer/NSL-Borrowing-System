@@ -13,8 +13,25 @@ describe('borrower validation (UX mirror of backend)', () => {
     const r = borrowerSchema.safeParse({ borrowerType: 'STUDENT', fullName: 'Juan Dela Cruz', studentId: '2026-0142', college: '' });
     expect(r.success).toBe(false);
   });
-  test('accepts faculty without course', () => {
-    const r = borrowerSchema.safeParse({ borrowerType: 'FACULTY', fullName: 'Dr. Reyes', studentId: 'F-001', college: 'College of Arts and Sciences' });
+  test('accepts faculty with a department and no course', () => {
+    const r = borrowerSchema.safeParse({
+      borrowerType: 'FACULTY', fullName: 'Dr. Reyes', studentId: 'F-001',
+      college: 'College of Arts and Science', department: 'Department of Physics',
+    });
+    expect(r.success).toBe(true);
+  });
+  test('requires a department for faculty', () => {
+    const r = borrowerSchema.safeParse({
+      borrowerType: 'FACULTY', fullName: 'Dr. Reyes', studentId: 'F-001',
+      college: 'College of Arts and Science',
+    });
+    expect(r.success).toBe(false);
+  });
+  test('does not require a department for students', () => {
+    const r = borrowerSchema.safeParse({
+      borrowerType: 'STUDENT', fullName: 'Juan Dela Cruz', studentId: '2026-0142',
+      college: 'College of Business',
+    });
     expect(r.success).toBe(true);
   });
   test('rejects a cart line with no unit', () => {

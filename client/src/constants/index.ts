@@ -36,14 +36,13 @@ export const BATCH_STATUS_META: Record<BatchStatus, { label: string; classes: st
 // structure, not lab inventory — unlike apparatus categories, which live in the
 // database because staff can add to them at runtime.
 export const COLLEGES = [
-  'College of Arts and Sciences',
-  'College of Business Administration',
-  'College of Engineering',
-  'College of Education',
-  'College of Computer Studies',
+  'College of Business',
+  'College of Technologies',
   'College of Nursing',
-  'College of Agriculture',
+  'College of Arts and Science',
   'College of Law',
+  'College of Public Administration',
+  'College of Education',
 ] as const;
 export const DEFAULT_COLLEGE = COLLEGES[0];
 

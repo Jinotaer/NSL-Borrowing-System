@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Printer, Plus, Pencil, MoreVertical, ChevronDown, ChevronUp, BadgeCheck } from 'lucide-react';
-import { REGISTRY_META, type RegistryKind, type SortField, type SortOrder } from './types';
+import { REGISTRY_META, statusCount, statusTitle, type RegistryKind, type SortField, type SortOrder } from './types';
 import { StatusPill } from './StatusPill';
 import type { InventoryItem } from '../../types';
 
@@ -22,7 +22,7 @@ interface Props {
 }
 
 // The combined inventory table: one row per equipment item or apparatus group,
-// with quantities shown for counted stock and the registry badge kept explicit.
+// with quantities shown only for counted stock and the registry badge kept explicit.
 export function InventoryItemsTable({
   rows, kind, sortField, sortOrder, onSort, onPrint, selectedCodes,
   onToggleRow, onToggleAll, onAddItems, onEdit, onVerify,
@@ -147,9 +147,13 @@ export function InventoryItemsTable({
               <span>Status</span>
             </th>
 
-            <th scope="col" className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">
-              <span>Qty</span>
-            </th>
+            {/* Only apparatus rows carry a stock count: a piece of equipment is
+                one physical item, so "1" would be noise. */}
+            {isApparatus && (
+              <th scope="col" className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">
+                <span>Qty</span>
+              </th>
+            )}
 
             <th scope="col" className="w-16 py-4.5 pl-2 pr-6 text-right">
               <span className="sr-only">Actions</span>
@@ -218,29 +222,24 @@ export function InventoryItemsTable({
                 </td>
 
                 <td className="whitespace-nowrap py-4.5 px-4">
-                  <StatusPill status={r.status} />
-                  {r.itemKind === 'APPARATUS' && (r.pendingQuantity ?? 0) > 0 && (
-                    <span className="mt-1 block text-[10px] font-semibold text-amber-700">
-                      {r.pendingQuantity} pending
-                    </span>
-                  )}
+                  <StatusPill
+                    status={r.status}
+                    count={statusCount(r)}
+                    title={statusTitle(r)}
+                  />
                 </td>
 
-                <td className="whitespace-nowrap py-4.5 px-4">
-                  {r.itemKind === 'APPARATUS' ? (
-                    <>
-                      <span className="block font-mono text-sm font-semibold text-slate-800 tnum">
-                        {r.availableQuantity}
-                        <span className="font-normal text-slate-400"> / {r.totalQuantity}</span>
-                      </span>
-                      <span className="block text-[10px] font-medium uppercase tracking-wide text-slate-500">
-                        available / total
-                      </span>
-                    </>
-                  ) : (
-                    <span className="font-mono text-sm font-semibold text-slate-800 tnum">1</span>
-                  )}
-                </td>
+                {isApparatus && (
+                  <td className="whitespace-nowrap py-4.5 px-4">
+                    <span className="block font-mono text-sm font-semibold text-slate-800 tnum">
+                      {r.availableQuantity}
+                      <span className="font-normal text-slate-400"> / {r.totalQuantity}</span>
+                    </span>
+                    <span className="block text-[10px] font-medium uppercase tracking-wide text-slate-500">
+                      available / total
+                    </span>
+                  </td>
+                )}
 
                 <td className="whitespace-nowrap py-4.5 pl-2 pr-6 text-right">
                   <button
