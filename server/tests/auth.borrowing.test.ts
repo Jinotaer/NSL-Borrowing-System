@@ -2,6 +2,7 @@ import request from 'supertest';
 import mongoose from 'mongoose';
 import { buildApp } from '../src/app';
 import { UserModel } from '../src/models/User';
+import { SemesterModel } from '../src/models/Semester';
 import { EquipmentModel } from '../src/models/Equipment';
 import { BorrowingTransactionModel } from '../src/models/BorrowingTransaction';
 import { hashPassword } from '../src/auth/password';
@@ -23,6 +24,20 @@ beforeAll(async () => {
   await UserModel.create({
     publicId: newId(), fullName: 'Disabled Staff', idNumber: 'DISABLED', email: 'disabled@labtrack.local',
     passwordHash: await hashPassword('password123'), role: 'STAFF', active: false,
+  });
+
+  // Borrowing is gated by a university-defined semester. These tests exercise
+  // the borrow/return flow, so provide a term that covers today.
+  const now = new Date();
+  const academicYear = `${now.getFullYear()}-${now.getFullYear() + 1}`;
+  await SemesterModel.create({
+    semesterId: newId(),
+    term: '1ST',
+    academicYear,
+    label: `1st Semester, AY ${academicYear}`,
+    startDate: new Date(now.getFullYear(), now.getMonth(), 1),
+    endDate: new Date(now.getFullYear(), now.getMonth() + 6, 0, 23, 59, 59, 999),
+    createdBy: 'TEST',
   });
 });
 

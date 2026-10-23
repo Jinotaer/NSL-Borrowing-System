@@ -1,8 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   equipmentApi, apparatusApi, apparatusCategoriesApi, inventoryItemsApi, inventoryApi,
-  borrowingApi, reportApi, auditApi, userApi, settingsApi, syncApi,
-  type UpdateRegistryItemInput, type UpdateRegistryItemResult,
+  borrowingApi, reportApi, auditApi, userApi, settingsApi, syncApi, semesterApi,
+  type SemesterInput, type UpdateRegistryItemInput, type UpdateRegistryItemResult,
 } from '../services/api/endpoints';
 import type { Apparatus, ItemKind, RegistryUnit } from '../types';
 
@@ -16,6 +16,8 @@ export const qk = {
   apparatus: ['apparatus'] as const,
   apparatusDetail: (id: string) => ['apparatus', id] as const,
   apparatusCategories: ['apparatus-categories'] as const,
+  semesters: ['semesters'] as const,
+  currentSemester: ['semesters', 'current'] as const,
   overview: ['inventory', 'overview'] as const,
   movements: (id: string, unitId?: string) => ['inventory', id, 'movements', unitId ?? 'all'] as const,
   txn: (id: string) => ['txn', id] as const,
@@ -140,6 +142,50 @@ export function useApparatusCategoryMutations() {
   };
 }
 
+export function useSemesters() {
+  return useQuery({
+    queryKey: qk.semesters,
+    queryFn: semesterApi.list,
+    staleTime: 60 * 1000,
+  });
+}
+
+/**
+ * The semester covering today. This is a separate key from the full list so the
+ * borrow gate and the management page can invalidate independently.
+ */
+export function useCurrentSemester() {
+  return useQuery({
+    queryKey: qk.currentSemester,
+    queryFn: semesterApi.current,
+    staleTime: 60 * 1000,
+  });
+}
+
+export function useSemesterMutations() {
+  const qc = useQueryClient();
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: qk.semesters });
+    qc.invalidateQueries({ queryKey: qk.currentSemester });
+    qc.invalidateQueries({ queryKey: ['reports'] });
+  };
+  return {
+    create: useMutation({
+      mutationFn: (body: SemesterInput) => semesterApi.create(body),
+      onSuccess: invalidate,
+    }),
+    update: useMutation({
+      mutationFn: ({ semesterId, ...body }: Partial<SemesterInput> & { semesterId: string }) =>
+        semesterApi.update(semesterId, body),
+      onSuccess: invalidate,
+    }),
+    remove: useMutation({
+      mutationFn: (semesterId: string) => semesterApi.remove(semesterId),
+      onSuccess: invalidate,
+    }),
+  };
+}
+
 export function useBorrowingMutations() {
   const qc = useQueryClient();
   const invalidate = useInvalidateInventory();
@@ -166,5 +212,5 @@ export function useBorrowingMutations() {
 
 export {
   equipmentApi, apparatusApi, apparatusCategoriesApi, inventoryItemsApi, inventoryApi,
-  borrowingApi, reportApi, auditApi, userApi, settingsApi, syncApi,
+  borrowingApi, reportApi, auditApi, userApi, settingsApi, syncApi, semesterApi,
 };

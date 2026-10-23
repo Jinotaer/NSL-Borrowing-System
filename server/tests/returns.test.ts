@@ -2,6 +2,7 @@ import request from 'supertest';
 import mongoose from 'mongoose';
 import { buildApp } from '../src/app';
 import { UserModel } from '../src/models/User';
+import { SemesterModel } from '../src/models/Semester';
 import { BorrowingTransactionModel } from '../src/models/BorrowingTransaction';
 import { ApparatusModel } from '../src/models/Apparatus';
 import { InventoryMovementModel } from '../src/models/InventoryMovement';
@@ -29,6 +30,20 @@ beforeAll(async () => {
   });
   const login = await request(app).post('/api/auth/login').send({ idNumber: 'ADMIN', password: 'password123' });
   token = login.body.data.token;
+
+  // Every borrow in this suite needs a semester that covers today.
+  const now = new Date();
+  const academicYear = `${now.getFullYear()}-${now.getFullYear() + 1}`;
+  await SemesterModel.create({
+    semesterId: newId(),
+    term: '1ST',
+    academicYear,
+    label: `1st Semester, AY ${academicYear}`,
+    startDate: new Date(now.getFullYear(), now.getMonth(), 1),
+    endDate: new Date(now.getFullYear(), now.getMonth() + 6, 0, 23, 59, 59, 999),
+    createdBy: 'TEST',
+  });
+
   await ApparatusCategoryService.ensureSeeded();
 });
 

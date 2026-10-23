@@ -72,6 +72,14 @@ export const totalQuantity = (q: Partial<QuantityBuckets> | undefined): number =
     0,
   );
 
+/**
+ * Full book count at an instant, including pieces already missing. This is the
+ * opening stock in a semester report: a piece that was lost before the semester
+ * began is still part of the number the lab started with.
+ */
+export const bookQuantity = (q: Partial<QuantityBuckets> | undefined): number =>
+  QUANTITY_BUCKETS.reduce((sum, bucket) => sum + (q?.[bucket] ?? 0), 0);
+
 export type GroupStatus = UnitStatus | 'EMPTY' | 'PENDING_VERIFICATION';
 
 /**

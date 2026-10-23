@@ -4,7 +4,7 @@ import { BorrowingController } from '../controllers/BorrowingController';
 import { EquipmentController } from '../controllers/EquipmentController';
 import { ApparatusController, ApparatusCategoryController, InventoryItemsController } from '../controllers/ApparatusController';
 import {
-  UserController, InventoryController, ReportController,
+  UserController, InventoryController, ReportController, SemesterController,
   AuditController, SyncController, SettingsController,
 } from '../controllers/MiscControllers';
 import { authenticate } from '../middleware/auth.middleware';
@@ -14,6 +14,7 @@ import { loginLimiter, setupLimiter, registrationLimiter, passwordChangeLimiter 
 import { loginSchema, registerSchema, setupSchema, createUserSchema, resetUserPasswordSchema, updateUserSchema, updateOwnProfileSchema, changePasswordSchema } from '../validators/auth.validator';
 import { createEquipmentSchema, createApparatusSchema, createApparatusCategorySchema, addUnitsSchema, verifyOpeningSchema, updateRegistryItemSchema, barcodeLookupSchema } from '../validators/equipment.validator';
 import { createBorrowingSchema, createReturnSchema } from '../validators/borrowing.validator';
+import { createSemesterSchema, updateSemesterSchema } from '../validators/semester.validator';
 
 export const router = Router();
 
@@ -32,6 +33,14 @@ router.get('/auth/me', AuthController.me);
 router.post('/auth/change-password', passwordChangeLimiter, requireRole('STAFF', 'ADMIN'), validate(changePasswordSchema), AuthController.changePassword);
 // Self-service profile. Declared before /users/:id so "me" is never an id.
 router.put('/users/me', requireRole('STAFF', 'ADMIN'), validate(updateOwnProfileSchema), UserController.updateMe);
+
+// Semester calendar (STAFF + ADMIN). Borrowing is refused until a semester
+// covers today; only an ADMIN may delete one or edit it after it starts.
+router.get('/semesters', requireRole('STAFF', 'ADMIN'), SemesterController.list);
+router.get('/semesters/current', requireRole('STAFF', 'ADMIN'), SemesterController.current);
+router.post('/semesters', requireRole('STAFF', 'ADMIN'), validate(createSemesterSchema), SemesterController.create);
+router.put('/semesters/:semesterId', requireRole('STAFF', 'ADMIN'), validate(updateSemesterSchema), SemesterController.update);
+router.delete('/semesters/:semesterId', requireRole('ADMIN'), SemesterController.remove);
 
 // Borrowing & returns (STAFF + ADMIN)
 router.post('/borrowings', requireRole('STAFF', 'ADMIN'), validate(createBorrowingSchema), BorrowingController.create);

@@ -12,6 +12,7 @@ import { BatchDetailPage } from '../pages/borrowing/BatchDetailPage';
 import { ReturnsPage } from '../pages/returns/ReturnsPage';
 import { InventoryPage } from '../pages/inventory/InventoryPage';
 import { ReportsPage } from '../pages/reports/ReportsPage';
+import { SemestersPage } from '../pages/semesters/SemestersPage';
 import { AuditPage } from '../pages/audit/AuditPage';
 import { UsersPage } from '../pages/users/UsersPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
@@ -44,6 +45,7 @@ export const router = createBrowserRouter([
               { path: '/returns/:transactionId', element: <ReturnsPage /> },
               // Single inventory view over both registries, with a registry filter.
               { path: '/inventory', element: <InventoryPage /> },
+              { path: '/semesters', element: <SemestersPage /> },
               { path: '/reports', element: <ReportsPage /> },
               // Personal settings are available to every signed-in role; the page
               // hides system configuration unless the user is an ADMIN.

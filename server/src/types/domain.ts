@@ -22,6 +22,11 @@ export type Condition = 'GOOD' | 'FAIR' | 'DAMAGED' | 'MISSING';
 export type TxnStatus = 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
 export type BatchStatus = 'ACTIVE' | 'PARTIALLY_RETURNED' | 'COMPLETED' | 'CANCELLED';
 export type BorrowerType = 'STUDENT' | 'FACULTY';
+// Semesters are university-defined date ranges, not a fixed calendar. The
+// status is derived from the dates; a single local record covers the whole app.
+export type SemesterTerm = '1ST' | '2ND' | 'SUMMER';
+export const SEMESTER_TERMS: SemesterTerm[] = ['1ST', '2ND', 'SUMMER'];
+export type SemesterStatus = 'UPCOMING' | 'ACTIVE' | 'CLOSED';
 export type MovementType =
   | 'INITIAL_STOCK' | 'BORROW' | 'RETURN' | 'DAMAGED' | 'LOST' | 'ADJUSTMENT' | 'RETIRED';
 export type SyncOpStatus = 'PENDING' | 'PROCESSING' | 'SYNCED' | 'FAILED' | 'CONFLICT';

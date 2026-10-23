@@ -9,6 +9,7 @@ import { newId, nextCode, nextCodes, ItemKind } from '../utils/ids';
 import { InventoryMovementModel } from '../models/InventoryMovement';
 import { AuditService } from './AuditService';
 import { BarcodeService } from './BarcodeService';
+import { SemesterService } from './SemesterService';
 import { BatchStatus, TxnStatus } from '../types/domain';
 import { groupStatus } from '../models/apparatusGroup';
 
@@ -85,12 +86,16 @@ export const BorrowingService = {
     if (!input.items?.length) throw new ValidationError('At least one item is required');
     const expectedReturnAt = futureDate(input.expectedReturnAt, 'Expected return');
 
+    // A borrowing belongs to the semester that covers today. Check before the
+    // session opens so a refused request never consumes BRW/TXN counter values.
+    const borrowedAt = new Date();
+    await SemesterService.requireActiveAt(borrowedAt);
+
     const session = await mongoose.startSession();
     try {
       let batch: any;
       let transactions: any[] = [];
       await session.withTransaction(async () => {
-        const borrowedAt = new Date();
         // Mint every code on the caller's session: a rollback must also unwind
         // the counters, otherwise a failed borrow burns transaction numbers.
         const batchId = await nextCode('BRW', session);

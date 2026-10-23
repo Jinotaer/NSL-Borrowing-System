@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import ExcelJS from 'exceljs';
 import { buildApp } from '../src/app';
 import { UserModel } from '../src/models/User';
+import { SemesterModel } from '../src/models/Semester';
 import { EquipmentModel } from '../src/models/Equipment';
 import { ApparatusModel } from '../src/models/Apparatus';
 import { InventoryMovementModel } from '../src/models/InventoryMovement';
@@ -11,6 +12,7 @@ import { hashPassword } from '../src/auth/password';
 import { newId } from '../src/utils/ids';
 import { ReportService } from '../src/services/ReportService';
 import { InventoryService } from '../src/services/InventoryService';
+import { semesterMonths } from '../src/utils/semester';
 
 const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/labtrack_test';
 const app = buildApp();
@@ -557,10 +559,16 @@ describe('Apparatus monthly borrowing frequency', () => {
     expect(headers.getCell(6).value).toBe('Week 4');
     expect(headers.getCell(7).value).toBe('Week 5');
     expect(headers.getCell(8).value).toBe('Total Monthly Usage');
-    // Semester stock sits immediately before Remarks.
+    // Semester stock sits immediately before Remarks. Start/End are the
+    // semester bookends; the middle columns explain how End was reached.
     expect(headers.getCell(9).value).toBe('Start of Sem');
-    expect(headers.getCell(10).value).toBe('End of Sem');
-    expect(headers.getCell(11).value).toBe('Remarks');
+    expect(headers.getCell(10).value).toBe('Added');
+    expect(headers.getCell(11).value).toBe('Damaged');
+    expect(headers.getCell(12).value).toBe('Missing');
+    expect(headers.getCell(13).value).toBe('Retired');
+    expect(headers.getCell(14).value).toBe('Still Borrowed');
+    expect(headers.getCell(15).value).toBe('End of Sem');
+    expect(headers.getCell(16).value).toBe('Remarks');
 
     const findRow = (code: string) => {
       for (let rowNumber = 9; rowNumber <= ws.rowCount; rowNumber += 1) {
@@ -582,13 +590,25 @@ describe('Apparatus monthly borrowing frequency', () => {
     expect(total.result).toBe(2);
     expect(target!.getCell(9).value).toBe(0);
     expect(target!.getCell(10).value).toBe(0);
+    expect(target!.getCell(11).value).toBe(0);
+    expect(target!.getCell(12).value).toBe(0);
+    expect(target!.getCell(13).value).toBe(0);
+    expect(target!.getCell(14).value).toBe(0);
+    expect(target!.getCell(15).value).toBe(0);
+    expect(target!.getCell(16).value).toBeNull();
 
     // CA-0100 comes from the semester describe above and has real opening and
-    // closing movements, so the semester columns are not just blanks.
+    // closing movements, so the semester columns are not just blanks. End of
+    // Sem = 10 opening + 0 added - 1 damaged - 1 missing - 0 retired - 0 out.
     const semesterTarget = findRow('CA-0100');
     expect(semesterTarget).not.toBeNull();
     expect(semesterTarget!.getCell(9).value).toBe(10);
-    expect(semesterTarget!.getCell(10).value).toBe(9);
+    expect(semesterTarget!.getCell(10).value).toBe(0);
+    expect(semesterTarget!.getCell(11).value).toBe(1);
+    expect(semesterTarget!.getCell(12).value).toBe(1);
+    expect(semesterTarget!.getCell(13).value).toBe(0);
+    expect(semesterTarget!.getCell(14).value).toBe(0);
+    expect(semesterTarget!.getCell(15).value).toBe(8);
   });
 
   it('serves the apparatus Excel with semester columns over the API', async () => {
@@ -615,8 +635,13 @@ describe('Apparatus monthly borrowing frequency', () => {
     await wb.xlsx.load(res.body as any);
     const ws = wb.worksheets[0];
     expect(ws.getRow(8).getCell(9).value).toBe('Start of Sem');
-    expect(ws.getRow(8).getCell(10).value).toBe('End of Sem');
-    expect(ws.getRow(8).getCell(11).value).toBe('Remarks');
+    expect(ws.getRow(8).getCell(10).value).toBe('Added');
+    expect(ws.getRow(8).getCell(11).value).toBe('Damaged');
+    expect(ws.getRow(8).getCell(12).value).toBe('Missing');
+    expect(ws.getRow(8).getCell(13).value).toBe('Retired');
+    expect(ws.getRow(8).getCell(14).value).toBe('Still Borrowed');
+    expect(ws.getRow(8).getCell(15).value).toBe('End of Sem');
+    expect(ws.getRow(8).getCell(16).value).toBe('Remarks');
     const semesterLine = String(ws.getCell('A7').value);
     expect(semesterLine).toContain('February 1, 2026');
     expect(semesterLine).toContain('February 28, 2026');
@@ -636,5 +661,463 @@ describe('Apparatus monthly borrowing frequency', () => {
     );
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('Saved semester reports and exports', () => {
+  const now = new Date();
+  const activeStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 60, 0, 0, 0, 0);
+  const activeEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 60, 23, 59, 59, 999);
+  const closedStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 200, 0, 0, 0, 0);
+  const closedEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 120, 23, 59, 59, 999);
+
+  const activeSemesterId = newId();
+  const closedSemesterId = newId();
+  const equipmentId = newId();
+  const equipmentUnitId = newId();
+  const apparatusId = newId();
+  const groupId = newId();
+
+  const monthOf = (date: Date) => ({ year: date.getFullYear(), month: date.getMonth() + 1 });
+
+  beforeAll(async () => {
+    await SemesterModel.create([
+      {
+        semesterId: activeSemesterId,
+        term: '1ST',
+        academicYear: `${activeStart.getFullYear()}-${activeStart.getFullYear() + 1}`,
+        label: `1st Semester, AY ${activeStart.getFullYear()}-${activeStart.getFullYear() + 1}`,
+        startDate: activeStart,
+        endDate: activeEnd,
+        createdBy: 'REP-ADMIN',
+      },
+      {
+        semesterId: closedSemesterId,
+        term: '2ND',
+        academicYear: `${closedStart.getFullYear()}-${closedStart.getFullYear() + 1}`,
+        label: `2nd Semester, AY ${closedStart.getFullYear()}-${closedStart.getFullYear() + 1}`,
+        startDate: closedStart,
+        endDate: closedEnd,
+        createdBy: 'REP-ADMIN',
+      },
+    ]);
+
+    await EquipmentModel.create({
+      equipmentId,
+      code: 'EQG-9001',
+      name: 'Semester Scope Microscope',
+      active: true,
+      units: [
+        {
+          unitId: equipmentUnitId,
+          code: 'EQ-9001',
+          status: 'AVAILABLE',
+          condition: 'GOOD',
+          createdAt: activeStart,
+        },
+      ],
+    });
+
+    await ApparatusModel.create({
+      apparatusId,
+      code: 'APPG-9001',
+      categoryId: 'cat-semester-scope',
+      category: 'Chemistry',
+      trackingMethod: 'QUANTITY',
+      name: 'Semester Scope Beakers',
+      group: {
+        groupId,
+        code: 'CA-9001',
+        quantities: {
+          pending: 0,
+          available: 11,
+          borrowed: 1,
+          damaged: 1,
+          maintenance: 0,
+          missing: 1,
+          retired: 1,
+        },
+        openingVerifiedAt: new Date(activeStart.getTime() - 10 * 86_400_000),
+        openingVerifiedBy: 'REP-ADMIN',
+        semesterSnapshots: [],
+        createdAt: new Date(activeStart.getTime() - 10 * 86_400_000),
+        updatedAt: now,
+      },
+    });
+
+    const day = (date: Date, offset: number) =>
+      new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset, 10, 0, 0);
+
+    await BorrowingTransactionModel.create([
+      {
+        transactionId: 'TXN-SEM-E0',
+        batchId: 'BRW-SEM-E0',
+        borrower: {
+          borrowerType: 'STUDENT', studentId: '2026-9101',
+          fullName: 'Semester Boundary Student', college: 'College of Science',
+        },
+        item: {
+          itemKind: 'EQUIPMENT', itemId: equipmentId, unitId: equipmentUnitId,
+          code: 'EQ-9001', catalogCode: 'EQG-9001', name: 'Semester Scope Microscope',
+          conditionBefore: 'GOOD',
+        },
+        borrowedAt: day(activeStart, -1),
+        expectedReturnAt: day(activeStart, 2),
+        status: 'COMPLETED',
+        processedBy: 'REP-ADMIN',
+      },
+      {
+        transactionId: 'TXN-SEM-E1',
+        batchId: 'BRW-SEM-E1',
+        borrower: {
+          borrowerType: 'STUDENT', studentId: '2026-9102',
+          fullName: 'Semester Inside Student', college: 'College of Science',
+        },
+        item: {
+          itemKind: 'EQUIPMENT', itemId: equipmentId, unitId: equipmentUnitId,
+          code: 'EQ-9001', catalogCode: 'EQG-9001', name: 'Semester Scope Microscope',
+          conditionBefore: 'GOOD',
+        },
+        borrowedAt: day(activeStart, 1),
+        expectedReturnAt: day(activeStart, 5),
+        status: 'COMPLETED',
+        processedBy: 'REP-ADMIN',
+      },
+      {
+        transactionId: 'TXN-SEM-C1',
+        batchId: 'BRW-SEM-C1',
+        borrower: {
+          borrowerType: 'STUDENT', studentId: '2026-9103',
+          fullName: 'Closed Semester Inside Student', college: 'College of Science',
+        },
+        item: {
+          itemKind: 'EQUIPMENT', itemId: equipmentId, unitId: equipmentUnitId,
+          code: 'EQ-9001', catalogCode: 'EQG-9001', name: 'Semester Scope Microscope',
+          conditionBefore: 'GOOD',
+        },
+        borrowedAt: day(closedEnd, -1),
+        expectedReturnAt: day(closedEnd, 2),
+        status: 'COMPLETED',
+        processedBy: 'REP-ADMIN',
+      },
+      {
+        transactionId: 'TXN-SEM-C2',
+        batchId: 'BRW-SEM-C2',
+        borrower: {
+          borrowerType: 'STUDENT', studentId: '2026-9104',
+          fullName: 'Closed Semester Outside Student', college: 'College of Science',
+        },
+        item: {
+          itemKind: 'EQUIPMENT', itemId: equipmentId, unitId: equipmentUnitId,
+          code: 'EQ-9001', catalogCode: 'EQG-9001', name: 'Semester Scope Microscope',
+          conditionBefore: 'GOOD',
+        },
+        borrowedAt: day(closedEnd, 1),
+        expectedReturnAt: day(closedEnd, 4),
+        status: 'COMPLETED',
+        processedBy: 'REP-ADMIN',
+      },
+      {
+        transactionId: 'TXN-SEM-A1',
+        batchId: 'BRW-SEM-A1',
+        borrower: {
+          borrowerType: 'STUDENT', studentId: '2026-9105',
+          fullName: 'Semester Apparatus Student', college: 'College of Science',
+        },
+        item: {
+          itemKind: 'APPARATUS', itemId: apparatusId, unitId: groupId,
+          code: 'CA-9001', catalogCode: 'APPG-9001', name: 'Semester Scope Beakers',
+          quantity: 3, returnedQuantity: 3, conditionBefore: 'GOOD',
+        },
+        borrowedAt: day(activeStart, 5),
+        expectedReturnAt: day(activeStart, 8),
+        status: 'COMPLETED',
+        processedBy: 'REP-ADMIN',
+      },
+      {
+        transactionId: 'TXN-SEM-A2',
+        batchId: 'BRW-SEM-A2',
+        borrower: {
+          borrowerType: 'STUDENT', studentId: '2026-9106',
+          fullName: 'Semester Apparatus Student 2', college: 'College of Science',
+        },
+        item: {
+          itemKind: 'APPARATUS', itemId: apparatusId, unitId: groupId,
+          code: 'CA-9001', catalogCode: 'APPG-9001', name: 'Semester Scope Beakers',
+          quantity: 1, returnedQuantity: 1, conditionBefore: 'GOOD',
+        },
+        borrowedAt: day(activeStart, 35),
+        expectedReturnAt: day(activeStart, 38),
+        status: 'COMPLETED',
+        processedBy: 'REP-ADMIN',
+      },
+    ]);
+
+    await InventoryMovementModel.create([
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: apparatusId, unitId: groupId,
+        type: 'INITIAL_STOCK', quantity: 10, quantityDelta: 10,
+        toBucket: 'available', reason: 'Opening count',
+        performedBy: 'REP-ADMIN', timestamp: day(activeStart, -10),
+      },
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: apparatusId, unitId: groupId,
+        type: 'BORROW', quantity: 3, quantityDelta: -3,
+        fromBucket: 'available', toBucket: 'borrowed', transactionId: 'TXN-SEM-A1',
+        performedBy: 'REP-ADMIN', timestamp: day(activeStart, 5),
+      },
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: apparatusId, unitId: groupId,
+        type: 'RETURN', quantity: 1, quantityDelta: 1,
+        fromBucket: 'borrowed', toBucket: 'available', transactionId: 'TXN-SEM-A1',
+        performedBy: 'REP-ADMIN', timestamp: day(activeStart, 10),
+      },
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: apparatusId, unitId: groupId,
+        type: 'DAMAGED', quantity: 1, quantityDelta: 0,
+        fromBucket: 'borrowed', toBucket: 'damaged', transactionId: 'TXN-SEM-A1',
+        performedBy: 'REP-ADMIN', timestamp: day(activeStart, 15),
+      },
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: apparatusId, unitId: groupId,
+        type: 'LOST', quantity: 1, quantityDelta: -1,
+        fromBucket: 'available', toBucket: 'missing', transactionId: 'TXN-SEM-A1',
+        performedBy: 'REP-ADMIN', timestamp: day(activeStart, 20),
+      },
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: apparatusId, unitId: groupId,
+        type: 'RETIRED', quantity: 1, quantityDelta: -1,
+        fromBucket: 'available', toBucket: 'retired',
+        performedBy: 'REP-ADMIN', timestamp: day(activeStart, 25),
+      },
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: apparatusId, unitId: groupId,
+        type: 'ADJUSTMENT', quantity: 5, quantityDelta: 5,
+        toBucket: 'available', reason: 'Semester replenishment',
+        performedBy: 'REP-ADMIN', timestamp: day(activeStart, 30),
+      },
+    ]);
+  });
+
+  test('clips the first month to the semester start', async () => {
+    const { year, month } = monthOf(activeStart);
+    const summary = await ReportService.monthlyItemSummary({
+      year,
+      month,
+      kind: 'EQUIPMENT',
+      semesterId: activeSemesterId,
+      includeUnits: true,
+    });
+
+    expect(summary.semester?.semesterId).toBe(activeSemesterId);
+    expect(summary.periodStart).toBe(activeStart.toISOString());
+
+    const item = summary.items.find((row) => row.itemId === equipmentId);
+    expect(item).toBeDefined();
+    // The transaction one day before the semester began is outside the report;
+    // the one inside the first month is counted.
+    expect(item!.timesBorrowed).toBe(1);
+    expect(item!.weeklyCounts.reduce((sum, value) => sum + value, 0)).toBe(1);
+  });
+
+  test('clips the last month of a closed semester to its end date', async () => {
+    const { year, month } = monthOf(closedEnd);
+    const summary = await ReportService.monthlyItemSummary({
+      year,
+      month,
+      kind: 'EQUIPMENT',
+      semesterId: closedSemesterId,
+    });
+
+    expect(summary.periodEnd).toBe(closedEnd.toISOString());
+    const item = summary.items.find((row) => row.itemId === equipmentId);
+    expect(item).toBeDefined();
+    expect(item!.timesBorrowed).toBe(1);
+  });
+
+  test('rejects a month outside the saved semester', async () => {
+    const outside = monthOf(new Date(activeStart.getFullYear(), activeStart.getMonth() - 2, 1));
+    await expect(
+      ReportService.monthlyItemSummary({
+        year: outside.year,
+        month: outside.month,
+        kind: 'EQUIPMENT',
+        semesterId: activeSemesterId,
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  test('rejects a future month inside an active semester', async () => {
+    const months = semesterMonths(activeStart, activeEnd, { now, includeFuture: true });
+    const future = months.find((month) => month.future);
+    expect(future).toBeDefined();
+
+    await expect(
+      ReportService.monthlyItemSummary({
+        year: future!.year,
+        month: future!.month,
+        kind: 'EQUIPMENT',
+        semesterId: activeSemesterId,
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  test('serves the semester-clipped month over the API', async () => {
+    const { year, month } = monthOf(activeStart);
+    const r = await auth(
+      request(app).get('/api/reports/monthly-items').query({
+        year,
+        month,
+        kind: 'EQUIPMENT',
+        semesterId: activeSemesterId,
+      }),
+    );
+
+    expect(r.status).toBe(200);
+    expect(r.body.data.semester.semesterId).toBe(activeSemesterId);
+    expect(r.body.data.periodStart).toBe(activeStart.toISOString());
+  });
+
+  test('computes semester stock bookends for the apparatus summary', async () => {
+    const stock = await ReportService.semesterItemSummary({ semesterId: activeSemesterId });
+    const row = stock.items.find((item) => item.itemId === apparatusId);
+
+    expect(row).toMatchObject({
+      code: 'CA-9001',
+      startBookQuantity: 10,
+      addedQuantity: 5,
+      endDamaged: 1,
+      endMissing: 1,
+      endRetired: 1,
+      endBorrowed: 1,
+      endOfSem: 11,
+    });
+    expect(stock.asOf).toBeTruthy();
+    expect(stock.semester?.semesterId).toBe(activeSemesterId);
+  });
+
+  test('writes Start/End of Sem and the adjustment columns into the monthly apparatus sheet', async () => {
+    const { year, month } = monthOf(activeStart);
+    const buf = await ReportService.monthlyItemSummaryExcel({
+      year,
+      month,
+      kind: 'APPARATUS',
+      semesterId: activeSemesterId,
+      preparedBy: 'Reports Admin',
+      reviewedBy: 'Lab Supervisor',
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as any);
+    const ws = wb.worksheets[0];
+
+    expect(String(ws.getCell('A7').value)).toContain('Start of Semester:');
+    expect(String(ws.getCell('A7').value)).toContain('As of:');
+    expect(ws.getRow(8).getCell(9).value).toBe('Start of Sem');
+    expect(ws.getRow(8).getCell(10).value).toBe('Added');
+    expect(ws.getRow(8).getCell(11).value).toBe('Damaged');
+    expect(ws.getRow(8).getCell(12).value).toBe('Missing');
+    expect(ws.getRow(8).getCell(13).value).toBe('Retired');
+    expect(ws.getRow(8).getCell(14).value).toBe('Still Borrowed');
+    expect(ws.getRow(8).getCell(15).value).toBe('End of Sem');
+    expect(ws.getRow(8).getCell(16).value).toBe('Remarks');
+
+    let target: ExcelJS.Row | null = null;
+    for (let rowNumber = 9; rowNumber <= ws.rowCount; rowNumber += 1) {
+      if (ws.getRow(rowNumber).getCell(1).value === 'CA-9001') {
+        target = ws.getRow(rowNumber);
+        break;
+      }
+    }
+    expect(target).not.toBeNull();
+    expect(target!.getCell(9).value).toBe(10);
+    expect(target!.getCell(10).value).toBe(5);
+    expect(target!.getCell(11).value).toBe(1);
+    expect(target!.getCell(12).value).toBe(1);
+    expect(target!.getCell(13).value).toBe(1);
+    expect(target!.getCell(14).value).toBe(1);
+    expect(target!.getCell(15).value).toBe(11);
+  });
+
+  test('whole-semester apparatus export has a summary tab and monthly tabs', async () => {
+    const buf = await ReportService.monthlyItemSummaryExcel({
+      kind: 'APPARATUS',
+      scope: 'SEMESTER',
+      semesterId: activeSemesterId,
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as any);
+
+    expect(wb.worksheets[0].name).toBe('Semester Summary');
+    expect(wb.worksheets.length).toBeGreaterThan(1);
+    expect(wb.worksheets.slice(1).every((ws) => ws.name.startsWith('Usage Frequency -'))).toBe(true);
+
+    const summary = wb.worksheets[0];
+    const headers = summary.getRow(8);
+    expect(headers.getCell(3).value).toBe('Start of Sem');
+    expect(headers.getCell(4).value).toBe('Added');
+    expect(headers.getCell(5).value).toBe('Damaged');
+    expect(headers.getCell(6).value).toBe('Missing');
+    expect(headers.getCell(7).value).toBe('Retired');
+    expect(headers.getCell(8).value).toBe('Still Borrowed');
+    expect(headers.getCell(9).value).toBe('End of Sem');
+    expect(headers.getCell(10).value).toBeTruthy();
+    expect(headers.getCell(headers.cellCount).value).toBe('Remarks');
+
+    let target: ExcelJS.Row | null = null;
+    for (let rowNumber = 9; rowNumber <= summary.rowCount; rowNumber += 1) {
+      if (summary.getRow(rowNumber).getCell(1).value === 'CA-9001') {
+        target = summary.getRow(rowNumber);
+        break;
+      }
+    }
+    expect(target).not.toBeNull();
+    expect(target!.getCell(3).value).toBe(10);
+    expect(target!.getCell(4).value).toBe(5);
+    expect(target!.getCell(5).value).toBe(1);
+    expect(target!.getCell(6).value).toBe(1);
+    expect(target!.getCell(7).value).toBe(1);
+    expect(target!.getCell(8).value).toBe(1);
+    expect(target!.getCell(9).value).toBe(11);
+  });
+
+  test('whole-semester equipment export is monthly tabs only', async () => {
+    const buf = await ReportService.monthlyItemSummaryExcel({
+      kind: 'EQUIPMENT',
+      scope: 'SEMESTER',
+      semesterId: activeSemesterId,
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as any);
+
+    expect(wb.worksheets[0].name.startsWith('Usage Frequency -')).toBe(true);
+    expect(wb.worksheets.some((ws) => ws.name === 'Semester Summary')).toBe(false);
+    expect(wb.worksheets[0].getRow(8).getCell(9).value).toBe('Remarks');
+  });
+
+  test('downloads a semester workbook with a semester filename', async () => {
+    const { year, month } = monthOf(activeStart);
+    const res = await auth(
+      request(app)
+        .get('/api/reports/monthly-items/excel')
+        .query({
+          year,
+          month,
+          kind: 'APPARATUS',
+          scope: 'SEMESTER',
+          semesterId: activeSemesterId,
+        }),
+    )
+      .buffer(true)
+      .parse((response, callback) => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => chunks.push(chunk));
+        response.on('end', () => callback(null, Buffer.concat(chunks)));
+      });
+
+    expect(res.status).toBe(200);
+    expect(String(res.headers['content-disposition'])).toContain('semester-summary');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(res.body as any);
+    expect(wb.worksheets[0].name).toBe('Semester Summary');
   });
 });

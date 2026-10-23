@@ -2,17 +2,21 @@ import { useState, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
-import { Trash2, Plus, Minus, Printer, Search, ScanLine, Check, X, User, Package, Calendar } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  Trash2, Plus, Minus, Printer, Search, ScanLine, Check, X, User, Package, Calendar,
+  CalendarRange, AlertTriangle,
+} from 'lucide-react';
 import { borrowerSchema, type BorrowerInput } from '../../schemas';
-import { borrowingApi, inventoryItemsApi, qk } from '../../features/queries';
+import { borrowingApi, inventoryItemsApi, qk, useCurrentSemester } from '../../features/queries';
 import { toError } from '../../services/api/client';
 import { friendlyError, COLLEGES, YEAR_LEVELS, DEFAULT_COLLEGE } from '../../constants';
 import { useTransactionStore, cartKey } from '../../stores/transactionStore';
 import { useUiStore } from '../../stores/uiStore';
-import type { BorrowingTransaction, InventoryItem } from '../../types';
+import type { BorrowingTransaction, InventoryItem, Semester } from '../../types';
 import { electron } from '../../services/electron/bridge';
 import { isUnitCode } from '../../lib/scan';
+import { semesterRangeLabel } from '../../lib/semester';
 import { cn } from '../../lib/utils';
 import { PageHeader } from '../../components/layout/shell';
 import { Button, Field, TextInput, Select } from '../../components/ui/controls';
@@ -66,6 +70,9 @@ export function BorrowPage() {
   const [sortField, setSortField] = useState<BorrowSortField>('due');
   const [sortOrder, setSortOrder] = useState<BorrowSortOrder>('asc');
   const nav = useNavigate();
+  const currentSemester = useCurrentSemester();
+  const activeSemester = currentSemester.data ?? null;
+  const semesterReady = currentSemester.isSuccess && Boolean(activeSemester);
 
   const activeTxns = useQuery({
     queryKey: qk.activeTxns,
@@ -166,17 +173,54 @@ export function BorrowPage() {
     <div className="space-y-6">
       <PageHeader
         title="Borrow"
-        subtitle="Items currently signed out, and the ones past their return date."
+        subtitle={
+          activeSemester
+            ? `${activeSemester.label} · ${semesterRangeLabel(activeSemester)}`
+            : 'Items currently signed out, and the ones past their return date.'
+        }
         action={
           <Button
             onClick={() => setWizardOpen(true)}
+            disabled={!semesterReady}
             className="inline-flex items-center gap-1.5"
+            title={
+              semesterReady
+                ? 'Start a borrowing'
+                : 'Create a semester that covers today before borrowing'
+            }
           >
             <Plus className="h-4 w-4" />
             <span>Borrow items</span>
           </Button>
         }
       />
+
+      {currentSemester.isSuccess && !activeSemester && (
+        <div className="flex flex-col gap-3 rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+            <div>
+              <p className="font-semibold">Borrowing is blocked until a semester covers today.</p>
+              <p className="mt-0.5 text-amber-900/80">
+                Create the current term with its university-defined dates.
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/semesters"
+            className="self-start rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 sm:self-auto"
+          >
+            Create semester
+          </Link>
+        </div>
+      )}
+
+      {currentSemester.isError && (
+        <ErrorBanner
+          message="Could not check the active semester. Borrowing is disabled until the local service responds."
+          onRetry={() => currentSemester.refetch()}
+        />
+      )}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-none">
         <BorrowingsToolbar
@@ -224,7 +268,11 @@ export function BorrowPage() {
                     Clear search
                   </Button>
                 ) : scope === 'ACTIVE' ? (
-                  <Button onClick={() => setWizardOpen(true)} className="mt-2 text-xs">
+                  <Button
+                    onClick={() => setWizardOpen(true)}
+                    disabled={!semesterReady}
+                    className="mt-2 text-xs"
+                  >
                     Borrow items
                   </Button>
                 ) : undefined
@@ -251,12 +299,14 @@ export function BorrowPage() {
         />
       </div>
 
-      {wizardOpen && <BorrowWizard onClose={() => setWizardOpen(false)} />}
+      {wizardOpen && activeSemester && (
+        <BorrowWizard semester={activeSemester} onClose={() => setWizardOpen(false)} />
+      )}
     </div>
   );
 }
 
-function BorrowWizard({ onClose }: { onClose: () => void }) {
+function BorrowWizard({ semester, onClose }: { semester: Semester; onClose: () => void }) {
   const [step, setStep] = useState<Step>('borrower');
   const [borrower, setBorrower] = useState<BorrowerInput | null>(null);
   const [due, setDue] = useState('');
@@ -310,6 +360,14 @@ function BorrowWizard({ onClose }: { onClose: () => void }) {
               <li key={s} className={`rounded-full px-3 py-1 ${step === s ? 'bg-lab-950 text-white' : 'bg-slate-200 text-slate-600'}`}>{i + 1}. {s[0].toUpperCase() + s.slice(1)}</li>
             ))}
           </ol>
+          <div className="mb-4 flex items-start gap-2 rounded-lg border border-lab-100 bg-lab-50/60 px-3 py-2 text-xs text-neutral-700">
+            <CalendarRange className="mt-0.5 h-4 w-4 shrink-0 text-lab-700" aria-hidden />
+            <p>
+              <span className="font-semibold text-ink">{semester.label}</span>
+              {' · '}
+              {semesterRangeLabel(semester)}. Borrowing is recorded only inside this term.
+            </p>
+          </div>
           {error && <div className="mb-3"><ErrorBanner message={error} /></div>}
 
           {step === 'borrower' && (

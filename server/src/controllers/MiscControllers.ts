@@ -3,6 +3,7 @@ import { UserService } from '../services/UserService';
 import { UserRepository } from '../repositories/UserRepository';
 import { InventoryService } from '../services/InventoryService';
 import { ReportService } from '../services/ReportService';
+import { SemesterService } from '../services/SemesterService';
 import { AuditService } from '../services/AuditService';
 import { SyncService } from '../services/SyncService';
 import { SettingsService } from '../services/SettingsService';
@@ -58,26 +59,37 @@ export const ReportController = {
     const month = req.query.month ? Number(req.query.month) : undefined;
     const kind = req.query.kind as any;
     const search = req.query.search ? String(req.query.search) : undefined;
-    ok(res, await ReportService.monthlyItemSummary({ year, month, kind, search }));
+    const semesterId =
+      typeof req.query.semesterId === 'string' ? req.query.semesterId : undefined;
+    ok(res, await ReportService.monthlyItemSummary({ year, month, kind, search, semesterId }));
   }),
   semesterItems: asyncHandler(async (req: Request, res: Response) => {
+    const semesterId =
+      typeof req.query.semesterId === 'string' ? req.query.semesterId : undefined;
     const start = req.query.start ? String(req.query.start) : undefined;
     const end = req.query.end ? String(req.query.end) : undefined;
     const search = req.query.search ? String(req.query.search) : undefined;
-    ok(res, await ReportService.semesterItemSummary({ start, end, search }));
+    ok(res, await ReportService.semesterItemSummary({ semesterId, start, end, search }));
   }),
   monthlyItemsExcel: asyncHandler(async (req: Request, res: Response) => {
     const year = req.query.year ? Number(req.query.year) : undefined;
     const month = req.query.month ? Number(req.query.month) : undefined;
     const kind = req.query.kind as any;
+    const scopeValue = typeof req.query.scope === 'string' ? req.query.scope.toUpperCase() : '';
+    if (scopeValue && scopeValue !== 'MONTH' && scopeValue !== 'SEMESTER') {
+      throw new ValidationError('Scope must be MONTH or SEMESTER');
+    }
+    const scope = scopeValue === 'SEMESTER' ? 'SEMESTER' : 'MONTH';
+    const semesterId =
+      typeof req.query.semesterId === 'string' ? req.query.semesterId : undefined;
     const semesterStart =
       typeof req.query.semesterStart === 'string' ? req.query.semesterStart : undefined;
     const semesterEnd =
       typeof req.query.semesterEnd === 'string' ? req.query.semesterEnd : undefined;
-    if (kind === 'APPARATUS' && Boolean(semesterStart) !== Boolean(semesterEnd)) {
+    if (Boolean(semesterStart) !== Boolean(semesterEnd)) {
       throw new ValidationError('Provide both the semester start and end dates, or neither');
     }
-    if (kind === 'APPARATUS' && semesterStart && semesterEnd && semesterStart > semesterEnd) {
+    if (semesterStart && semesterEnd && semesterStart > semesterEnd) {
       throw new ValidationError('Semester start must be on or before the semester end');
     }
     // The preparer is whoever is signed in -- never trust a client-supplied name
@@ -89,13 +101,29 @@ export const ReportController = {
       year,
       month,
       kind,
+      scope,
+      semesterId,
       semesterStart,
       semesterEnd,
       preparedBy: actor?.fullName,
       reviewedBy: reviewedBy || undefined,
     });
+
+    const filenameSemester = semesterId
+      ? await SemesterService.getById(semesterId)
+      : scope === 'SEMESTER' || kind === 'APPARATUS'
+        ? await SemesterService.current()
+        : null;
+    const suffix = filenameSemester
+      ? `${filenameSemester.academicYear || 'semester'}-${filenameSemester.term.toLowerCase()}`
+      : `${year || new Date().getFullYear()}${month ? `-${String(month).padStart(2, '0')}` : ''}`;
+    const filePrefix = scope === 'SEMESTER' ? 'semester-summary' : 'monthly-summary';
+
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="labtrack-monthly-summary-${year || new Date().getFullYear()}.xlsx"`);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="labtrack-${filePrefix}-${suffix}.xlsx"`,
+    );
     res.send(buf);
   }),
   excel: asyncHandler(async (_req: Request, res: Response) => {
@@ -103,6 +131,38 @@ export const ReportController = {
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="labtrack-borrowing-history.xlsx"');
     res.send(buf);
+  }),
+};
+
+export const SemesterController = {
+  list: asyncHandler(async (_req: Request, res: Response) => {
+    ok(res, await SemesterService.list());
+  }),
+  current: asyncHandler(async (_req: Request, res: Response) => {
+    // No active semester is a normal state before setup, not a 404.
+    ok(res, await SemesterService.current());
+  }),
+  create: asyncHandler(async (req: Request, res: Response) => {
+    created(res, await SemesterService.create(req.body, req.user!.userId), 'Semester created');
+  }),
+  update: asyncHandler(async (req: Request, res: Response) => {
+    ok(
+      res,
+      await SemesterService.update(
+        req.params.semesterId,
+        req.body,
+        req.user!.userId,
+        req.user!.role,
+      ),
+      'Semester updated',
+    );
+  }),
+  remove: asyncHandler(async (req: Request, res: Response) => {
+    ok(
+      res,
+      await SemesterService.remove(req.params.semesterId, req.user!.userId),
+      'Semester deleted',
+    );
   }),
 };
 

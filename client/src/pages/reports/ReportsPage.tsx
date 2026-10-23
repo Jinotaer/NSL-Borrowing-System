@@ -2,20 +2,18 @@ import { useState, useMemo, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
-  Search, X, ChevronDown, ChevronUp, FileSpreadsheet, RotateCcw,
+  Search, X, ChevronDown, ChevronUp, FileSpreadsheet, RotateCcw, AlertTriangle,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { reportApi, qk } from '../../features/queries';
+import { reportApi, qk, useCurrentSemester, useSemesters } from '../../features/queries';
 import { PageHeader } from '../../components/layout/shell';
 import { Button } from '../../components/ui/controls';
-import { TableSkeleton, EmptyState } from '../../components/ui/states';
+import { TableSkeleton, EmptyState, ErrorBanner } from '../../components/ui/states';
 import { Pagination } from '../../components/ui/Pagination';
 import { ExportSummaryDialog } from '../../components/reports/ExportSummaryDialog';
-
-const MONTH_NAMES = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
+import { parseMonthValue, semesterMonthOptions, semesterRangeLabel } from '../../lib/semester';
+import { friendlyError } from '../../constants';
+import { toError } from '../../services/api/client';
 
 type SortKey =
   | 'code'
@@ -29,17 +27,42 @@ type SortKey =
   | 'timesBorrowed';
 
 export function ReportsPage() {
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth() + 1; // 1-12
+  const now = useMemo(() => new Date(), []);
+  const semestersQuery = useSemesters();
+  const currentSemesterQuery = useCurrentSemester();
+  const semesters = semestersQuery.data ?? [];
 
-  // Filter States
-  const [year, setYear] = useState<number>(currentYear);
-  const [month, setMonth] = useState<number>(currentMonth);
+  // Filter States. The saved semester owns the report window; the month picker
+  // only offers months the semester actually touches.
+  const [selectedSemesterId, setSelectedSemesterId] = useState('');
+  const [monthValue, setMonthValue] = useState('');
   const [kind, setKind] = useState<'EQUIPMENT' | 'APPARATUS'>('EQUIPMENT');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [onlyBorrowed, setOnlyBorrowed] = useState(false);
+
+  const selectedSemester = useMemo(
+    () => semesters.find((semester) => semester.semesterId === selectedSemesterId) ?? null,
+    [semesters, selectedSemesterId],
+  );
+  const monthOptions = useMemo(
+    () => (selectedSemester ? semesterMonthOptions(selectedSemester) : []),
+    [selectedSemester],
+  );
+  const monthParts = parseMonthValue(monthValue);
+  const selectedMonth = monthOptions.find((option) => option.value === monthValue) ?? null;
+  const isUpcoming = selectedSemester?.status === 'UPCOMING';
+  // While the semester/month effects settle, avoid a flash of "No reportable
+  // month" on a page that actually has data.
+  const awaitingMonth = Boolean(
+    selectedSemester && monthOptions.length > 0 && !selectedMonth,
+  );
+  // The month must also be one the semester actually offers, otherwise a
+  // semester switch would briefly query an out-of-range month before the effect
+  // below resets the picker.
+  const hasReport = Boolean(
+    selectedSemester && monthParts && selectedMonth && !isUpcoming,
+  );
 
   // Table Sorting & Pagination
   const [sortKey, setSortKey] = useState<SortKey>('timesBorrowed');
@@ -49,6 +72,47 @@ export function ReportsPage() {
 
   // Export Dialog State
   const [exportModalOpen, setExportModalOpen] = useState(false);
+
+  // Prefer the semester covering today, then the most recent closed term.
+  useEffect(() => {
+    if (selectedSemesterId || semesters.length === 0 || currentSemesterQuery.isPending) return;
+    const preferred =
+      currentSemesterQuery.data ??
+      semesters.find((semester) => semester.status === 'CLOSED') ??
+      semesters[0];
+    if (preferred) setSelectedSemesterId(preferred.semesterId);
+  }, [
+    selectedSemesterId,
+    semesters,
+    currentSemesterQuery.data,
+    currentSemesterQuery.isPending,
+  ]);
+
+  // A deleted semester must not leave the selector pointing at a missing row.
+  useEffect(() => {
+    if (selectedSemesterId && !semesters.some((semester) => semester.semesterId === selectedSemesterId)) {
+      setSelectedSemesterId('');
+    }
+  }, [semesters, selectedSemesterId]);
+
+  // Keep the month inside the selected semester, defaulting to the current month
+  // for an active term and to the last month for a closed one.
+  useEffect(() => {
+    if (!selectedSemester) {
+      setMonthValue('');
+      return;
+    }
+    const options = semesterMonthOptions(selectedSemester);
+    setMonthValue((previous) => {
+      if (options.length === 0) return '';
+      if (options.some((option) => option.value === previous)) return previous;
+      const currentValue = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      return (
+        options.find((option) => option.value === currentValue) ??
+        options[options.length - 1]
+      ).value;
+    });
+  }, [selectedSemester, now]);
 
   // Debounce search query
   useEffect(() => {
@@ -62,7 +126,7 @@ export function ReportsPage() {
   // Reset page when filters change
   useEffect(() => {
     setPage(1);
-  }, [year, month, kind, onlyBorrowed]);
+  }, [selectedSemesterId, monthValue, kind, onlyBorrowed]);
 
   const isFiltered = Boolean(debouncedSearch || onlyBorrowed);
   const resetFilters = () => {
@@ -72,16 +136,25 @@ export function ReportsPage() {
     setPage(1);
   };
 
-  // Query monthly summary data
+  // Query monthly summary data. The semester ID is part of the key so switching
+  // terms cannot show a cached month from another semester.
   const monthlyQuery = useQuery({
-    queryKey: qk.monthlyReport({ year, month, kind, search: debouncedSearch }),
+    queryKey: qk.monthlyReport({
+      semesterId: selectedSemester?.semesterId,
+      year: monthParts?.year,
+      month: monthParts?.month,
+      kind,
+      search: debouncedSearch,
+    }),
     queryFn: () =>
       reportApi.monthlyItems({
-        year,
-        month,
+        year: monthParts!.year,
+        month: monthParts!.month,
         kind,
         search: debouncedSearch || undefined,
+        semesterId: selectedSemester!.semesterId,
       }),
+    enabled: hasReport,
   });
 
   // Filter and sort items for the table
@@ -158,24 +231,51 @@ export function ReportsPage() {
     </button>
   );
 
-  const periodLabel = `${MONTH_NAMES[month - 1]} ${year}`;
+  const periodLabel = awaitingMonth
+    ? 'Loading month…'
+    : selectedMonth?.label ?? 'No month selected';
+  const monthlyError = monthlyQuery.isError
+    ? friendlyError(toError(monthlyQuery.error).code, toError(monthlyQuery.error).message)
+    : '';
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <PageHeader
         title="Reports &amp; Analytics"
-        subtitle="Monthly borrowing frequency and utilization summary across all inventory items"
+        subtitle="Borrowing frequency by month of the selected semester. Opening and closing stock use the semester's real dates."
         action={
           <Button
             onClick={() => setExportModalOpen(true)}
+            disabled={!hasReport}
             className="bg-[#0F5C6E] text-white hover:bg-[#0D4F5E]"
+            title={hasReport ? 'Export this summary' : 'Select a semester and month first'}
           >
             <FileSpreadsheet className="h-4 w-4" />
-            <span>Export Monthly Summary</span>
+            <span>Export Summary</span>
           </Button>
         }
       />
+
+      {currentSemesterQuery.isSuccess && !currentSemesterQuery.data && (
+        <div className="flex flex-col gap-3 rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+            <div>
+              <p className="font-semibold">No semester covers today.</p>
+              <p className="mt-0.5 text-amber-900/80">
+                Past reports still open, but staff cannot record new borrowing.
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/semesters"
+            className="self-start rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 sm:self-auto"
+          >
+            Create semester
+          </Link>
+        </div>
+      )}
 
       {/* Main Table Card: Monthly Borrowing Summary */}
       <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden shadow-none">
@@ -187,8 +287,14 @@ export function ReportsPage() {
                 Monthly Borrowing Frequency by Item
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                Period: <span className="font-semibold text-slate-800">{periodLabel}</span> &middot;{' '}
-                {totalItems} items matching filters
+                Period: <span className="font-semibold text-slate-800">{periodLabel}</span>
+                {selectedSemester && (
+                  <>
+                    {' '}&middot; <span className="font-semibold text-slate-700">{selectedSemester.label}</span>
+                    {' '}&middot; {semesterRangeLabel(selectedSemester)}
+                  </>
+                )}
+                {' '}&middot; {totalItems} items matching filters
               </p>
             </div>
 
@@ -244,35 +350,47 @@ export function ReportsPage() {
                 )}
               </div>
 
-              {/* Year Selector */}
+              {/* Semester Selector */}
               <div className="flex items-center gap-1.5">
-                <span className="text-xs font-medium text-slate-500">Year:</span>
+                <span className="text-xs font-medium text-slate-500">Semester:</span>
                 <select
-                  value={year}
-                  onChange={(e) => setYear(Number(e.target.value))}
-                  className="rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 focus:border-[#0F5C6E] focus:outline-none focus:ring-1 focus:ring-[#0F5C6E]"
+                  aria-label="Semester"
+                  value={selectedSemesterId}
+                  onChange={(e) => setSelectedSemesterId(e.target.value)}
+                  disabled={semestersQuery.isPending || semesters.length === 0}
+                  className="max-w-[270px] rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 focus:border-[#0F5C6E] focus:outline-none focus:ring-1 focus:ring-[#0F5C6E]"
                 >
-                  {[currentYear, currentYear - 1, currentYear - 2].map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
+                  {semesters.length === 0 ? (
+                    <option value="">No semesters</option>
+                  ) : (
+                    semesters.map((semester) => (
+                      <option key={semester.semesterId} value={semester.semesterId}>
+                        {semester.label} ({semester.status.toLowerCase()})
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
-              {/* Month Selector */}
+              {/* Month inside the selected semester */}
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-medium text-slate-500">Month:</span>
                 <select
-                  value={String(month)}
-                  onChange={(e) => setMonth(Number(e.target.value))}
+                  aria-label="Report month"
+                  value={monthValue}
+                  onChange={(e) => setMonthValue(e.target.value)}
+                  disabled={monthOptions.length === 0}
                   className="rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 focus:border-[#0F5C6E] focus:outline-none focus:ring-1 focus:ring-[#0F5C6E]"
                 >
-                  {MONTH_NAMES.map((mName, idx) => (
-                    <option key={idx + 1} value={idx + 1}>
-                      {mName}
-                    </option>
-                  ))}
+                  {monthOptions.length === 0 ? (
+                    <option value="">No months</option>
+                  ) : (
+                    monthOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}{option.partial ? ' (partial)' : ''}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -302,13 +420,60 @@ export function ReportsPage() {
         </div>
 
         {/* Table Body */}
-        {monthlyQuery.isPending ? (
+        {semestersQuery.isPending ? (
+          <div className="p-6">
+            <TableSkeleton rows={8} cols={8} />
+          </div>
+        ) : semestersQuery.isError ? (
+          <div className="p-6">
+            <ErrorBanner
+              message="Could not load semesters."
+              onRetry={() => semestersQuery.refetch()}
+            />
+          </div>
+        ) : semesters.length === 0 ? (
+          <div className="p-10 text-center text-slate-500">
+            <EmptyState
+              title="Create a semester first"
+              body="Monthly reports use the university's saved term dates. Add a semester before viewing borrowed-item frequency."
+              action={
+                <Link
+                  to="/semesters"
+                  className="btn-primary mt-2 inline-flex items-center gap-2 text-xs"
+                >
+                  Go to Semesters
+                </Link>
+              }
+            />
+          </div>
+        ) : isUpcoming ? (
+          <div className="p-10 text-center text-slate-500">
+            <EmptyState
+              title="This semester has not started"
+              body="Choose an active or closed semester, or edit this one to set the correct dates."
+            />
+          </div>
+        ) : !selectedSemester || awaitingMonth ? (
+          <div className="p-6">
+            <TableSkeleton rows={8} cols={8} />
+          </div>
+        ) : !hasReport ? (
+          <div className="p-10 text-center text-slate-500">
+            <EmptyState
+              title="No reportable month"
+              body="This semester does not have a month inside its date range yet."
+            />
+          </div>
+        ) : monthlyQuery.isPending ? (
           <div className="p-6">
             <TableSkeleton rows={8} cols={8} />
           </div>
         ) : monthlyQuery.isError ? (
-          <div className="p-8 text-center text-xs text-red-600">
-            Cannot load monthly summary report. Please try again.
+          <div className="p-6">
+            <ErrorBanner
+              message={monthlyError || 'Cannot load monthly summary report.'}
+              onRetry={() => monthlyQuery.refetch()}
+            />
           </div>
         ) : paginatedItems.length === 0 ? (
           <div className="p-10 text-center text-slate-500">
@@ -522,12 +687,12 @@ export function ReportsPage() {
         />
       </div>
 
-      {exportModalOpen && (
+      {exportModalOpen && selectedSemester && monthParts && (
         <ExportSummaryDialog
           open={exportModalOpen}
           onClose={() => setExportModalOpen(false)}
-          initialYear={year}
-          initialMonth={month}
+          semester={selectedSemester}
+          initialMonthValue={monthValue}
           initialKind={kind}
         />
       )}

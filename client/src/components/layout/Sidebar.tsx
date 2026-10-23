@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, ArrowDownToLine, Undo2, Boxes, BarChart3,
-  ScrollText, Users, RefreshCw, X, Wrench, Settings,
+  ScrollText, Users, RefreshCw, X, Wrench, Settings, CalendarDays,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -12,6 +12,7 @@ const MAIN_LINKS = [
   { to: '/borrow', label: 'Borrow', icon: ArrowDownToLine, roles: ['ADMIN', 'STAFF'] },
   { to: '/returns', label: 'Returns', icon: Undo2, roles: ['ADMIN', 'STAFF'] },
   { to: '/inventory', label: 'Inventory', icon: Boxes, roles: ['ADMIN', 'STAFF'] },
+  { to: '/semesters', label: 'Semesters', icon: CalendarDays, roles: ['ADMIN', 'STAFF'] },
   { to: '/reports', label: 'Reports', icon: BarChart3, roles: ['ADMIN', 'STAFF'] },
   { to: '/settings', label: 'Settings', icon: Settings, roles: ['ADMIN', 'STAFF'] },
 ];

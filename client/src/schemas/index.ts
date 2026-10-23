@@ -194,6 +194,26 @@ export const updateProfileSchema = z.object({
 });
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 
+const semesterDate = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+
+// Mirrors server semester validator. Overlap permission/borrow-record checks
+// need the server, so the dialog only enforces shape and ordering here.
+export const semesterSchema = z
+  .object({
+    term: z.enum(['1ST', '2ND', 'SUMMER']),
+    academicYear: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{4}$/, 'Academic year must look like 2025-2026'),
+    startDate: semesterDate,
+    endDate: semesterDate,
+  })
+  .refine((value) => value.endDate > value.startDate, {
+    message: 'Semester end must be after the start',
+    path: ['endDate'],
+  });
+export type SemesterInputForm = z.infer<typeof semesterSchema>;
+
 // Mirrors server changePasswordSchema; confirmation is client-only.
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Enter your current password').max(128),

@@ -2,6 +2,7 @@ import { apiClient, unwrap, unwrapPage } from './client';
 import type {
   AuthUser, BorrowBatch, BorrowBatchRecord, BorrowingTransaction, Equipment, Apparatus,
   ApparatusCategory, InventoryItem, ItemKind, RegistryUnit, BarcodeLookup, SyncStatus, ReturnLookup,
+  Semester, SemesterTerm,
 } from '../../types';
 
 export interface Page<T> {
@@ -202,6 +203,9 @@ export interface MonthlyItemReportItem {
 export interface MonthlyItemReport {
   year: number;
   month: number | null;
+  semester: Semester | null;
+  periodStart: string | null;
+  periodEnd: string | null;
   totalItems: number;
   itemsBorrowed: number;
   totalBorrows: number;
@@ -210,6 +214,24 @@ export interface MonthlyItemReport {
   overdueLoans: number;
   items: MonthlyItemReportItem[];
 }
+
+export type SemesterInput = {
+  term: SemesterTerm;
+  academicYear: string;
+  startDate: string;
+  endDate: string;
+};
+
+export const semesterApi = {
+  list: () => unwrap<Semester[]>(apiClient.get('/semesters')),
+  // No active semester is a normal pre-setup state, so this resolves to null.
+  current: () => unwrap<Semester | null>(apiClient.get('/semesters/current')),
+  create: (body: SemesterInput) => unwrap<Semester>(apiClient.post('/semesters', body)),
+  update: (semesterId: string, body: Partial<SemesterInput>) =>
+    unwrap<Semester>(apiClient.put(`/semesters/${semesterId}`, body)),
+  remove: (semesterId: string) =>
+    unwrap<{ semesterId: string }>(apiClient.delete(`/semesters/${semesterId}`)),
+};
 
 export const reportApi = {
   summary: () =>
@@ -221,12 +243,19 @@ export const reportApi = {
       apiClient.get('/reports/most-borrowed'),
     ),
   overdue: () => unwrap<BorrowingTransaction[]>(apiClient.get('/reports/overdue')),
-  monthlyItems: (params: { year: number; month: number; kind?: string; search?: string }) =>
-    unwrap<MonthlyItemReport>(apiClient.get('/reports/monthly-items', { params })),
-  downloadMonthlyExcel: (params: {
+  monthlyItems: (params: {
     year: number;
     month: number;
     kind?: string;
+    search?: string;
+    semesterId?: string;
+  }) => unwrap<MonthlyItemReport>(apiClient.get('/reports/monthly-items', { params })),
+  downloadMonthlyExcel: (params: {
+    year: number;
+    month?: number;
+    kind?: string;
+    scope?: 'MONTH' | 'SEMESTER';
+    semesterId?: string;
     semesterStart?: string;
     semesterEnd?: string;
     reviewedBy?: string;

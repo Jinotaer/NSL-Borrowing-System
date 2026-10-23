@@ -20,6 +20,24 @@ export type BatchStatus = 'ACTIVE' | 'PARTIALLY_RETURNED' | 'COMPLETED' | 'CANCE
  */
 export type TrackingType = 'INDIVIDUAL' | 'QUANTITY';
 
+/** University-defined term. Dates decide whether it is upcoming, active or closed. */
+export type SemesterTerm = '1ST' | '2ND' | 'SUMMER';
+export type SemesterStatus = 'UPCOMING' | 'ACTIVE' | 'CLOSED';
+
+export interface Semester {
+  semesterId: string;
+  term: SemesterTerm;
+  academicYear: string;
+  label: string;
+  startDate: string;
+  endDate: string;
+  status: SemesterStatus;
+  createdBy: string;
+  updatedBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 /** Which registry a lendable item belongs to. */
 export type ItemKind = 'EQUIPMENT' | 'APPARATUS';
 
