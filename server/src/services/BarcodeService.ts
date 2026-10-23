@@ -4,6 +4,7 @@ import { EquipmentRepository } from '../repositories/EquipmentRepository';
 import { AppError, NotFoundError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
 import { isEquipmentUnitCode, isValidCatalogCode, isValidCode } from '../utils/ids';
+import { groupStatus, isGroupBorrowable, totalQuantity } from '../models/apparatusGroup';
 
 // A barcode is a lookup key, not a secret. Scanners act as keyboard wedges, so
 // the frontend sends the decoded string to GET /inventory/barcode/:code and the
@@ -15,10 +16,10 @@ import { isEquipmentUnitCode, isValidCatalogCode, isValidCode } from '../utils/i
 // what commodity USB scanners expect. `EQ-0001` is 7 characters, so the label
 // stays small enough for a 30 x 15 mm sticker.
 //
-// Only UNIT codes are scannable (EQ-#### / BA-0001 / APP-#### legacy). A
+// Only item codes are scannable (EQ-#### / BA-0001 / APP-#### legacy). An
+// apparatus group code identifies the one container/group that is lent; a
 // catalog code (EQG-#### / APPG-####) identifies a batch rather than an object,
-// so it is rejected with an explanation instead of silently resolving to some
-// unit.
+// so it is rejected with an explanation instead of silently resolving.
 export const BarcodeService = {
   async lookup(code: string) {
     const normalized = code.trim().toUpperCase();
@@ -53,6 +54,19 @@ export const BarcodeService = {
           serialNumber: unit.serialNumber,
           status: unit.status,
           condition: unit.condition,
+          quantity: 1,
+          availableQuantity: unit.status === 'AVAILABLE' ? 1 : 0,
+          borrowedQuantity: unit.status === 'BORROWED' ? 1 : 0,
+          totalQuantity: 1,
+          quantities: {
+            pending: 0,
+            available: unit.status === 'AVAILABLE' ? 1 : 0,
+            borrowed: unit.status === 'BORROWED' ? 1 : 0,
+            damaged: unit.status === 'DAMAGED' ? 1 : 0,
+            maintenance: unit.status === 'MAINTENANCE' ? 1 : 0,
+            missing: unit.status === 'LOST' ? 1 : 0,
+            retired: unit.status === 'RETIRED' ? 1 : 0,
+          },
           active: catalog.active,
           availableUnits: (catalog.units ?? []).filter((u: any) => u.status === 'AVAILABLE').length,
           totalUnits: (catalog.units ?? []).length,
@@ -63,26 +77,36 @@ export const BarcodeService = {
       };
     }
 
-    const found: any = await ApparatusRepository.findByUnitCode(normalized);
+    const found: any = await ApparatusRepository.findByGroupCode(normalized);
     if (!found) throw new NotFoundError(ErrorCodes.EQUIPMENT_NOT_FOUND, 'No apparatus for this code');
-    const { catalog, unit } = found;
+    const { catalog, group } = found;
+    const quantities = group.quantities ?? {};
+    const status = groupStatus(quantities);
     return {
       kind: 'APPARATUS' as const,
       apparatus: {
         apparatusId: catalog.apparatusId,
-        unitId: unit.unitId,
-        code: unit.code,
+        unitId: group.groupId,
+        code: group.code,
         catalogCode: catalog.code,
         name: catalog.name,
-        serialNumber: unit.serialNumber,
-        status: unit.status,
-        condition: unit.condition,
-        availableUnits: (catalog.units ?? []).filter((u: any) => u.status === 'AVAILABLE').length,
-        totalUnits: (catalog.units ?? []).length,
+        category: catalog.category,
+        categoryId: catalog.categoryId,
+        status,
+        condition: quantities.damaged > 0 ? 'DAMAGED' : 'GOOD',
+        quantity: totalQuantity(quantities),
+        availableQuantity: quantities.available ?? 0,
+        borrowedQuantity: quantities.borrowed ?? 0,
+        pendingQuantity: quantities.pending ?? 0,
+        totalQuantity: totalQuantity(quantities),
+        quantities,
+        openingVerified: Boolean(group.openingVerifiedAt),
+        availableUnits: quantities.available ?? 0,
+        totalUnits: totalQuantity(quantities),
       },
       equipment: null,
-      borrowable: unit.status === 'AVAILABLE',
-      retired: unit.status === 'RETIRED',
+      borrowable: isGroupBorrowable(group),
+      retired: status === 'RETIRED',
     };
   },
 

@@ -90,6 +90,7 @@ export function BarcodeResultCard({ result }: { result: BarcodeLookup }) {
         <p className="tnum text-xs text-slate-500">
           {kindLabel} · {item?.code ?? '—'}
           {result.kind === 'EQUIPMENT' && item?.serialNumber ? ` · SN: ${item.serialNumber}` : ''}
+          {result.kind === 'APPARATUS' && item ? ` · ${item.availableQuantity} of ${item.totalQuantity} available` : ''}
         </p>
       </div>
       {item && <StatusPill status={item.status} />}

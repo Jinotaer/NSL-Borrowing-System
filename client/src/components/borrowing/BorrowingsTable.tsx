@@ -162,7 +162,13 @@ export function BorrowingsTable({ rows, sortField, sortOrder, onSort, onOpen }: 
                   </span>
                   <span className="mt-0.5 block font-mono text-[11px] text-slate-400 tnum">
                     {item.code}
+                    {item.quantity > 1 && <span className="ml-1 text-slate-500">×{item.quantity}</span>}
                   </span>
+                  {item.returnedQuantity > 0 && t.status === 'ACTIVE' && (
+                    <span className="mt-0.5 block text-[10px] font-semibold text-blue-700">
+                      {item.returnedQuantity} of {item.quantity} returned
+                    </span>
+                  )}
                 </td>
 
                 <td className="whitespace-nowrap px-4 py-4 tnum">

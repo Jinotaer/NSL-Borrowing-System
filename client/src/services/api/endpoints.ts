@@ -19,10 +19,18 @@ export type CatalogInput = {
 };
 
 // Equipment is registered per physical item, so the catalog and its first unit
-// are created in the same request. Apparatus still names the catalog first and
-// mints stock afterwards.
+// are created in the same request. Apparatus registers its one group and opening
+// count in one request, then staff verify the count before it can be borrowed.
 export type EquipmentCatalogInput = CatalogInput & {
   initialUnit?: { serialNumber?: string; condition?: string };
+};
+
+export type ApparatusCatalogInput = CatalogInput & {
+  categoryId: string;
+  otherCategory?: string;
+  otherCategoryPrefix?: string;
+  initialQuantity: number;
+  condition?: string;
 };
 
 // Adding stock to a catalog. `serials` is positional: index 0 belongs to the
@@ -55,10 +63,11 @@ export type UpdateRegistryItemResult = {
   catalogCode: string;
   name: string;
   serialNumber?: string;
+  quantity?: number;
 };
 
 // Two peer registries. Equipment = instruments/machines (EQG-#### → EQ-####).
-// Apparatus = containers/tools (APPG-#### → category prefix, e.g. BA-0001).
+// Apparatus = containers/tools (APPG-#### → one category-prefixed group code).
 export const equipmentApi = {
   list: (params?: Record<string, string | number>) =>
     unwrapPage<Equipment>(apiClient.get('/equipment', { params })),
@@ -72,10 +81,12 @@ export const equipmentApi = {
 export const apparatusApi = {
   list: (params?: Record<string, string | number>) =>
     unwrapPage<Apparatus>(apiClient.get('/apparatus', { params })),
-  create: (body: CatalogInput & { categoryId: string; otherCategoryPrefix?: string }) =>
+  create: (body: ApparatusCatalogInput) =>
     unwrap<Apparatus>(apiClient.post('/apparatus', body)),
   addUnits: (id: string, body: AddUnitsInput) =>
-    unwrap<RegistryUnit[]>(apiClient.post(`/apparatus/${id}/units`, body)),
+    unwrap<Apparatus>(apiClient.post(`/apparatus/${id}/units`, body)),
+  verifyOpening: (id: string, body?: { condition?: string }) =>
+    unwrap<Apparatus>(apiClient.post(`/apparatus/${id}/verify-opening`, body ?? {})),
   get: (apparatusId: string) => unwrap<Apparatus>(apiClient.get(`/apparatus/${apparatusId}`)),
 };
 
@@ -193,6 +204,41 @@ export interface MonthlyItemReport {
   items: MonthlyItemReportItem[];
 }
 
+export interface SemesterReportItem {
+  itemKind: 'APPARATUS';
+  itemId: string;
+  unitId: string;
+  code: string;
+  catalogCode: string;
+  name: string;
+  category: string;
+  startQuantity: number;
+  endQuantity: number;
+  startAvailable: number;
+  endAvailable: number;
+  currentQuantity: number;
+  borrowedQuantity: number;
+  returnedQuantity: number;
+  damagedQuantity: number;
+  missingQuantity: number;
+  periodCounts: number[];
+  status: string;
+}
+
+export interface SemesterItemReport {
+  start: string;
+  end: string;
+  periodLabels: string[];
+  totalGroups: number;
+  totalStart: number;
+  totalEnd: number;
+  totalBorrowed: number;
+  totalReturned: number;
+  totalDamaged: number;
+  totalMissing: number;
+  items: SemesterReportItem[];
+}
+
 export const reportApi = {
   summary: () =>
     unwrap<{ totalEquipment: number; totalApparatus: number; activeTransactions: number; overdueTransactions: number }>(
@@ -205,6 +251,8 @@ export const reportApi = {
   overdue: () => unwrap<BorrowingTransaction[]>(apiClient.get('/reports/overdue')),
   monthlyItems: (params: { year: number; month: number; kind?: string; search?: string }) =>
     unwrap<MonthlyItemReport>(apiClient.get('/reports/monthly-items', { params })),
+  semesterItems: (params: { start: string; end: string; search?: string }) =>
+    unwrap<SemesterItemReport>(apiClient.get('/reports/semester-items', { params })),
   downloadMonthlyExcel: (params: { year: number; month: number; kind?: string; reviewedBy?: string }) =>
     apiClient
       .get('/reports/monthly-items/excel', { params, responseType: 'blob' })

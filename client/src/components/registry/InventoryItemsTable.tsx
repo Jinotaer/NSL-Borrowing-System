@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Printer, Plus, Pencil, MoreVertical, ChevronDown, ChevronUp } from 'lucide-react';
+import { Printer, Plus, Pencil, MoreVertical, ChevronDown, ChevronUp, BadgeCheck } from 'lucide-react';
 import { REGISTRY_META, type RegistryKind, type SortField, type SortOrder } from './types';
 import { StatusPill } from './StatusPill';
 import type { InventoryItem } from '../../types';
@@ -18,13 +18,14 @@ interface Props {
   onToggleAll: () => void;
   onAddItems: (row: InventoryItem) => void;
   onEdit: (row: InventoryItem) => void;
+  onVerify: (row: InventoryItem) => void;
 }
 
-// The combined inventory table: one row per physical item, with the registry
-// shown as a badge so instruments and containers are never confused.
+// The combined inventory table: one row per equipment item or apparatus group,
+// with quantities shown for counted stock and the registry badge kept explicit.
 export function InventoryItemsTable({
   rows, kind, sortField, sortOrder, onSort, onPrint, selectedCodes,
-  onToggleRow, onToggleAll, onAddItems, onEdit,
+  onToggleRow, onToggleAll, onAddItems, onEdit, onVerify,
 }: Props) {
   const isApparatus = kind === 'APPARATUS';
   const allSelected = rows.length > 0 && rows.every((row) => selectedCodes.has(row.code));
@@ -115,7 +116,7 @@ export function InventoryItemsTable({
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[820px] border-collapse text-left">
+      <table className="w-full min-w-[940px] border-collapse text-left">
         <thead>
           <tr className="border-b border-slate-100 bg-slate-50/50 text-left select-none">
             <th scope="col" className="w-12 py-4.5 pl-6 pr-2">
@@ -144,6 +145,10 @@ export function InventoryItemsTable({
 
             <th scope="col" className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">
               <span>Status</span>
+            </th>
+
+            <th scope="col" className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">
+              <span>Qty</span>
             </th>
 
             <th scope="col" className="w-16 py-4.5 pl-2 pr-6 text-right">
@@ -214,6 +219,27 @@ export function InventoryItemsTable({
 
                 <td className="whitespace-nowrap py-4.5 px-4">
                   <StatusPill status={r.status} />
+                  {r.itemKind === 'APPARATUS' && (r.pendingQuantity ?? 0) > 0 && (
+                    <span className="mt-1 block text-[10px] font-semibold text-amber-700">
+                      {r.pendingQuantity} pending
+                    </span>
+                  )}
+                </td>
+
+                <td className="whitespace-nowrap py-4.5 px-4">
+                  {r.itemKind === 'APPARATUS' ? (
+                    <>
+                      <span className="block font-mono text-sm font-semibold text-slate-800 tnum">
+                        {r.availableQuantity}
+                        <span className="font-normal text-slate-400"> / {r.totalQuantity}</span>
+                      </span>
+                      <span className="block text-[10px] font-medium uppercase tracking-wide text-slate-500">
+                        available / total
+                      </span>
+                    </>
+                  ) : (
+                    <span className="font-mono text-sm font-semibold text-slate-800 tnum">1</span>
+                  )}
                 </td>
 
                 <td className="whitespace-nowrap py-4.5 pl-2 pr-6 text-right">
@@ -286,6 +312,20 @@ export function InventoryItemsTable({
               <Pencil className="h-4 w-4 text-slate-500" aria-hidden />
               <span>Edit item</span>
             </button>
+            {menuRow.itemKind === 'APPARATUS' && !menuRow.openingVerified && (menuRow.pendingQuantity ?? 0) > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = menuRow;
+                  closeMenu(true);
+                  onVerify(target);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
+              >
+                <BadgeCheck className="h-4 w-4 text-slate-500" aria-hidden />
+                <span>Verify opening count</span>
+              </button>
+            )}
             {menuRow.itemKind === 'APPARATUS' && (
               <button
                 type="button"

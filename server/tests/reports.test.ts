@@ -4,6 +4,8 @@ import ExcelJS from 'exceljs';
 import { buildApp } from '../src/app';
 import { UserModel } from '../src/models/User';
 import { EquipmentModel } from '../src/models/Equipment';
+import { ApparatusModel } from '../src/models/Apparatus';
+import { InventoryMovementModel } from '../src/models/InventoryMovement';
 import { BorrowingTransactionModel } from '../src/models/BorrowingTransaction';
 import { hashPassword } from '../src/auth/password';
 import { newId } from '../src/utils/ids';
@@ -261,5 +263,137 @@ describe('Weekly Borrowing Report & BukSU Excel Layout', () => {
     // The preparer is server-resolved from the bearer token, never the client.
     expect(signRow.getCell(2).value).toBe('Reports Admin');
     expect(signRow.getCell(7).value).toBe('Lab Supervisor');
+  });
+});
+
+describe('Semester item quantity report', () => {
+  const apparatusId = newId();
+  const groupId = newId();
+
+  beforeAll(async () => {
+    const opening = new Date('2026-01-15T08:00:00.000Z');
+    await ApparatusModel.create({
+      apparatusId,
+      code: 'APPG-0100',
+      categoryId: 'cat-semester',
+      category: 'Chemistry',
+      trackingMethod: 'QUANTITY',
+      name: 'Semester Beaker Set',
+      group: {
+        groupId,
+        code: 'CA-0100',
+        quantities: {
+          pending: 0, available: 8, borrowed: 0, damaged: 1,
+          maintenance: 0, missing: 1, retired: 0,
+        },
+        openingVerifiedAt: opening,
+        openingVerifiedBy: 'REP-ADMIN',
+        semesterSnapshots: [],
+        createdAt: opening,
+        updatedAt: opening,
+      },
+    });
+
+    await InventoryMovementModel.create([
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: apparatusId, unitId: groupId,
+        type: 'INITIAL_STOCK', quantity: 10, quantityDelta: 10,
+        toBucket: 'available', reason: 'Opening count',
+        performedBy: 'REP-ADMIN', timestamp: opening,
+      },
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: apparatusId, unitId: groupId,
+        type: 'BORROW', quantity: 4, quantityDelta: -4,
+        fromBucket: 'available', toBucket: 'borrowed', transactionId: 'TXN-09999',
+        performedBy: 'REP-ADMIN', timestamp: new Date('2026-02-05T09:00:00.000Z'),
+      },
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: apparatusId, unitId: groupId,
+        type: 'RETURN', quantity: 2, quantityDelta: 2,
+        fromBucket: 'borrowed', toBucket: 'available', transactionId: 'TXN-09999',
+        performedBy: 'REP-ADMIN', timestamp: new Date('2026-02-10T09:00:00.000Z'),
+      },
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: apparatusId, unitId: groupId,
+        type: 'DAMAGED', quantity: 1, quantityDelta: 0,
+        fromBucket: 'borrowed', toBucket: 'damaged', transactionId: 'TXN-09999',
+        performedBy: 'REP-ADMIN', timestamp: new Date('2026-02-15T09:00:00.000Z'),
+      },
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: apparatusId, unitId: groupId,
+        type: 'LOST', quantity: 1, quantityDelta: -1,
+        fromBucket: 'borrowed', toBucket: 'missing', transactionId: 'TXN-09999',
+        performedBy: 'REP-ADMIN', timestamp: new Date('2026-02-20T09:00:00.000Z'),
+      },
+    ]);
+  });
+
+  it('replays the opening and closing balance instead of copying today’s count', async () => {
+    const data = await ReportService.semesterItemSummary({
+      start: '2026-02-01',
+      end: '2026-02-28',
+      search: 'Semester Beaker',
+    });
+
+    expect(data.totalGroups).toBe(1);
+    expect(data.items[0]).toMatchObject({
+      itemKind: 'APPARATUS',
+      itemId: apparatusId,
+      unitId: groupId,
+      code: 'CA-0100',
+      catalogCode: 'APPG-0100',
+      name: 'Semester Beaker Set',
+      category: 'Chemistry',
+      // Ten pieces existed on 1 February; one was lost during the month.
+      startQuantity: 10,
+      endQuantity: 9,
+      startAvailable: 10,
+      endAvailable: 8,
+      currentQuantity: 9,
+      borrowedQuantity: 4,
+      returnedQuantity: 2,
+      damagedQuantity: 1,
+      missingQuantity: 1,
+      status: 'LOST',
+    });
+    expect(data.items[0].periodCounts).toEqual([4, 0, 0, 0, 0]);
+    expect(data).toMatchObject({
+      periodLabels: ['Weeks 1-7', 'Weeks 8-14', 'Weeks 15-21', 'Weeks 22-28', 'Weeks 29-end'],
+      totalStart: 10,
+      totalEnd: 9,
+      totalBorrowed: 4,
+      totalReturned: 2,
+      totalDamaged: 1,
+      totalMissing: 1,
+    });
+  });
+
+  it('defaults a date-only end to the whole day and searches code, category and name', async () => {
+    const byCategory = await ReportService.semesterItemSummary({
+      start: '2026-02-01', end: '2026-02-20', search: 'chemistry',
+    });
+    expect(byCategory.items).toHaveLength(1);
+    // The LOST movement happened at 09:00 on 20 February and is included even
+    // though the end was sent as a date without a time.
+    expect(byCategory.items[0].missingQuantity).toBe(1);
+    expect(byCategory.items[0].endQuantity).toBe(9);
+
+    const byCode = await ReportService.semesterItemSummary({ search: ' CA-0100 ' });
+    expect(byCode.items).toHaveLength(1);
+
+    const other = await ReportService.semesterItemSummary({ search: 'not-a-real-group' });
+    expect(other.items).toHaveLength(0);
+    expect(other.totalGroups).toBe(0);
+    expect(other.totalStart).toBe(0);
+  });
+
+  it('serves the semester report to staff over the API', async () => {
+    const r = await auth(request(app).get('/api/reports/semester-items').query({
+      start: '2026-02-01', end: '2026-02-28', search: 'Semester Beaker',
+    }));
+    expect(r.status).toBe(200);
+    expect(r.body.data.totalStart).toBe(10);
+    expect(r.body.data.totalEnd).toBe(9);
+    expect(r.body.data.items[0].code).toBe('CA-0100');
   });
 });

@@ -20,7 +20,8 @@ export function BatchDetailPage() {
   if (q.isError || !q.data) return <ErrorBanner message="Borrow batch not found." />;
   const batch = q.data;
   const status = batch.status ?? batchStatusOfTransactions(batch.transactions);
-  const returnedCount = batch.transactions.filter((t) => t.status === 'COMPLETED').length;
+  const totalUnits = batch.transactions.reduce((n, t) => n + t.item.quantity, 0);
+  const returnedUnits = batch.transactions.reduce((n, t) => n + t.item.returnedQuantity, 0);
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
@@ -40,7 +41,8 @@ export function BatchDetailPage() {
             <TxnBadge status={status} />
           </div>
           <p className="mt-1 text-xs text-neutral-500">
-            {batch.itemCount} {batch.itemCount === 1 ? 'item' : 'items'} &middot; borrowed in one action
+            {totalUnits} {totalUnits === 1 ? 'unit' : 'units'} across {batch.transactions.length}{' '}
+            {batch.transactions.length === 1 ? 'transaction' : 'transactions'} &middot; borrowed in one action
           </p>
         </div>
 
@@ -105,7 +107,7 @@ export function BatchDetailPage() {
             <h3 className="text-sm font-semibold text-neutral-900">Items in this batch</h3>
           </div>
           <span className="text-xs text-neutral-500 tnum">
-            {returnedCount} of {batch.transactions.length} returned
+            {returnedUnits} of {totalUnits} units returned
           </span>
         </div>
 
@@ -128,7 +130,15 @@ export function BatchDetailPage() {
                   </TableCell>
                   <TableCell>
                     <p className="text-sm font-medium text-neutral-900">{t.item.name}</p>
-                    <p className="font-mono text-xs text-neutral-500 tnum">{t.item.code}</p>
+                    <p className="font-mono text-xs text-neutral-500 tnum">
+                      {t.item.code}
+                      {t.item.quantity > 1 && <span className="ml-1 text-neutral-600">×{t.item.quantity}</span>}
+                    </p>
+                    {t.item.returnedQuantity > 0 && t.status === 'ACTIVE' && (
+                      <p className="text-[10px] font-semibold text-blue-700">
+                        {t.item.returnedQuantity} of {t.item.quantity} returned
+                      </p>
+                    )}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-xs text-neutral-700 tnum">
                     {new Date(t.expectedReturnAt).toLocaleString()}
@@ -155,7 +165,7 @@ export function BatchDetailPage() {
 
         <div className="mt-4 pt-3.5 border-t border-neutral-100 flex items-start gap-2 text-xs text-neutral-500">
           <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>Returns are recorded one item at a time: open the item's TXN and hand that single object back.</span>
+          <span>Returns are recorded per transaction and can be partial for an apparatus group; equipment is one piece at a time.</span>
         </div>
       </div>
     </div>

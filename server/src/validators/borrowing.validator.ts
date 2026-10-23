@@ -10,14 +10,15 @@ const borrower = z.object({
   instructor: z.string().max(120).optional(),
 });
 
-// A borrow line points at one physical unit from either registry. `itemId` is
-// the catalog record and `unitId` the exact item. One line becomes one
-// BorrowingTransaction, so there is no quantity here. The batch-level
+// A borrow line points at an equipment unit or an apparatus group. `itemId` is
+// the catalog record and `unitId` the unit/group. One line becomes one
+// BorrowingTransaction; apparatus lines may carry a quantity. The batch-level
 // expectedReturnAt is the single due date for every item.
 const itemRef = {
   itemKind: z.enum(['EQUIPMENT', 'APPARATUS']),
   itemId: z.string().min(1),
   unitId: z.string().min(1),
+  quantity: z.number().int().min(1).max(500).optional(),
 };
 
 export const createBorrowingSchema = z.object({
@@ -43,6 +44,7 @@ export const createBorrowingSchema = z.object({
 export const createReturnSchema = z.object({
   params: z.object({ transactionId: z.string().min(1) }),
   body: z.object({
+    quantity: z.number().int().min(1).max(500).optional(),
     conditionAfter: z.enum(['GOOD', 'FAIR', 'DAMAGED', 'MISSING']).default('GOOD'),
     note: z.string().max(500).optional(),
     notes: z.string().max(1000).optional(),

@@ -60,7 +60,15 @@ export function EditItemDialog({
   const isEquipment = registry === 'EQUIPMENT';
   const moving = registry !== item.itemKind;
   const archivedEquipment = item.itemKind === 'EQUIPMENT' && !item.active;
-  const moveBlocked = item.status === 'BORROWED' || archivedEquipment;
+  // A group only collapses back into one equipment item when it is exactly one
+  // verified, available piece with nothing out on loan.
+  const apparatusToEquipmentBlocked =
+    item.itemKind === 'APPARATUS' && registry === 'EQUIPMENT'
+    && ((item.borrowedQuantity ?? 0) > 0
+      || (item.totalQuantity ?? 0) !== 1
+      || (item.availableQuantity ?? 0) !== 1
+      || item.openingVerified === false);
+  const moveBlocked = item.status === 'BORROWED' || archivedEquipment || apparatusToEquipmentBlocked;
 
   // A retired category stays selectable only when it is the one this apparatus
   // already uses; moving to a different category requires a live row.
@@ -74,10 +82,16 @@ export function EditItemDialog({
   const moveHint = archivedEquipment
     ? 'Archived equipment can be edited but cannot move to apparatus.'
     : item.status === 'BORROWED'
-      ? 'Return this item before changing its registry.'
-      : moving
-        ? 'Moving mints a new catalog and item code. The old barcode stops working.'
-        : 'Changing the registry moves this item to a new catalog and item code.';
+      ? 'Return all borrowed pieces before changing its registry.'
+      : apparatusToEquipmentBlocked
+        ? (item.openingVerified === false
+            ? 'Verify the opening count before moving this group.'
+            : (item.totalQuantity ?? 0) !== 1
+              ? 'Only a group with exactly one piece can move to Equipment.'
+              : 'Only one available, unborrowed piece can move to Equipment.')
+        : moving
+          ? 'Moving mints a new catalog and item code. The old barcode stops working.'
+          : 'Changing the registry moves this item to a new catalog and item code.';
 
   const onSubmit = async (v: EditItemInput) => {
     setError('');

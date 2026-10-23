@@ -1,6 +1,9 @@
 import type { BatchStatus, BorrowingTransaction, TxnStatus } from '../types';
 
-type TxnState = Pick<BorrowingTransaction, 'status'>;
+type TxnState = {
+  status: TxnStatus;
+  item?: Pick<BorrowingTransaction['item'], 'quantity' | 'returnedQuantity'>;
+};
 
 /**
  * A settled transaction is history, not a return job. The server status is the
@@ -16,9 +19,12 @@ export function canProcessReturn(transaction: TxnState | null | undefined): bool
   return !!transaction && transaction.status === 'ACTIVE';
 }
 
-/** Each transaction is one physical unit: 1 while active, 0 once settled. */
+/** Pieces still out on one transaction: quantity minus everything returned. */
 export function outstandingUnits(transaction: TxnState | null | undefined): number {
-  return transaction?.status === 'ACTIVE' ? 1 : 0;
+  if (!transaction || transaction.status !== 'ACTIVE') return 0;
+  const quantity = transaction.item?.quantity ?? 1;
+  const returned = transaction.item?.returnedQuantity ?? 0;
+  return Math.max(0, quantity - returned);
 }
 
 /**

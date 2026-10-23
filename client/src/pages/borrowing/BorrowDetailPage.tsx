@@ -7,7 +7,7 @@ import { TxnBadge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/controls';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../../components/ui/table';
 import { TableSkeleton, ErrorBanner } from '../../components/ui/states';
-import { canProcessReturn } from '../../lib/borrowing';
+import { canProcessReturn, outstandingUnits } from '../../lib/borrowing';
 
 // One physical item's record. The batch it belongs to is one click away, but the
 // return action here is item-scoped: the returns desk hands back one object.
@@ -19,6 +19,7 @@ export function BorrowDetailPage() {
   if (q.isError || !q.data) return <ErrorBanner message="Transaction not found." />;
   const t = q.data;
   const canReturn = canProcessReturn(t);
+  const outstanding = outstandingUnits(t);
   const returnHref = `/returns/${t.transactionId}`;
   const settledNote = t.status === 'CANCELLED'
     ? 'This transaction was cancelled. The item is not out.'
@@ -114,7 +115,7 @@ export function BorrowDetailPage() {
           </div>
           <span className="text-xs text-neutral-500 tnum">
             {t.status === 'ACTIVE' ? (
-              '1 unit outstanding'
+              `${outstanding} of ${t.item.quantity} outstanding`
             ) : (
               <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
                 <CheckCircle2 className="h-3.5 w-3.5" /> Returned
@@ -130,6 +131,8 @@ export function BorrowDetailPage() {
                 <TableHead>Item</TableHead>
                 <TableHead>Unit code</TableHead>
                 <TableHead>Registry</TableHead>
+                <TableHead className="text-center">Qty</TableHead>
+                <TableHead>Returned</TableHead>
                 <TableHead>Condition before</TableHead>
                 <TableHead className="text-right">Returned at</TableHead>
               </TableRow>
@@ -143,6 +146,10 @@ export function BorrowDetailPage() {
                 <TableCell className="tnum font-mono text-xs text-neutral-700">{t.item.code}</TableCell>
                 <TableCell className="text-xs text-neutral-700">
                   {t.item.itemKind === 'EQUIPMENT' ? 'Equipment' : 'Apparatus'}
+                </TableCell>
+                <TableCell className="tnum text-center text-xs text-neutral-700">{t.item.quantity}</TableCell>
+                <TableCell className="tnum text-xs text-neutral-700">
+                  {t.item.returnedQuantity} of {t.item.quantity}
                 </TableCell>
                 <TableCell className="text-xs text-neutral-700 capitalize">
                   {t.item.conditionBefore.toLowerCase()}
@@ -158,7 +165,9 @@ export function BorrowDetailPage() {
         <div className="mt-4 pt-3.5 border-t border-neutral-100 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-neutral-500">
             {canReturn ? (
-              <span>Hand this item back at the returns desk to settle the transaction.</span>
+              <span>
+                {outstanding} piece{outstanding === 1 ? '' : 's'} still out. Open the return form to hand them back.
+              </span>
             ) : (
               <span className="text-emerald-700 font-medium">{settledNote}</span>
             )}

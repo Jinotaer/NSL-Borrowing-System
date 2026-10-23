@@ -12,7 +12,7 @@ import { requireRole } from '../middleware/role.middleware';
 import { validate } from '../middleware/validate.middleware';
 import { loginLimiter, setupLimiter, registrationLimiter, passwordChangeLimiter } from '../middleware/rateLimit.middleware';
 import { loginSchema, registerSchema, setupSchema, createUserSchema, resetUserPasswordSchema, updateUserSchema, updateOwnProfileSchema, changePasswordSchema } from '../validators/auth.validator';
-import { createEquipmentSchema, createApparatusSchema, createApparatusCategorySchema, addUnitsSchema, updateRegistryItemSchema, barcodeLookupSchema } from '../validators/equipment.validator';
+import { createEquipmentSchema, createApparatusSchema, createApparatusCategorySchema, addUnitsSchema, verifyOpeningSchema, updateRegistryItemSchema, barcodeLookupSchema } from '../validators/equipment.validator';
 import { createBorrowingSchema, createReturnSchema } from '../validators/borrowing.validator';
 
 export const router = Router();
@@ -79,6 +79,9 @@ router.get('/equipment/:id', requireRole('STAFF', 'ADMIN'), EquipmentController.
 router.patch('/equipment/:id/archive', requireRole('ADMIN'), EquipmentController.archive);
 router.post('/apparatus', requireRole('STAFF', 'ADMIN'), validate(createApparatusSchema), ApparatusController.create);
 router.post('/apparatus/:id/units', requireRole('STAFF', 'ADMIN'), validate(addUnitsSchema), ApparatusController.addUnits);
+// Opening verification moves pending stock into available. It is deliberately
+// separate from registration so the count is a real human confirmation.
+router.post('/apparatus/:id/verify-opening', requireRole('STAFF', 'ADMIN'), validate(verifyOpeningSchema), ApparatusController.verifyOpening);
 router.get('/apparatus/:id', requireRole('STAFF', 'ADMIN'), ApparatusController.getById);
 
 // Apparatus categories are a controlled vocabulary. Everyone who registers
@@ -93,6 +96,7 @@ router.get('/reports/most-borrowed', requireRole('STAFF', 'ADMIN'), ReportContro
 router.get('/reports/overdue', requireRole('STAFF', 'ADMIN'), ReportController.overdue);
 router.get('/reports/monthly-items', requireRole('STAFF', 'ADMIN'), ReportController.monthlyItems);
 router.get('/reports/monthly-items/excel', requireRole('STAFF', 'ADMIN'), ReportController.monthlyItemsExcel);
+router.get('/reports/semester-items', requireRole('STAFF', 'ADMIN'), ReportController.semesterItems);
 router.get('/reports/borrowing-history', requireRole('ADMIN'), ReportController.excel);
 
 // Admin-only

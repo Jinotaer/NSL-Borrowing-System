@@ -7,6 +7,19 @@ import {
   isTransactionSettled,
   outstandingUnits,
 } from '../src/lib/borrowing';
+import type { BorrowingItem } from '../src/types';
+
+const line = (quantity: number, returnedQuantity = 0): BorrowingItem => ({
+  itemKind: 'APPARATUS',
+  itemId: 'a1',
+  unitId: 'g1',
+  code: 'BA-0001',
+  catalogCode: 'APPG-0001',
+  name: 'Glass Beaker 250 ml',
+  quantity,
+  returnedQuantity,
+  conditionBefore: 'GOOD',
+});
 
 describe('return state helpers', () => {
   test('only an active item transaction is returnable', () => {
@@ -23,9 +36,12 @@ describe('return state helpers', () => {
     expect(isTransactionSettled(undefined)).toBe(false);
   });
 
-  test('one transaction is one outstanding unit', () => {
-    expect(outstandingUnits({ status: 'ACTIVE' })).toBe(1);
-    expect(outstandingUnits({ status: 'COMPLETED' })).toBe(0);
+  test('outstanding units subtract what was already returned', () => {
+    expect(outstandingUnits({ status: 'ACTIVE', item: line(1) })).toBe(1);
+    expect(outstandingUnits({ status: 'ACTIVE', item: line(5) })).toBe(5);
+    expect(outstandingUnits({ status: 'ACTIVE', item: line(5, 2) })).toBe(3);
+    expect(outstandingUnits({ status: 'ACTIVE', item: line(5, 5) })).toBe(0);
+    expect(outstandingUnits({ status: 'COMPLETED', item: line(5, 5) })).toBe(0);
     expect(outstandingUnits(undefined)).toBe(0);
   });
 

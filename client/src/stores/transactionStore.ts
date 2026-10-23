@@ -2,17 +2,18 @@ import { create } from 'zustand';
 import type { Condition, ItemKind } from '../types';
 
 export interface CartItem {
-  // One physical item per line. `itemId` is the catalog the unit belongs to and
-  // `unitId` the exact item — an equipmentId and an apparatusId can never
-  // collide but must not be conflated either, and two units of one catalog are
-  // distinct objects that may both be borrowed on the same transaction.
+  // A line points at one equipment unit or one apparatus group. `itemId` is the
+  // catalog the unit/group belongs to and `unitId` is the exact item or group.
+  // Equipment lines stay at 1; apparatus lines carry the number of pieces.
   key: string;
   itemKind: ItemKind;
   itemId: string;
   unitId: string;
   code: string;
   name: string;
-  quantity: 1;
+  quantity: number;
+  /** Upper bound for an apparatus group; equipment is always 1. */
+  maxQuantity?: number;
   conditionBefore: Exclude<Condition, 'DAMAGED' | 'MISSING'>;
   notes?: string;
 }
@@ -20,27 +21,52 @@ export interface CartItem {
 interface TxnState {
   items: CartItem[];
   addItem: (item: CartItem) => { ok: boolean; reason?: string };
+  setQuantity: (key: string, quantity: number) => { ok: boolean; reason?: string };
   removeItem: (key: string) => void;
   clear: () => void;
 }
 
-/** Catalog id plus unit id: what uniquely identifies a physical item. */
+/** Catalog id plus unit/group id: what uniquely identifies a lendable line. */
 export const cartKey = (itemKind: ItemKind, itemId: string, unitId: string) =>
   `${itemKind}:${itemId}:${unitId}`;
 
-// Guards mirror backend rules so mistakes surface before submit: each physical
-// unit can appear at most once per transaction, whichever registry it is in.
-// Units are keyed by unitId, not itemId, so borrowing two beakers from the same
-// catalog in one visit is allowed.
+// Guards mirror backend rules so mistakes surface before submit. Equipment is
+// one physical item per line. Apparatus is one group line: scanning the same
+// group again increments its quantity, capped at the available balance.
 export const useTransactionStore = create<TxnState>()((set, get) => ({
   items: [],
   addItem: (item) => {
     const { items } = get();
-    if (items.some((i) => i.key === item.key)) {
-      return { ok: false, reason: 'This item is already in the transaction.' };
+    const existing = items.find((i) => i.key === item.key);
+    if (existing) {
+      if (existing.itemKind !== 'APPARATUS') {
+        return { ok: false, reason: 'This item is already in the transaction.' };
+      }
+      const max = existing.maxQuantity ?? 500;
+      const next = Math.min(max, existing.quantity + Math.max(1, item.quantity));
+      if (next === existing.quantity) {
+        return { ok: false, reason: `Only ${max} available for this group.` };
+      }
+      set({
+        items: items.map((i) => (i.key === item.key ? { ...i, quantity: next } : i)),
+      });
+      return { ok: true };
     }
     set({ items: [...items, item] });
     return { ok: true };
+  },
+  setQuantity: (key, quantity) => {
+    const existing = get().items.find((i) => i.key === key);
+    if (!existing) return { ok: false, reason: 'This item is not in the transaction.' };
+    if (existing.itemKind === 'EQUIPMENT') {
+      return { ok: false, reason: 'Equipment is borrowed one item at a time.' };
+    }
+    const max = existing.maxQuantity ?? 500;
+    const next = Math.max(1, Math.min(max, Math.floor(quantity)));
+    set({
+      items: get().items.map((i) => (i.key === key ? { ...i, quantity: next } : i)),
+    });
+    return next === quantity ? { ok: true } : { ok: false, reason: `Quantity must be between 1 and ${max}.` };
   },
   removeItem: (key) => set({ items: get().items.filter((i) => i.key !== key) }),
   clear: () => set({ items: [] }),

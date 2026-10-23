@@ -12,7 +12,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
   DialogBody, DialogFooter, DialogClose,
 } from '../ui/dialog';
-import type { RegistryUnit } from '../../types';
+import type { Apparatus } from '../../types';
 import type { ApparatusForm } from './types';
 
 const OTHER = 'OTHER';
@@ -22,7 +22,13 @@ export function NewApparatusDialog({
   onDone,
 }: {
   onClose: () => void;
-  onDone: (result: { itemId: string; code: string; name: string; units: RegistryUnit[] }) => void;
+  onDone: (result: {
+    itemId: string;
+    code: string;
+    name: string;
+    groupCode: string;
+    initialQuantity: number;
+  }) => void;
 }) {
   const push = useUiStore((s) => s.push);
   const categories = useApparatusCategories();
@@ -35,7 +41,7 @@ export function NewApparatusDialog({
     formState: { errors, isSubmitting },
   } = useForm<ApparatusForm>({
     resolver: zodResolver(apparatusSchema),
-    defaultValues: { name: '', description: '' },
+    defaultValues: { name: '', description: '', initialQuantity: 1, condition: 'GOOD' },
   });
 
   const busy = isSubmitting;
@@ -44,9 +50,11 @@ export function NewApparatusDialog({
 
   const onSubmit = async (v: ApparatusForm) => {
     try {
-      const catalog = await apparatusApi.create({
+      const catalog: Apparatus = await apparatusApi.create({
         name: v.name,
         categoryId,
+        initialQuantity: v.initialQuantity,
+        condition: v.condition,
         ...(categoryId === OTHER
           ? {
               otherCategory: otherCategory.trim(),
@@ -57,10 +65,18 @@ export function NewApparatusDialog({
           : {}),
         description: v.description || undefined,
       });
-      push({ kind: 'success', title: `${catalog.code} registered.` });
-      // The catalog has no physical items yet, so InventoryPage opens the
-      // "Add items" step next — that is where the stock count is set.
-      onDone({ itemId: catalog.apparatusId, code: catalog.code, name: catalog.name, units: [] });
+      push({
+        kind: 'success',
+        title: `${catalog.group.code} registered.`,
+        body: `${catalog.group.quantities.pending} item(s) await opening verification.`,
+      });
+      onDone({
+        itemId: catalog.apparatusId,
+        code: catalog.code,
+        name: catalog.name,
+        groupCode: catalog.group.code,
+        initialQuantity: v.initialQuantity,
+      });
     } catch (e) {
       push({ kind: 'error', title: friendlyError(toError(e).code, toError(e).message) });
     }
@@ -74,7 +90,8 @@ export function NewApparatusDialog({
             <div>
               <DialogTitle>Register Apparatus</DialogTitle>
               <DialogDescription>
-                Name the apparatus and choose its category. You'll add the physical items next.
+                Name the group, choose its category and record the opening count. One
+                category-prefixed barcode covers the whole group.
               </DialogDescription>
             </div>
             <DialogClose onClose={onClose} />
@@ -143,6 +160,21 @@ export function NewApparatusDialog({
                   />
                 </Field>
               )}
+
+              <Field
+                label="Opening Count"
+                error={errors.initialQuantity?.message}
+                hint="How many pieces are in this group right now? The count must be verified before borrowing."
+              >
+                <TextInput
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={500}
+                  {...register('initialQuantity', { valueAsNumber: true })}
+                  className="tnum"
+                />
+              </Field>
 
               <Field
                 label="Description (Optional)"

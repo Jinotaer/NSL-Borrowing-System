@@ -13,7 +13,8 @@ export interface ApparatusCategoryDoc extends Document, SyncMetaFields {
   name: string; // unique, e.g. "Chemistry"
   /**
    * Two-letter prefix used to mint apparatus barcodes (Chemistry -> CA-0001).
-   * Unique, uppercase and immutable once groups exist. The category row is the
+   * Unique and uppercase; there is no edit route, and moving an item between
+   * categories never rewrites an existing code. The category row is the
    * authority, not the display name.
    */
   codePrefix: string;

@@ -4,15 +4,15 @@ import { buildApp } from '../src/app';
 import { UserModel } from '../src/models/User';
 import { EquipmentModel } from '../src/models/Equipment';
 import { ApparatusModel } from '../src/models/Apparatus';
-import { AuditLogModel } from '../src/models/AuditLog';
-import { BarcodeService } from '../src/services/BarcodeService';
-import { ApparatusCategoryService } from '../src/services/ApparatusCategoryService';
 import { ApparatusCategoryModel } from '../src/models/ApparatusCategory';
+import { InventoryMovementModel } from '../src/models/InventoryMovement';
+import { ApparatusCategoryService } from '../src/services/ApparatusCategoryService';
 import { hashPassword } from '../src/auth/password';
 import { newId } from '../src/utils/ids';
 
-// Registration behaviour: stock is lendable as soon as it is minted, and the
-// serial/category rules keep the two registries coherent.
+// Registry behaviour: equipment is serialized one item at a time, apparatus is
+// one quantity group with one category-prefixed barcode. A group stays pending
+// until its opening count is verified, and category edits never rewrite codes.
 const URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/labtrack_test';
 const app = buildApp();
 
@@ -46,772 +46,564 @@ afterAll(async () => { await mongoose.disconnect(); });
 const asAdmin = (req: request.Test) => req.set('Authorization', `Bearer ${adminToken}`);
 const asStaff = (req: request.Test) => req.set('Authorization', `Bearer ${staffToken}`);
 
-async function firstCategoryId(): Promise<string> {
-  const r = await asStaff(request(app).get('/api/apparatus-categories'));
+async function categoryNamed(name: string): Promise<any> {
+  const r = await asStaff(request(app).get('/api/apparatus-categories?includeInactive=true'));
   expect(r.status).toBe(200);
-  expect(r.body.data.length).toBeGreaterThan(0);
-  return r.body.data[0].categoryId;
+  const row = r.body.data.find((c: any) => c.name === name);
+  expect(row).toBeDefined();
+  return row;
 }
 
-async function registerEquipment(name: string, count: number) {
-  const create = await asAdmin(request(app).post('/api/equipment')).send({ name });
-  const equipmentId = create.body.data.equipmentId;
-  const serials = Array.from(
-    { length: count },
-    (_, i) => `${create.body.data.code}-SN-${String(i + 1).padStart(3, '0')}`,
-  );
-  const units = await asStaff(
-    request(app).post(`/api/equipment/${equipmentId}/units`),
-  ).send({ count, serials });
-  return { equipmentId, code: create.body.data.code, units: units.body.data };
-}
-
-async function registerApparatus(name: string, count: number, categoryId?: string) {
-  const resolvedCategoryId = categoryId ?? await firstCategoryId();
-  const create = await asAdmin(request(app).post('/api/apparatus')).send({
+async function createEquipment(
+  name: string,
+  serialNumber?: string,
+  withInitialUnit = true,
+) {
+  const r = await asStaff(request(app).post('/api/equipment')).send({
     name,
-    categoryId: resolvedCategoryId,
+    ...(withInitialUnit
+      ? { initialUnit: serialNumber === undefined ? {} : { serialNumber } }
+      : {}),
   });
-  const apparatusId = create.body.data.apparatusId;
-  const units = await asStaff(
-    request(app).post(`/api/apparatus/${apparatusId}/units`),
-  ).send({ count });
-  return {
-    apparatusId,
-    code: create.body.data.code,
-    categoryId: resolvedCategoryId,
-    units: units.body.data,
-  };
+  expect(r.status).toBe(201);
+  return r.body.data;
 }
 
-describe('new stock is immediately lendable', () => {
-  test('equipment units are minted available and scan as borrowable', async () => {
-    const { equipmentId, units } = await registerEquipment('Ready Microscope', 3);
-    expect(units).toHaveLength(3);
-    expect(units.every((u: any) => u.status === 'AVAILABLE')).toBe(true);
+async function createApparatus(
+  name: string,
+  initialQuantity: number,
+  categoryName = 'Chemistry',
+  extra: Record<string, unknown> = {},
+) {
+  const category = await categoryNamed(categoryName);
+  const r = await asStaff(request(app).post('/api/apparatus')).send({
+    name,
+    categoryId: category.categoryId,
+    initialQuantity,
+    ...extra,
+  });
+  expect(r.status).toBe(201);
+  return r.body.data;
+}
 
-    // Every unit has its own distinct code, and the barcode resolver agrees the
-    // item is lendable right away.
-    expect(new Set(units.map((u: any) => u.code)).size).toBe(3);
-    const lookup = await asStaff(request(app).get(`/api/inventory/barcode/${units[0].code}`));
-    expect(lookup.status).toBe(200);
-    expect(lookup.body.data.borrowable).toBe(true);
+async function verifyOpening(apparatusId: string, condition = 'GOOD') {
+  const r = await asStaff(
+    request(app).post(`/api/apparatus/${apparatusId}/verify-opening`),
+  ).send({ condition });
+  expect(r.status).toBe(200);
+  return r.body.data;
+}
 
-    const doc = await EquipmentModel.findOne({ equipmentId });
-    expect((doc as any).openingStock).toBeUndefined();
+async function inventoryRow(itemKind: 'EQUIPMENT' | 'APPARATUS', unitId: string) {
+  const r = await asStaff(request(app).get('/api/inventory/items').query({ kind: itemKind, limit: 100 }));
+  expect(r.status).toBe(200);
+  return r.body.data.find((row: any) => row.unitId === unitId);
+}
+
+function lookup(code: string) {
+  return asStaff(request(app).get(`/api/inventory/barcode/${code}`));
+}
+
+describe('equipment registration and serials', () => {
+  test('one request creates the catalog and its first available, scannable item', async () => {
+    const created = await createEquipment('Ready Microscope', 'SN-READY-1');
+    expect(created.code).toMatch(/^EQG-\d{4}$/);
+    expect(created.units).toHaveLength(1);
+    expect(created.units[0].code).toMatch(/^EQ-\d{4}$/);
+    expect(created.units[0].status).toBe('AVAILABLE');
+
+    const scan = await lookup(created.units[0].code);
+    expect(scan.status).toBe(200);
+    expect(scan.body.data.kind).toBe('EQUIPMENT');
+    expect(scan.body.data.borrowable).toBe(true);
   });
 
-  test('apparatus units are minted available and scan as borrowable', async () => {
-    const categoryId = await firstCategoryId();
-    const create = await asAdmin(request(app).post('/api/apparatus')).send({
-      name: 'Immediate Graduated Cylinder', categoryId,
-    });
-    const apparatusId = create.body.data.apparatusId;
+  test('serial numbers are optional, and one catalog can hold serial-less items', async () => {
+    const blank = await createEquipment('Unserialized Scale', '');
+    expect(blank.units[0].serialNumber).toBeUndefined();
+    expect((await lookup(blank.units[0].code)).body.data.borrowable).toBe(true);
 
-    const units = await asStaff(
-      request(app).post(`/api/apparatus/${apparatusId}/units`),
+    const added = await asStaff(
+      request(app).post(`/api/equipment/${blank.equipmentId}/units`),
     ).send({ count: 2 });
-    expect(units.body.data.every((u: any) => u.status === 'AVAILABLE')).toBe(true);
+    expect(added.status).toBe(201);
+    expect(added.body.data).toHaveLength(2);
+    expect(added.body.data.every((u: any) => u.serialNumber === undefined)).toBe(true);
+    expect(new Set(added.body.data.map((u: any) => u.code)).size).toBe(2);
+  });
 
-    const lookup = await asStaff(
-      request(app).get(`/api/inventory/barcode/${units.body.data[0].code}`),
-    );
-    expect(lookup.status).toBe(200);
-    expect(lookup.body.data.borrowable).toBe(true);
+  test('a supplied serial is globally unique on create and replenishment', async () => {
+    await createEquipment('First Serialized Balance', 'SN-UNIQUE-1');
 
-    const stored = await ApparatusModel.findOne({ apparatusId });
-    expect((stored as any).openingStock).toBeUndefined();
+    const duplicateCreate = await asStaff(request(app).post('/api/equipment')).send({
+      name: 'Second Serialized Balance',
+      initialUnit: { serialNumber: 'SN-UNIQUE-1' },
+    });
+    expect(duplicateCreate.status).toBe(409);
+    expect(duplicateCreate.body.error.code).toBe('CONFLICT');
+
+    const target = await createEquipment('Third Serialized Balance');
+    const duplicateAdd = await asStaff(
+      request(app).post(`/api/equipment/${target.equipmentId}/units`),
+    ).send({ count: 1, serials: ['SN-UNIQUE-1'] });
+    expect(duplicateAdd.status).toBe(409);
+    expect(duplicateAdd.body.error.code).toBe('CONFLICT');
+
+    const twice = await asStaff(
+      request(app).post(`/api/equipment/${target.equipmentId}/units`),
+    ).send({ count: 2, serials: ['SN-BATCH-1', 'SN-BATCH-1'] });
+    expect(twice.status).toBe(400);
   });
 });
 
-describe('apparatus category barcode prefixes', () => {
-  test('mints per-category codes and keeps each prefix counter independent', async () => {
-    const list = await asStaff(request(app).get('/api/apparatus-categories'));
-    const biology = list.body.data.find((c: any) => c.name === 'Biology');
-    const chemistry = list.body.data.find((c: any) => c.name === 'Chemistry');
-    expect(biology?.codePrefix).toBe('BA');
-    expect(chemistry?.codePrefix).toBe('CA');
+describe('apparatus groups and opening verification', () => {
+  test('registration mints one category-prefixed group code and pending stock', async () => {
+    const created = await createApparatus('Immediate Beaker Group', 3, 'Chemistry');
+    expect(created.code).toMatch(/^APPG-\d{4}$/);
+    expect(created.trackingMethod).toBe('QUANTITY');
+    expect(created.units).toBeUndefined();
+    expect(created.group.code).toMatch(/^CA-\d{4}$/);
+    expect(created.group.quantities).toMatchObject({ pending: 3, available: 0, borrowed: 0 });
+    expect(created.group.openingVerifiedAt).toBeUndefined();
 
-    const bioFirst = await registerApparatus('Prefix Biology One', 1, biology.categoryId);
-    const bioSecond = await registerApparatus('Prefix Biology Two', 1, biology.categoryId);
-    const chemFirst = await registerApparatus('Prefix Chemistry One', 1, chemistry.categoryId);
-    expect(bioFirst.units[0].code).toMatch(/^BA-\d{4}$/);
-    expect(bioSecond.units[0].code).toMatch(/^BA-\d{4}$/);
-    expect(chemFirst.units[0].code).toMatch(/^CA-\d{4}$/);
-    expect(bioFirst.units[0].code).not.toBe(bioSecond.units[0].code);
+    const before = await lookup(created.group.code);
+    expect(before.status).toBe(200);
+    expect(before.body.data.borrowable).toBe(false);
+    expect(before.body.data.apparatus.availableQuantity).toBe(0);
 
-    const lookup = await asStaff(
-      request(app).get(`/api/inventory/barcode/${chemFirst.units[0].code}`),
-    );
-    expect(lookup.status).toBe(200);
-    expect(lookup.body.data.kind).toBe('APPARATUS');
-    expect(lookup.body.data.apparatus.code).toBe(chemFirst.units[0].code);
+    const verified = await verifyOpening(created.apparatusId);
+    expect(verified.group.quantities).toMatchObject({ pending: 0, available: 3 });
+    expect(verified.group.openingVerifiedAt).toBeTruthy();
+
+    const after = await lookup(created.group.code);
+    expect(after.body.data.borrowable).toBe(true);
+    expect(after.body.data.apparatus.availableQuantity).toBe(3);
+    expect(after.body.data.apparatus.totalQuantity).toBe(3);
+
+    const row = await inventoryRow('APPARATUS', created.group.groupId);
+    expect(row.availableQuantity).toBe(3);
+    expect(row.totalQuantity).toBe(3);
+    expect(row.openingVerified).toBe(true);
   });
 
-  test('creates a custom category with an explicit prefix and uses it for the first item', async () => {
-    const category = await asAdmin(request(app).post('/api/apparatus-categories')).send({
-      name: 'Barcode Custom Category',
-      codePrefix: 'MZ',
+  test('an opening count can be recorded as damaged or missing instead of available', async () => {
+    const damaged = await createApparatus('Damaged Opening Flask', 2, 'Biology');
+    const verified = await verifyOpening(damaged.apparatusId, 'DAMAGED');
+    expect(verified.group.quantities).toMatchObject({
+      pending: 0, available: 0, damaged: 2,
     });
-    expect(category.status).toBe(201);
-    expect(category.body.data.codePrefix).toBe('MZ');
-
-    const create = await asAdmin(request(app).post('/api/apparatus')).send({
-      name: 'Custom Prefix Beaker',
-      categoryId: 'OTHER',
-      otherCategory: 'Barcode Custom Category',
-      otherCategoryPrefix: 'MZ',
-    });
-    expect(create.status).toBe(201);
-    const units = await asStaff(
-      request(app).post(`/api/apparatus/${create.body.data.apparatusId}/units`),
-    ).send({ count: 1 });
-    expect(units.body.data[0].code).toBe('MZ-0001');
+    const scan = await lookup(damaged.group.code);
+    expect(scan.body.data.borrowable).toBe(false);
+    expect(scan.body.data.apparatus.availableQuantity).toBe(0);
   });
 
-  test('rejects a duplicate or reserved category prefix', async () => {
-    const duplicate = await asAdmin(request(app).post('/api/apparatus-categories')).send({
-      name: 'Duplicate Prefix Category',
-      codePrefix: 'BA',
+  test('opening quantities must be whole numbers from 1 to 500', async () => {
+    const chemistry = await categoryNamed('Chemistry');
+    for (const initialQuantity of [0, 501, 1.5]) {
+      const r = await asStaff(request(app).post('/api/apparatus')).send({
+        name: `Invalid Count ${initialQuantity}`,
+        categoryId: chemistry.categoryId,
+        initialQuantity,
+      });
+      expect(r.status).toBe(400);
+    }
+  });
+
+  test('restocking after verification adds available quantity without minting a new code', async () => {
+    const created = await createApparatus('Restocked Cylinder Group', 2, 'Physics');
+    await verifyOpening(created.apparatusId);
+    const originalCode = created.group.code;
+
+    const added = await asStaff(
+      request(app).post(`/api/apparatus/${created.apparatusId}/units`),
+    ).send({ count: 4 });
+    expect(added.status).toBe(201);
+    expect(added.body.data.group.code).toBe(originalCode);
+    expect(added.body.data.group.quantities).toMatchObject({ available: 6, pending: 0 });
+
+    const onlyGroup = await ApparatusModel.findOne({ apparatusId: created.apparatusId });
+    expect((onlyGroup as any).group.code).toBe(originalCode);
+    expect((onlyGroup as any).units).toBeUndefined();
+  });
+
+  test('restocking before verification joins pending and becomes lendable only after verification', async () => {
+    const created = await createApparatus('Pending Restock Group', 1, 'General Laboratory');
+    const added = await asStaff(
+      request(app).post(`/api/apparatus/${created.apparatusId}/units`),
+    ).send({ count: 4 });
+    expect(added.status).toBe(201);
+    expect(added.body.data.group.quantities).toMatchObject({ pending: 5, available: 0 });
+    expect((await lookup(created.group.code)).body.data.borrowable).toBe(false);
+
+    const verified = await verifyOpening(created.apparatusId);
+    expect(verified.group.quantities).toMatchObject({ pending: 0, available: 5 });
+  });
+
+  test('movement history records the opening balance and verification transfer', async () => {
+    const created = await createApparatus('Movement History Group', 6, 'Chemistry');
+    await verifyOpening(created.apparatusId, 'FAIR');
+    const movements = await InventoryMovementModel.find({
+      itemKind: 'APPARATUS',
+      itemId: created.apparatusId,
+    }).sort({ timestamp: 1 }).lean();
+    expect(movements).toHaveLength(2);
+    expect(movements[0]).toMatchObject({
+      type: 'INITIAL_STOCK', quantity: 6, toBucket: 'pending',
     });
-    expect(duplicate.status).toBe(409);
-    expect(duplicate.body.error.code).toBe('CONFLICT');
+    expect(movements[1]).toMatchObject({
+      type: 'ADJUSTMENT', quantity: 6, fromBucket: 'pending', toBucket: 'available',
+    });
+  });
+});
+
+describe('apparatus category prefixes and vocabulary', () => {
+  test('each category has its own counter and code namespace', async () => {
+    const bio = await createApparatus('Biology Group One', 1, 'Biology');
+    const bioAgain = await createApparatus('Biology Group Two', 1, 'Biology');
+    const chem = await createApparatus('Chemistry Group One', 1, 'Chemistry');
+
+    expect(bio.group.code).toMatch(/^BA-\d{4}$/);
+    expect(bioAgain.group.code).toMatch(/^BA-\d{4}$/);
+    expect(chem.group.code).toMatch(/^CA-\d{4}$/);
+    expect(bio.group.code).not.toBe(bioAgain.group.code);
+
+    const scan = await lookup(chem.group.code);
+    expect(scan.body.data.kind).toBe('APPARATUS');
+    expect(scan.body.data.apparatus.code).toBe(chem.group.code);
+  });
+
+  test('custom categories accept an explicit prefix, and duplicate or reserved prefixes are refused', async () => {
+    const created = await asAdmin(request(app).post('/api/apparatus-categories')).send({
+      name: 'Microbiology', codePrefix: 'MI',
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.data.codePrefix).toBe('MI');
+
+    const apparatus = await asStaff(request(app).post('/api/apparatus')).send({
+      name: 'Petri Dish Group',
+      categoryId: created.body.data.categoryId,
+      initialQuantity: 5,
+    });
+    expect(apparatus.status).toBe(201);
+    expect(apparatus.body.data.group.code).toMatch(/^MI-\d{4}$/);
 
     const reserved = await asAdmin(request(app).post('/api/apparatus-categories')).send({
-      name: 'Reserved Prefix Category',
-      codePrefix: 'EQ',
+      name: 'Equipment Impostor', codePrefix: 'EQ',
     });
     expect(reserved.status).toBe(400);
     expect(reserved.body.error.code).toBe('APPARATUS_CATEGORY_INVALID');
-  });
-});
 
-describe('equipment serials are optional and unique', () => {
-  test('one request creates the catalog and its first item', async () => {
-    const r = await asAdmin(request(app).post('/api/equipment')).send({
-      name: 'Serialized Analytical Balance',
-      initialUnit: { serialNumber: '  SN-ATOMIC-001  ' },
+    const duplicate = await asAdmin(request(app).post('/api/apparatus-categories')).send({
+      name: 'Duplicate Biology', codePrefix: 'BA',
     });
-    expect(r.status).toBe(201);
-    expect(r.body.data.units).toHaveLength(1);
-    expect(r.body.data.units[0].serialNumber).toBe('SN-ATOMIC-001');
-    expect(r.body.data.units[0].status).toBe('AVAILABLE');
-    expect((r.body.data as any).openingStock).toBeUndefined();
-
-    // The first item is lendable without a separate confirmation step.
-    const lookup = await asStaff(
-      request(app).get(`/api/inventory/barcode/${r.body.data.units[0].code}`),
-    );
-    expect(lookup.status).toBe(200);
-    expect(lookup.body.data.borrowable).toBe(true);
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error.code).toBe('CONFLICT');
   });
 
-  test('a duplicate serial is refused without creating a second catalog', async () => {
-    const before = await EquipmentModel.countDocuments({});
-    const first = await asAdmin(request(app).post('/api/equipment')).send({
-      name: 'Unique Serial A',
-      initialUnit: { serialNumber: 'SN-DUPLICATE-001' },
-    });
-    expect(first.status).toBe(201);
-
-    const second = await asAdmin(request(app).post('/api/equipment')).send({
-      name: 'Unique Serial B',
-      initialUnit: { serialNumber: 'SN-DUPLICATE-001' },
-    });
-    expect(second.status).toBe(409);
-    expect(second.body.error.code).toBe('CONFLICT');
-    expect(await EquipmentModel.countDocuments({})).toBe(before + 1);
-  });
-
-  test('registers and replenishes equipment without a serial', async () => {
-    const create = await asAdmin(request(app).post('/api/equipment')).send({
-      name: 'No Serial Stock',
-      initialUnit: { serialNumber: '' },
-    });
-    expect(create.status).toBe(201);
-    expect(create.body.data.units).toHaveLength(1);
-    expect(create.body.data.units[0].serialNumber).toBeUndefined();
-
-    const r = await asStaff(
-      request(app).post(`/api/equipment/${create.body.data.equipmentId}/units`),
-    ).send({ count: 2 });
-    expect(r.status).toBe(201);
-    expect(r.body.data).toHaveLength(2);
-    expect(r.body.data.every((u: any) => u.serialNumber === undefined)).toBe(true);
-    expect(r.body.data.every((u: any) => u.status === 'AVAILABLE')).toBe(true);
-  });
-
-  test('a duplicate serial on replenishment is refused', async () => {
-    const { equipmentId, code } = await registerEquipment('Duplicate Replenishment', 1);
-    const r = await asStaff(
-      request(app).post(`/api/equipment/${equipmentId}/units`),
-    ).send({ count: 1, serials: [`${code}-SN-001`] });
-    expect(r.status).toBe(409);
-    expect(r.body.error.code).toBe('CONFLICT');
-  });
-
-  test('the same serial twice in one batch is refused', async () => {
-    const create = await asAdmin(request(app).post('/api/equipment')).send({ name: 'Batch Duplicate' });
-    const r = await asStaff(
-      request(app).post(`/api/equipment/${create.body.data.equipmentId}/units`),
-    ).send({ count: 2, serials: ['SAME-SERIAL', 'SAME-SERIAL'] });
-    expect(r.status).toBe(400);
-    expect(r.body.error.code).toBe('VALIDATION_ERROR');
-  });
-});
-
-describe('editing an equipment item in place', () => {
-  test('updates the catalog name and the unit serial', async () => {
-    const { equipmentId, code, units } = await registerEquipment('Editable Microscope', 1);
-    const unit = units[0];
-    const r = await asStaff(
-      request(app).patch(`/api/inventory/items/EQUIPMENT/${equipmentId}/units/${unit.unitId}`),
-    ).send({
-      name: 'Edited Microscope',
-      targetKind: 'EQUIPMENT',
-      serialNumber: '  SN-EDITED-001  ',
-    });
-    expect(r.status).toBe(200);
-    expect(r.body.data.serialNumber).toBe('SN-EDITED-001');
-
-    const stored = await EquipmentModel.findOne({ equipmentId });
-    expect(stored!.name).toBe('Edited Microscope');
-    expect(stored!.code).toBe(code);
-    expect(stored!.units[0].serialNumber).toBe('SN-EDITED-001');
-    expect(stored!.units[0].code).toBe(unit.code);
-  });
-
-  test('refuses a serial already used by another item', async () => {
-    const owner = await registerEquipment('Edit Serial Owner', 1);
-    const target = await registerEquipment('Edit Serial Target', 1);
-    const r = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/EQUIPMENT/${target.equipmentId}/units/${target.units[0].unitId}`,
-      ),
-    ).send({
-      name: 'Edit Serial Target Renamed',
-      targetKind: 'EQUIPMENT',
-      serialNumber: owner.units[0].serialNumber,
-    });
-    expect(r.status).toBe(409);
-    expect(r.body.error.code).toBe('CONFLICT');
-
-    // The failed save rolled the whole write back, name included.
-    const stored = await EquipmentModel.findOne({ equipmentId: target.equipmentId });
-    expect(stored!.name).toBe('Edit Serial Target');
-    expect(stored!.units[0].serialNumber).toBe(target.units[0].serialNumber);
-  });
-
-  test('returns 404 for a unit that is not in the catalog', async () => {
-    const { equipmentId } = await registerEquipment('Missing Edit Item', 1);
-    const r = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/EQUIPMENT/${equipmentId}/units/not-a-real-unit`,
-      ),
-    ).send({ name: 'Whatever', targetKind: 'EQUIPMENT', serialNumber: 'SN-NOT-REAL' });
-    expect(r.status).toBe(404);
-    expect(r.body.error.code).toBe('EQUIPMENT_UNIT_NOT_FOUND');
-  });
-
-  test('saving the same serial again is allowed', async () => {
-    const { equipmentId, units } = await registerEquipment('Same Serial Save', 1);
-    const r = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/EQUIPMENT/${equipmentId}/units/${units[0].unitId}`,
-      ),
-    ).send({
-      name: 'Same Serial Save Renamed',
-      targetKind: 'EQUIPMENT',
-      serialNumber: units[0].serialNumber,
-    });
-    expect(r.status).toBe(200);
-    expect(r.body.data.serialNumber).toBe(units[0].serialNumber);
-  });
-
-  test('edits only the targeted unit in a multi-unit catalog', async () => {
-    const { equipmentId, units } = await registerEquipment('Multi Unit Edit', 2);
-    const [first, second] = units;
-    const r = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/EQUIPMENT/${equipmentId}/units/${second.unitId}`,
-      ),
-    ).send({
-      name: 'Multi Unit Edit Renamed',
-      targetKind: 'EQUIPMENT',
-      serialNumber: 'SN-MULTI-EDIT-002',
-    });
-    expect(r.status).toBe(200);
-
-    const stored = await EquipmentModel.findOne({ equipmentId });
-    expect(stored!.name).toBe('Multi Unit Edit Renamed');
-    expect(stored!.units.find((u) => u.unitId === first.unitId)!.serialNumber).toBe(first.serialNumber);
-    expect(stored!.units.find((u) => u.unitId === second.unitId)!.serialNumber).toBe('SN-MULTI-EDIT-002');
-  });
-
-  test('clears a serial from an equipment item', async () => {
-    const { equipmentId, units } = await registerEquipment('Clearable Serial', 1);
-    const r = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/EQUIPMENT/${equipmentId}/units/${units[0].unitId}`,
-      ),
-    ).send({
-      name: 'Clearable Serial Renamed',
-      targetKind: 'EQUIPMENT',
-      serialNumber: '',
-    });
-    expect(r.status).toBe(200);
-    expect(r.body.data.serialNumber).toBeUndefined();
-
-    const stored = await EquipmentModel.findOne({ equipmentId });
-    expect(stored!.units[0].serialNumber).toBeUndefined();
-  });
-});
-
-describe('changing an item between registries', () => {
-  test('renames an apparatus catalog and changes its category in place', async () => {
-    const apparatus = await registerApparatus('Editable Beaker', 2);
-    const list = await asStaff(request(app).get('/api/apparatus-categories'));
-    const next = list.body.data.find((c: any) => c.categoryId !== apparatus.categoryId);
-    expect(next).toBeTruthy();
-
-    const r = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/APPARATUS/${apparatus.apparatusId}/units/${apparatus.units[0].unitId}`,
-      ),
-    ).send({
-      name: 'Edited Beaker',
-      targetKind: 'APPARATUS',
-      categoryId: next.categoryId,
-    });
-    expect(r.status).toBe(200);
-    expect(r.body.data.moved).toBe(false);
-    expect(r.body.data.itemId).toBe(apparatus.apparatusId);
-    expect(r.body.data.code).toBe(apparatus.units[0].code);
-
-    const stored = await ApparatusModel.findOne({ apparatusId: apparatus.apparatusId });
-    expect(stored!.name).toBe('Edited Beaker');
-    expect(stored!.categoryId).toBe(next.categoryId);
-    expect(stored!.category).toBe(next.name);
-    expect(stored!.units).toHaveLength(2);
-  });
-
-  test('moves an equipment item into apparatus with a category-prefixed code and archives an empty source', async () => {
-    const equipment = await registerEquipment('Convertible Microscope', 1);
-    const oldUnit = equipment.units[0];
-    const categoryId = await firstCategoryId();
-    const categories = await asStaff(request(app).get('/api/apparatus-categories'));
-    const category = categories.body.data.find((c: any) => c.categoryId === categoryId);
-
-    const r = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/EQUIPMENT/${equipment.equipmentId}/units/${oldUnit.unitId}`,
-      ),
-    ).send({
-      name: 'Converted Beaker',
-      targetKind: 'APPARATUS',
-      categoryId,
-    });
-    expect(r.status).toBe(200);
-    expect(r.body.data.moved).toBe(true);
-    expect(r.body.data.itemKind).toBe('APPARATUS');
-    expect(r.body.data.itemId).not.toBe(equipment.equipmentId);
-    expect(r.body.data.code).toMatch(new RegExp(`^${category.codePrefix}-\\d{4}$`));
-    expect(r.body.data.catalogCode).toMatch(/^APPG-\d{4}$/);
-    expect(r.body.data.serialNumber).toBeUndefined();
-
-    const source = await EquipmentModel.findOne({ equipmentId: equipment.equipmentId });
-    expect(source!.units).toHaveLength(0);
-    expect(source!.active).toBe(false);
-    expect(source!.archivedAt).toBeTruthy();
-
-    const target = await ApparatusModel.findOne({ apparatusId: r.body.data.itemId });
-    expect(target!.name).toBe('Converted Beaker');
-    expect(target!.categoryId).toBe(categoryId);
-    expect(target!.units).toHaveLength(1);
-    expect(target!.units[0].code).toBe(r.body.data.code);
-    expect(target!.units[0].status).toBe('AVAILABLE');
-    expect(target!.units[0].serialNumber).toBeUndefined();
-
-    const fresh = await asStaff(request(app).get(`/api/inventory/barcode/${r.body.data.code}`));
-    expect(fresh.status).toBe(200);
-    expect(fresh.body.data.borrowable).toBe(true);
-    const old = await asStaff(request(app).get(`/api/inventory/barcode/${oldUnit.code}`));
-    expect(old.status).toBe(404);
-  });
-
-  test('moving one item out of a multi-unit equipment catalog leaves the rest active', async () => {
-    const equipment = await registerEquipment('Convertible Multi Unit', 2);
-    const [moving, staying] = equipment.units;
-    const categoryId = await firstCategoryId();
-
-    const r = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/EQUIPMENT/${equipment.equipmentId}/units/${moving.unitId}`,
-      ),
-    ).send({ name: 'Converted Multi Beaker', targetKind: 'APPARATUS', categoryId });
-    expect(r.status).toBe(200);
-
-    const source = await EquipmentModel.findOne({ equipmentId: equipment.equipmentId });
-    expect(source!.active).toBe(true);
-    expect(source!.units).toHaveLength(1);
-    expect(source!.units[0].unitId).toBe(staying.unitId);
-    expect(source!.units[0].serialNumber).toBe(staying.serialNumber);
-  });
-
-  test('moves an apparatus item into equipment with a required serial', async () => {
-    const apparatus = await registerApparatus('Convertible Flask', 2);
-    const [moving, staying] = apparatus.units;
-    await ApparatusModel.updateOne(
-      { apparatusId: apparatus.apparatusId, 'units.unitId': moving.unitId },
-      { $set: { 'units.$.condition': 'FAIR', 'units.$.notes': 'Handle with care' } },
-    );
-
-    const r = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/APPARATUS/${apparatus.apparatusId}/units/${moving.unitId}`,
-      ),
-    ).send({
-      name: 'Converted Instrument',
-      targetKind: 'EQUIPMENT',
-      serialNumber: '  SN-CONVERT-001  ',
-    });
-    expect(r.status).toBe(200);
-    expect(r.body.data.moved).toBe(true);
-    expect(r.body.data.itemKind).toBe('EQUIPMENT');
-    expect(r.body.data.code).toMatch(/^EQ-\d{4}$/);
-    expect(r.body.data.catalogCode).toMatch(/^EQG-\d{4}$/);
-    expect(r.body.data.serialNumber).toBe('SN-CONVERT-001');
-
-    const source = await ApparatusModel.findOne({ apparatusId: apparatus.apparatusId });
-    expect(source!.units).toHaveLength(1);
-    expect(source!.units[0].unitId).toBe(staying.unitId);
-
-    const target = await EquipmentModel.findOne({ equipmentId: r.body.data.itemId });
-    expect(target!.active).toBe(true);
-    expect(target!.units).toHaveLength(1);
-    expect(target!.units[0].serialNumber).toBe('SN-CONVERT-001');
-    expect(target!.units[0].status).toBe('AVAILABLE');
-    expect(target!.units[0].condition).toBe('FAIR');
-    expect(target!.units[0].notes).toBe('Handle with care');
-
-    const fresh = await asStaff(request(app).get(`/api/inventory/barcode/${r.body.data.code}`));
-    expect(fresh.status).toBe(200);
-    expect(fresh.body.data.borrowable).toBe(true);
-    const old = await asStaff(request(app).get(`/api/inventory/barcode/${moving.code}`));
-    expect(old.status).toBe(404);
-  });
-
-  test('moves an apparatus item into equipment without a serial', async () => {
-    const apparatus = await registerApparatus('Unserialized Instrument', 1);
-    const r = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/APPARATUS/${apparatus.apparatusId}/units/${apparatus.units[0].unitId}`,
-      ),
-    ).send({
-      name: 'Unserialized Instrument',
-      targetKind: 'EQUIPMENT',
-    });
-    expect(r.status).toBe(200);
-    expect(r.body.data.moved).toBe(true);
-    expect(r.body.data.itemKind).toBe('EQUIPMENT');
-    expect(r.body.data.code).toMatch(/^EQ-\d{4}$/);
-    expect(r.body.data.serialNumber).toBeUndefined();
-
-    const target = await EquipmentModel.findOne({ equipmentId: r.body.data.itemId });
-    expect(target!.active).toBe(true);
-    expect(target!.units).toHaveLength(1);
-    expect(target!.units[0].serialNumber).toBeUndefined();
-
-    const source = await ApparatusModel.findOne({ apparatusId: apparatus.apparatusId });
-    expect(source!.units).toHaveLength(0);
-  });
-
-  test('a move to equipment rejects a serial already used elsewhere', async () => {
-    const owner = await registerEquipment('Move Serial Owner', 1);
-    const apparatus = await registerApparatus('Move Serial Source', 2);
-    const before = await EquipmentModel.countDocuments({});
-
-    const r = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/APPARATUS/${apparatus.apparatusId}/units/${apparatus.units[0].unitId}`,
-      ),
-    ).send({
-      name: 'Move Serial Target',
-      targetKind: 'EQUIPMENT',
-      serialNumber: owner.units[0].serialNumber,
-    });
-    expect(r.status).toBe(409);
-    expect(r.body.error.code).toBe('CONFLICT');
-
-    // The failed transaction left the apparatus untouched and created no catalog.
-    const source = await ApparatusModel.findOne({ apparatusId: apparatus.apparatusId });
-    expect(source!.units).toHaveLength(2);
-    expect(await EquipmentModel.countDocuments({})).toBe(before);
-  });
-
-  test('a borrowed item cannot be moved', async () => {
-    const apparatus = await registerApparatus('Borrowed Beaker', 1);
-    await ApparatusModel.updateOne(
-      { apparatusId: apparatus.apparatusId },
-      { $set: { 'units.0.status': 'BORROWED' } },
-    );
-
-    const r = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/APPARATUS/${apparatus.apparatusId}/units/${apparatus.units[0].unitId}`,
-      ),
-    ).send({
-      name: 'Borrowed Beaker Moved',
-      targetKind: 'EQUIPMENT',
-      serialNumber: 'SN-BORROWED-MOVE',
-    });
-    expect(r.status).toBe(409);
-    expect(r.body.error.code).toBe('CONFLICT');
-
-    const source = await ApparatusModel.findOne({ apparatusId: apparatus.apparatusId });
-    expect(source!.units).toHaveLength(1);
-    expect(source!.units[0].status).toBe('BORROWED');
-    expect(await EquipmentModel.findOne({ 'units.serialNumber': 'SN-BORROWED-MOVE' })).toBeNull();
-  });
-
-  test('archived equipment cannot be moved', async () => {
-    const equipment = await registerEquipment('Archived Mover', 1);
-    await asAdmin(request(app).patch(`/api/equipment/${equipment.equipmentId}/archive`)).send();
-    const categoryId = await firstCategoryId();
-
-    const r = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/EQUIPMENT/${equipment.equipmentId}/units/${equipment.units[0].unitId}`,
-      ),
-    ).send({ name: 'Archived Move Target', targetKind: 'APPARATUS', categoryId });
-    expect(r.status).toBe(409);
-    expect(r.body.error.code).toBe('CONFLICT');
-
-    const source = await EquipmentModel.findOne({ equipmentId: equipment.equipmentId });
-    expect(source!.active).toBe(false);
-    expect(source!.units).toHaveLength(1);
-
-    // Being archived blocks a move, not correcting the item's own fields.
-    const edit = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/EQUIPMENT/${equipment.equipmentId}/units/${equipment.units[0].unitId}`,
-      ),
-    ).send({
-      name: 'Archived Mover Renamed',
-      targetKind: 'EQUIPMENT',
-      serialNumber: equipment.units[0].serialNumber,
-    });
-    expect(edit.status).toBe(200);
-    const edited = await EquipmentModel.findOne({ equipmentId: equipment.equipmentId });
-    expect(edited!.name).toBe('Archived Mover Renamed');
-    expect(edited!.units[0].serialNumber).toBe(equipment.units[0].serialNumber);
-  });
-
-  test('a move to apparatus requires a category', async () => {
-    const equipment = await registerEquipment('No Category Mover', 1);
-    const r = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/EQUIPMENT/${equipment.equipmentId}/units/${equipment.units[0].unitId}`,
-      ),
-    ).send({ name: 'No Category Target', targetKind: 'APPARATUS' });
-    expect(r.status).toBe(400);
-    expect(r.body.error.code).toBe('APPARATUS_CATEGORY_INVALID');
-
-    const source = await EquipmentModel.findOne({ equipmentId: equipment.equipmentId });
-    expect(source!.active).toBe(true);
-    expect(source!.units).toHaveLength(1);
-  });
-
-  test('renaming apparatus keeps a retired current category without resolving it again', async () => {
-    const category = await asAdmin(request(app).post('/api/apparatus-categories')).send({
-      name: 'Retired Rename Category',
-    });
-    expect(category.status).toBe(201);
-    const apparatus = await registerApparatus(
-      'Retired Category Beaker',
-      1,
-      category.body.data.categoryId,
-    );
-    await asAdmin(
-      request(app).patch(
-        `/api/apparatus-categories/${category.body.data.categoryId}/deactivate`,
-      ),
-    ).send();
-
-    const r = await asStaff(
-      request(app).patch(
-        `/api/inventory/items/APPARATUS/${apparatus.apparatusId}/units/${apparatus.units[0].unitId}`,
-      ),
-    ).send({
-      name: 'Retired Category Beaker Renamed',
-      targetKind: 'APPARATUS',
-      categoryId: category.body.data.categoryId,
-    });
-    expect(r.status).toBe(200);
-    expect(r.body.data.moved).toBe(false);
-
-    const stored = await ApparatusModel.findOne({ apparatusId: apparatus.apparatusId });
-    expect(stored!.name).toBe('Retired Category Beaker Renamed');
-    expect(stored!.categoryId).toBe(category.body.data.categoryId);
-  });
-});
-
-describe('apparatus categories are a controlled vocabulary', () => {
-  test('the default disciplines are seeded and readable by STAFF', async () => {
-    const r = await asStaff(request(app).get('/api/apparatus-categories'));
-    expect(r.status).toBe(200);
-    const names = r.body.data.map((c: any) => c.name);
-    expect(names).toEqual(expect.arrayContaining(['Chemistry', 'Biology', 'Physics', 'General Laboratory']));
-    expect(r.body.data.every((c: any) => c.active === true)).toBe(true);
-  });
-
-  test('apparatus stores the resolved categoryId and a name snapshot', async () => {
-    const list = await asStaff(request(app).get('/api/apparatus-categories'));
-    const chemistry = list.body.data.find((c: any) => c.name === 'Chemistry');
-
-    const r = await asAdmin(request(app).post('/api/apparatus')).send({
-      name: 'Borosilicate Beaker 250 ml',
-      categoryId: chemistry.categoryId,
-      // Legacy clients could still send this; apparatus must ignore it.
-      trackingMethod: 'QUANTITY',
-    });
-    expect(r.status).toBe(201);
-    expect(r.body.data.categoryId).toBe(chemistry.categoryId);
-    expect(r.body.data.category).toBe('Chemistry');
-    expect(r.body.data.trackingMethod).toBe('INDIVIDUAL');
-
-    // Apparatus has no serial: a stray serial on the raw body is ignored.
-    await asStaff(request(app).post(`/api/apparatus/${r.body.data.apparatusId}/units`)).send({
-      count: 1,
-      serials: ['NOT-AN-APPARATUS-SERIAL'],
-    });
-    const stored = await ApparatusModel.findOne({ apparatusId: r.body.data.apparatusId });
-    expect(stored!.units[0].serialNumber).toBeUndefined();
-
-    // The snapshot reaches the combined inventory list for apparatus only.
-    const items = await asStaff(request(app).get('/api/inventory/items?kind=APPARATUS'));
-    const row = items.body.data.find((x: any) => x.itemId === r.body.data.apparatusId);
-    expect(row.categoryId).toBe(chemistry.categoryId);
-    expect(row.trackingMethod).toBe('INDIVIDUAL');
-
-    const eqItems = await asStaff(request(app).get('/api/inventory/items?kind=EQUIPMENT'));
-    expect(eqItems.body.data.every((x: any) => x.categoryId === undefined)).toBe(true);
-    expect(eqItems.body.data.every((x: any) => x.trackingMethod === undefined)).toBe(true);
-  });
-
-  test('an unknown categoryId is refused, and free text is not accepted', async () => {
-    const unknown = await asAdmin(request(app).post('/api/apparatus')).send({
-      name: 'Nowhere Item', categoryId: newId(),
+  test('an unknown category id is refused and only an admin can add categories', async () => {
+    const unknown = await asStaff(request(app).post('/api/apparatus')).send({
+      name: 'No Category Beaker',
+      categoryId: 'missing-category',
+      initialQuantity: 1,
     });
     expect(unknown.status).toBe(400);
     expect(unknown.body.error.code).toBe('APPARATUS_CATEGORY_INVALID');
 
-    // A name is not a categoryId. zod wants a string, so the service refuses it.
-    const freeText = await asAdmin(request(app).post('/api/apparatus')).send({
-      name: 'Free Text Item', category: 'Glassware',
+    const staffCreate = await asStaff(request(app).post('/api/apparatus-categories')).send({
+      name: 'Staff Made Category', codePrefix: 'SM',
     });
-    expect(freeText.status).toBe(400);
+    expect(staffCreate.status).toBe(403);
   });
 
-  test('a retired category is refused for new apparatus but keeps old records', async () => {
-    const created = await asAdmin(request(app).post('/api/apparatus-categories')).send({
-      name: 'Metrology', description: 'Calibrated measuring stock.',
+  test('a retired category refuses new apparatus but keeps existing groups editable', async () => {
+    const category = await asAdmin(request(app).post('/api/apparatus-categories')).send({
+      name: 'Retired Discipline', codePrefix: 'RD',
     });
-    expect(created.status).toBe(201);
-
-    const dup = await asAdmin(request(app).post('/api/apparatus-categories')).send({ name: 'Metrology' });
-    expect(dup.status).toBe(409);
+    expect(category.status).toBe(201);
+    const existing = await asStaff(request(app).post('/api/apparatus')).send({
+      name: 'Retired Discipline Group',
+      categoryId: category.body.data.categoryId,
+      initialQuantity: 2,
+    });
+    expect(existing.status).toBe(201);
 
     const retired = await asAdmin(
-      request(app).patch(`/api/apparatus-categories/${created.body.data.categoryId}/deactivate`),
-    ).send();
+      request(app).patch(`/api/apparatus-categories/${category.body.data.categoryId}/deactivate`),
+    ).send({});
     expect(retired.status).toBe(200);
 
-    const blocked = await asAdmin(request(app).post('/api/apparatus')).send({
-      name: 'Caliper', categoryId: created.body.data.categoryId,
+    const refused = await asStaff(request(app).post('/api/apparatus')).send({
+      name: 'New Group In Retired Category',
+      categoryId: category.body.data.categoryId,
+      initialQuantity: 1,
     });
-    expect(blocked.status).toBe(400);
-    expect(blocked.body.error.code).toBe('APPARATUS_CATEGORY_INVALID');
+    expect(refused.status).toBe(400);
+    expect(refused.body.error.code).toBe('APPARATUS_CATEGORY_INVALID');
 
-    // The default picker no longer offers it, but the row is still readable.
-    const active = await asStaff(request(app).get('/api/apparatus-categories'));
-    expect(active.body.data.map((c: any) => c.name)).not.toContain('Metrology');
-    const all = await asStaff(request(app).get('/api/apparatus-categories?includeInactive=true'));
-    expect(all.body.data.map((c: any) => c.name)).toContain('Metrology');
+    const edited = await asStaff(request(app).patch(
+      `/api/inventory/items/APPARATUS/${existing.body.data.apparatusId}/units/${existing.body.data.group.groupId}`,
+    )).send({
+      name: 'Renamed Retired Discipline Group',
+      targetKind: 'APPARATUS',
+    });
+    expect(edited.status).toBe(200);
+    expect(edited.body.data.code).toBe(existing.body.data.group.code);
   });
 
-  test('only an ADMIN can add a category', async () => {
-    const byStaff = await asStaff(request(app).post('/api/apparatus-categories')).send({ name: 'Staff Idea' });
-    expect(byStaff.status).toBe(403);
-    const stored = await ApparatusCategoryModel.findOne({ name: 'Staff Idea' });
-    expect(stored).toBeNull();
-  });
-
-  test('the seeded discipline list is idempotent', async () => {
-    const before = await ApparatusCategoryModel.countDocuments({});
-    const result = await ApparatusCategoryService.ensureSeeded();
-    expect(result.seeded).toBe(false);
-    expect(await ApparatusCategoryModel.countDocuments({})).toBe(before);
-  });
-
-  test('the picker always has an Other escape hatch and it is pre-seeded', async () => {
-    const r = await asStaff(request(app).get('/api/apparatus-categories'));
-    expect(r.body.data.map((c: any) => c.name)).toContain('Other');
-  });
-
-  test('Other creates a real category once, then reuses it', async () => {
-    const first = await asAdmin(request(app).post('/api/apparatus')).send({
-      name: 'Beaker 100 ml', categoryId: 'OTHER', otherCategory: 'Glassware',
+  test('Other resolves to a real category once and is never persisted as the sentinel', async () => {
+    const first = await asStaff(request(app).post('/api/apparatus')).send({
+      name: 'Other Group One',
+      categoryId: 'OTHER',
+      otherCategory: 'Glassware',
+      otherCategoryPrefix: 'GW',
+      initialQuantity: 1,
     });
     expect(first.status).toBe(201);
     expect(first.body.data.category).toBe('Glassware');
-    const glasswareId = first.body.data.categoryId;
-    expect(glasswareId).not.toBe('OTHER');
+    expect(first.body.data.categoryId).not.toBe('OTHER');
+    expect(first.body.data.group.code).toMatch(/^GW-\d{4}$/);
 
-    // Typed again, with different spacing and case: same row, not a near-duplicate.
     const second = await asStaff(request(app).post('/api/apparatus')).send({
-      name: 'Beaker 250 ml', categoryId: 'OTHER', otherCategory: '  glassware  ',
+      name: 'Other Group Two',
+      categoryId: 'OTHER',
+      otherCategory: 'glassware',
+      initialQuantity: 1,
     });
     expect(second.status).toBe(201);
-    expect(second.body.data.categoryId).toBe(glasswareId);
+    expect(second.body.data.categoryId).toBe(first.body.data.categoryId);
 
-    const named = await ApparatusCategoryModel.find({ name: 'Glassware' });
-    expect(named.length).toBe(1);
-    // Anyone can widen the vocabulary; the audit trail records who.
-    const audit = await AuditLogModel.find({ action: 'APPARATUS_CATEGORY_CREATE', entityId: glasswareId });
-    expect(audit.length).toBe(1);
-  });
-
-  test('Other without a name is refused', async () => {
-    const blank = await asAdmin(request(app).post('/api/apparatus')).send({
-      name: 'Nameless Item', categoryId: 'OTHER', otherCategory: '   ',
+    const unnamed = await asStaff(request(app).post('/api/apparatus')).send({
+      name: 'Unnamed Other Group',
+      categoryId: 'OTHER',
+      initialQuantity: 1,
     });
-    expect(blank.status).toBe(400);
-
-    const tooShort = await asAdmin(request(app).post('/api/apparatus')).send({
-      name: 'Short Name Item', categoryId: 'OTHER', otherCategory: 'x',
-    });
-    expect(tooShort.status).toBe(400);
-    expect(tooShort.body.error.code).toBe('APPARATUS_CATEGORY_INVALID');
-  });
-
-  test('the sentinel is never persisted as a categoryId', async () => {
-    const r = await asAdmin(request(app).post('/api/apparatus')).send({
-      name: 'Sentinel Probe', categoryId: 'OTHER', otherCategory: 'Metrology Supplies',
-    });
-    expect(r.body.data.categoryId).not.toBe('OTHER');
-    const stored = await ApparatusModel.findOne({ apparatusId: r.body.data.apparatusId });
-    expect(stored!.categoryId).not.toBe('OTHER');
-    expect(stored!.category).toBe('Metrology Supplies');
+    expect(unnamed.status).toBe(400);
   });
 });
 
-describe('barcode resolver', () => {
-  test('a catalog code is still rejected with an explanation', async () => {
-    const { code } = await registerEquipment('Batch Not Item', 1);
-    const r = await asStaff(request(app).get(`/api/inventory/barcode/${code}`));
-    expect(r.status).toBe(400);
-    expect(r.body.error.code).toBe('INVALID_BARCODE');
-    expect(await BarcodeService.lookup('NOPE-0001').catch((e) => e.message)).toBeTruthy();
+describe('editing items in place', () => {
+  test('equipment name and serial change on the targeted unit only', async () => {
+    const created = await createEquipment('Editable Microscope', 'SN-EDIT-1');
+    const added = await asStaff(
+      request(app).post(`/api/equipment/${created.equipmentId}/units`),
+    ).send({ count: 1, serials: ['SN-EDIT-2'] });
+    expect(added.status).toBe(201);
+
+    const edited = await asStaff(request(app).patch(
+      `/api/inventory/items/EQUIPMENT/${created.equipmentId}/units/${created.units[0].unitId}`,
+    )).send({
+      name: 'Edited Microscope Catalog',
+      targetKind: 'EQUIPMENT',
+      serialNumber: 'SN-EDIT-1-NEW',
+    });
+    expect(edited.status).toBe(200);
+    expect(edited.body.data.moved).toBe(false);
+    expect(edited.body.data.code).toBe(created.units[0].code);
+
+    const stored = await EquipmentModel.findOne({ equipmentId: created.equipmentId });
+    expect(stored!.name).toBe('Edited Microscope Catalog');
+    expect(stored!.units[0].serialNumber).toBe('SN-EDIT-1-NEW');
+    expect(stored!.units[1].serialNumber).toBe('SN-EDIT-2');
+  });
+
+  test('saving the same serial is allowed, a duplicate is refused, and blank clears it', async () => {
+    const created = await createEquipment('Serial Edit Rules', 'SN-EDIT-RULE');
+    const route = `/api/inventory/items/EQUIPMENT/${created.equipmentId}/units/${created.units[0].unitId}`;
+
+    const same = await asStaff(request(app).patch(route)).send({
+      name: 'Serial Edit Rules', targetKind: 'EQUIPMENT', serialNumber: 'SN-EDIT-RULE',
+    });
+    expect(same.status).toBe(200);
+
+    await createEquipment('Serial Conflict Owner', 'SN-EDIT-TAKEN');
+    const conflict = await asStaff(request(app).patch(route)).send({
+      name: 'Serial Edit Rules', targetKind: 'EQUIPMENT', serialNumber: 'SN-EDIT-TAKEN',
+    });
+    expect(conflict.status).toBe(409);
+
+    const cleared = await asStaff(request(app).patch(route)).send({
+      name: 'Serial Edit Rules', targetKind: 'EQUIPMENT', serialNumber: '',
+    });
+    expect(cleared.status).toBe(200);
+    const stored = await EquipmentModel.findOne({ equipmentId: created.equipmentId });
+    expect(stored!.units[0].serialNumber).toBeUndefined();
+  });
+
+  test('editing an apparatus group changes category in place without rewriting its barcode', async () => {
+    const created = await createApparatus('Category Edit Group', 4, 'Chemistry');
+    await verifyOpening(created.apparatusId);
+    const biology = await categoryNamed('Biology');
+
+    const edited = await asStaff(request(app).patch(
+      `/api/inventory/items/APPARATUS/${created.apparatusId}/units/${created.group.groupId}`,
+    )).send({
+      name: 'Renamed Category Edit Group',
+      targetKind: 'APPARATUS',
+      categoryId: biology.categoryId,
+    });
+    expect(edited.status).toBe(200);
+    expect(edited.body.data.moved).toBe(false);
+    expect(edited.body.data.code).toBe(created.group.code);
+    expect(edited.body.data.quantity).toBe(4);
+
+    const stored = await ApparatusModel.findOne({ apparatusId: created.apparatusId });
+    expect(stored!.name).toBe('Renamed Category Edit Group');
+    expect(stored!.categoryId).toBe(biology.categoryId);
+    expect(stored!.category).toBe('Biology');
+    expect(stored!.group.code).toBe(created.group.code);
+    expect(stored!.group.quantities.available).toBe(4);
+  });
+});
+
+describe('changing registries is a real move', () => {
+  test('one equipment item becomes a verified one-piece apparatus group and archives an empty source', async () => {
+    const created = await createEquipment('Move To Apparatus', 'SN-MOVE-AP');
+    const chemistry = await categoryNamed('Chemistry');
+
+    const moved = await asStaff(request(app).patch(
+      `/api/inventory/items/EQUIPMENT/${created.equipmentId}/units/${created.units[0].unitId}`,
+    )).send({
+      name: 'Moved Beaker Group',
+      targetKind: 'APPARATUS',
+      categoryId: chemistry.categoryId,
+    });
+    expect(moved.status).toBe(200);
+    expect(moved.body.data).toMatchObject({
+      moved: true, itemKind: 'APPARATUS', quantity: 1,
+    });
+    expect(moved.body.data.code).toMatch(/^CA-\d{4}$/);
+    expect(moved.body.data.catalogCode).toMatch(/^APPG-\d{4}$/);
+
+    const source = await EquipmentModel.findOne({ equipmentId: created.equipmentId });
+    expect(source!.units).toHaveLength(0);
+    expect(source!.active).toBe(false);
+
+    const scan = await lookup(moved.body.data.code);
+    expect(scan.body.data.kind).toBe('APPARATUS');
+    expect(scan.body.data.borrowable).toBe(true);
+    expect(scan.body.data.apparatus.serialNumber).toBeUndefined();
+  });
+
+  test('moving one unit out of a multi-unit equipment catalog leaves the catalog active', async () => {
+    const created = await createEquipment('Multi Move Source', 'SN-MULTI-MOVE');
+    await asStaff(request(app).post(`/api/equipment/${created.equipmentId}/units`)).send({ count: 1 });
+    const chemistry = await categoryNamed('Chemistry');
+
+    const moved = await asStaff(request(app).patch(
+      `/api/inventory/items/EQUIPMENT/${created.equipmentId}/units/${created.units[0].unitId}`,
+    )).send({ name: 'Moved Multi Piece', targetKind: 'APPARATUS', categoryId: chemistry.categoryId });
+    expect(moved.status).toBe(200);
+
+    const source = await EquipmentModel.findOne({ equipmentId: created.equipmentId });
+    expect(source!.units).toHaveLength(1);
+    expect(source!.active).toBe(true);
+  });
+
+  test('one verified available group becomes an equipment item and empties the group', async () => {
+    const created = await createApparatus('Move To Equipment Group', 1, 'Biology');
+    await verifyOpening(created.apparatusId);
+
+    const moved = await asStaff(request(app).patch(
+      `/api/inventory/items/APPARATUS/${created.apparatusId}/units/${created.group.groupId}`,
+    )).send({
+      name: 'Moved Bench Meter',
+      targetKind: 'EQUIPMENT',
+      serialNumber: 'SN-MOVED-EQ',
+    });
+    expect(moved.status).toBe(200);
+    expect(moved.body.data).toMatchObject({
+      moved: true, itemKind: 'EQUIPMENT', quantity: 1, serialNumber: 'SN-MOVED-EQ',
+    });
+    expect(moved.body.data.code).toMatch(/^EQ-\d{4}$/);
+
+    const source = await ApparatusModel.findOne({ apparatusId: created.apparatusId });
+    expect(source).toBeTruthy();
+    expect(source!.group.code).toBe(created.group.code);
+    expect(source!.group.quantities).toMatchObject({
+      pending: 0, available: 0, borrowed: 0, damaged: 0,
+      maintenance: 0, missing: 0, retired: 0,
+    });
+
+    const scan = await lookup(moved.body.data.code);
+    expect(scan.body.data.borrowable).toBe(true);
+    expect(scan.body.data.equipment.serialNumber).toBe('SN-MOVED-EQ');
+  });
+
+  test('a multi-piece or unverified group cannot move to equipment', async () => {
+    const multi = await createApparatus('Multi Piece Group', 2, 'Chemistry');
+    await verifyOpening(multi.apparatusId);
+    const multiMove = await asStaff(request(app).patch(
+      `/api/inventory/items/APPARATUS/${multi.apparatusId}/units/${multi.group.groupId}`,
+    )).send({ name: 'Multi Piece Group', targetKind: 'EQUIPMENT' });
+    expect(multiMove.status).toBe(409);
+    expect(multiMove.body.error.code).toBe('CONFLICT');
+
+    const pending = await createApparatus('Unverified Move Group', 1, 'Chemistry');
+    const pendingMove = await asStaff(request(app).patch(
+      `/api/inventory/items/APPARATUS/${pending.apparatusId}/units/${pending.group.groupId}`,
+    )).send({ name: 'Unverified Move Group', targetKind: 'EQUIPMENT' });
+    expect(pendingMove.status).toBe(409);
+    expect(pendingMove.body.error.code).toBe('CONFLICT');
+  });
+
+  test('a move to equipment refuses a serial already in use', async () => {
+    await createEquipment('Serial Owner For Move', 'SN-MOVE-TAKEN');
+    const group = await createApparatus('Serial Conflict Group', 1, 'Chemistry');
+    await verifyOpening(group.apparatusId);
+
+    const conflict = await asStaff(request(app).patch(
+      `/api/inventory/items/APPARATUS/${group.apparatusId}/units/${group.group.groupId}`,
+    )).send({
+      name: 'Serial Conflict Group',
+      targetKind: 'EQUIPMENT',
+      serialNumber: 'SN-MOVE-TAKEN',
+    });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error.code).toBe('CONFLICT');
+  });
+});
+
+describe('barcode resolver and filters', () => {
+  test('catalog codes are rejected with an explanation', async () => {
+    for (const code of ['EQG-0001', 'APPG-0001']) {
+      const r = await lookup(code);
+      expect(r.status).toBe(400);
+      expect(r.body.error.code).toBe('INVALID_BARCODE');
+      expect(r.body.error.message).toMatch(/batch of items/i);
+    }
+  });
+
+  test('inventory search resolves the group code, catalog code and category', async () => {
+    const created = await createApparatus('Searchable Group', 2, 'Physics');
+    for (const search of [created.group.code, created.code, 'Searchable Group', 'Physics']) {
+      const r = await asStaff(request(app).get('/api/inventory/items').query({
+        kind: 'APPARATUS', search, limit: 50,
+      }));
+      expect(r.status).toBe(200);
+      expect(r.body.data.some((row: any) => row.itemId === created.apparatusId)).toBe(true);
+    }
+  });
+
+  test('the raw apparatus list filters by pending group status', async () => {
+    const pending = await createApparatus('Pending Filter Group', 2, 'Chemistry');
+    const r = await asStaff(request(app).get('/api/apparatus').query({
+      status: 'PENDING_VERIFICATION', limit: 100,
+    }));
+    expect(r.status).toBe(200);
+    expect(r.body.data.some((row: any) => row.apparatusId === pending.apparatusId)).toBe(true);
+  });
+
+  test('the seeded vocabulary has stable category prefixes', async () => {
+    const seeded = await ApparatusCategoryModel.find({
+      name: { $in: ['Biology', 'Chemistry', 'Physics', 'General Laboratory', 'Other'] },
+    }).lean();
+    const prefixes = Object.fromEntries(seeded.map((c: any) => [c.name, c.codePrefix]));
+    expect(prefixes).toMatchObject({
+      Biology: 'BA',
+      Chemistry: 'CA',
+      Physics: 'PA',
+      'General Laboratory': 'GL',
+      Other: 'OT',
+    });
   });
 });

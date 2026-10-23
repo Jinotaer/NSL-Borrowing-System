@@ -10,6 +10,7 @@ import { InventoryMovementModel } from '../models/InventoryMovement';
 import { AuditService } from './AuditService';
 import { BarcodeService } from './BarcodeService';
 import { BatchStatus, TxnStatus } from '../types/domain';
+import { groupStatus } from '../models/apparatusGroup';
 
 interface BorrowInput {
   borrower: {
@@ -21,23 +22,39 @@ interface BorrowInput {
     college: string;
     instructor?: string;
   };
-  // `itemId` is the catalog record and `unitId` the exact physical item -- staff
-  // scans a unit's barcode, so the unit is the thing being claimed. Each item
-  // becomes its own BorrowingTransaction; every transaction inherits the batch's
-  // staff-set expectedReturnAt.
+  // Equipment lines point at one unit. Apparatus lines point at the catalog and
+  // its one group, plus the number of pieces the student takes. Each line becomes
+  // one BorrowingTransaction; every transaction inherits the batch deadline.
   items: {
     itemKind: ItemKind;
     itemId: string;
     unitId: string;
+    quantity?: number;
     conditionBefore?: any;
     notes?: string;
   }[];
   expectedReturnAt: string;
 }
 
-// Prefer naming the exact unit that could not be claimed, so the counter says
-// "EQ-0007 is not available" rather than the whole catalog's code.
-function claimedLabel(catalog: any, unitId: string): string {
+function borrowedQuantity(value: unknown, itemKind: ItemKind): number {
+  const quantity = Number(value ?? 1);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 500) {
+    throw new ValidationError('Quantity must be a whole number from 1 to 500');
+  }
+  if (itemKind === 'EQUIPMENT' && quantity !== 1) {
+    throw new ValidationError('Equipment is borrowed one item at a time');
+  }
+  return quantity;
+}
+
+function claimedLabel(catalog: any, unitId: string, itemKind: ItemKind, quantity: number): string {
+  if (itemKind === 'APPARATUS') {
+    const group = catalog?.group;
+    if (group?.groupId === unitId) {
+      return `${group.code} (${group.quantities?.available ?? 0} available)`;
+    }
+    return catalog?.group?.code ?? catalog?.code ?? 'That item';
+  }
   const unit = (catalog?.units ?? []).find((u: any) => u.unitId === unitId);
   return unit?.code ?? catalog?.code ?? 'That item';
 }
@@ -59,10 +76,9 @@ export function deriveBatchStatus(statuses: TxnStatus[]): BatchStatus {
   return 'ACTIVE';
 }
 
-// Both registries are lendable, so the claim is dispatched on itemKind. The
-// whole borrow -- batch, every item transaction, every unit claim -- runs in one
-// MongoDB transaction: if it fails part-way, no item is left marked BORROWED
-// with no transaction recording it.
+// Both registries are lendable. Equipment claims one unit; apparatus claims a
+// quantity from one group. The whole borrow -- batch, every transaction, every
+// stock claim and movement -- runs in one MongoDB transaction.
 export const BorrowingService = {
   async create(input: BorrowInput, processedBy: string, workstation?: string) {
     if (!input.items?.length) throw new ValidationError('At least one item is required');
@@ -82,45 +98,67 @@ export const BorrowingService = {
         transactions = [];
         for (let index = 0; index < input.items.length; index += 1) {
           const req = input.items[index];
-          let claimed: any;
+          const quantity = borrowedQuantity(req.quantity, req.itemKind);
           let catalog: any;
+          let itemCode: string;
+          let movementDelta: number;
 
           if (req.itemKind === 'EQUIPMENT') {
+            if (quantity !== 1) {
+              throw new ValidationError('Equipment is borrowed one item at a time');
+            }
             catalog = await EquipmentRepository.findByEquipmentId(req.itemId, session);
             if (!catalog) throw new NotFoundError(ErrorCodes.EQUIPMENT_NOT_FOUND, `Equipment ${req.itemId} not found`);
             if (!catalog.active) throw new AppError(ErrorCodes.EQUIPMENT_UNAVAILABLE, `${catalog.code} is archived`, 409);
-            claimed = await EquipmentRepository.claimUnitAvailable(req.itemId, req.unitId, session);
+            const claimed = await EquipmentRepository.claimUnitAvailable(req.itemId, req.unitId, session);
             if (!claimed) {
               throw new AppError(
                 ErrorCodes.EQUIPMENT_UNAVAILABLE,
-                `${claimedLabel(catalog, req.unitId)} is not available`,
+                `${claimedLabel(catalog, req.unitId, 'EQUIPMENT', 1)} is not available`,
                 409,
               );
             }
+            if (claimed.unit.status === 'RETIRED') {
+              throw new AppError(ErrorCodes.BARCODE_RETIRED, `${claimed.unit.code} is retired`, 409);
+            }
+            itemCode = claimed.unit.code;
+            movementDelta = -1;
           } else {
             catalog = await ApparatusRepository.findByApparatusId(req.itemId, session);
             if (!catalog) throw new NotFoundError(ErrorCodes.EQUIPMENT_NOT_FOUND, `Apparatus ${req.itemId} not found`);
-            claimed = await ApparatusRepository.claimUnitAvailable(req.itemId, req.unitId, session);
-            if (!claimed) {
+            if (!catalog.group?.openingVerifiedAt) {
               throw new AppError(
                 ErrorCodes.EQUIPMENT_UNAVAILABLE,
-                `${claimedLabel(catalog, req.unitId)} is not available`,
+                `${catalog.group?.code ?? catalog.code} has not had its opening count verified`,
                 409,
               );
             }
-          }
-
-          if (claimed.unit.status === 'RETIRED') {
-            throw new AppError(ErrorCodes.BARCODE_RETIRED, `${claimed.unit.code} is retired`, 409);
+            const claimed = await ApparatusRepository.claimGroupAvailable(
+              req.itemId,
+              req.unitId,
+              quantity,
+              session,
+            );
+            if (!claimed) {
+              throw new AppError(
+                ErrorCodes.EQUIPMENT_UNAVAILABLE,
+                `${claimedLabel(catalog, req.unitId, 'APPARATUS', quantity)} does not have ${quantity} available`,
+                409,
+              );
+            }
+            itemCode = claimed.group.code;
+            movementDelta = -quantity;
           }
 
           const item = {
             itemKind: req.itemKind,
             itemId: req.itemId,
             unitId: req.unitId,
-            code: claimed.unit.code,
+            code: itemCode,
             catalogCode: catalog.code,
             name: catalog.name,
+            quantity,
+            returnedQuantity: 0,
             conditionBefore: req.conditionBefore || 'GOOD',
             notes: req.notes,
           };
@@ -132,7 +170,10 @@ export const BorrowingService = {
               itemId: req.itemId,
               unitId: req.unitId,
               type: 'BORROW',
-              quantityDelta: -1,
+              quantity,
+              quantityDelta: movementDelta,
+              fromBucket: 'available',
+              toBucket: 'borrowed',
               reason: 'Borrow',
               performedBy: processedBy,
               timestamp: borrowedAt,
@@ -154,7 +195,6 @@ export const BorrowingService = {
             session,
           );
           transactions.push(txn);
-
         }
 
         batch = await BorrowingRepository.createBatch(
@@ -168,7 +208,6 @@ export const BorrowingService = {
           },
           session,
         );
-
       });
 
       await AuditService.record({
@@ -217,8 +256,8 @@ export const BorrowingService = {
     };
   },
 
-  // Returns desk: scan the physical item, not the transaction. The barcode
-  // resolves the unit; the loan record supplies the TXN and borrower. A settled
+  // Returns desk: scan the item/group, not the transaction. The barcode resolves
+  // the unit/group; the loan record supplies the TXN and borrower. A settled
   // record is returned too, so an already-returned item is shown as history
   // rather than looking like an unknown barcode.
   async lookupReturnByCode(code: string) {
@@ -233,6 +272,12 @@ export const BorrowingService = {
             transactionId: latest.transactionId,
             status: latest.status,
             returnedAt: latest.returnedAt ?? null,
+            quantity: latest.item?.quantity ?? 1,
+            returnedQuantity: latest.item?.returnedQuantity ?? 0,
+            remainingQuantity: Math.max(
+              0,
+              (latest.item?.quantity ?? 1) - (latest.item?.returnedQuantity ?? 0),
+            ),
           }
         : null,
     };
@@ -247,7 +292,7 @@ export const BorrowingService = {
   getReturned() {
     return BorrowingRepository.findReturned();
   },
-  // Derived overdue check used by reports and UI badges. One item per txn.
+  // Derived overdue check used by reports and UI badges.
   isOverdue(txn: any, now = new Date()) {
     return txn?.status === 'ACTIVE' && new Date(txn.expectedReturnAt) < now;
   },

@@ -10,7 +10,7 @@ import { Button, Field, TextInput, Select } from '../../components/ui/controls';
 import { ErrorBanner, EmptyState } from '../../components/ui/states';
 import { BarcodeResultCard, BarcodeScanInput } from '../../components/barcode/BarcodeScan';
 import { TxnBadge } from '../../components/ui/Badge';
-import { canProcessReturn, isTransactionSettled } from '../../lib/borrowing';
+import { canProcessReturn, isTransactionSettled, outstandingUnits } from '../../lib/borrowing';
 import type { BarcodeLookup, BorrowingTransaction, Condition, ReturnLookup } from '../../types';
 
 // One item in, one item back: a transaction covers a single physical object, so
@@ -24,6 +24,7 @@ export function ReturnsPage() {
   const [scanMessage, setScanMessage] = useState('');
   const [focusSignal, setFocusSignal] = useState(0);
   const [conditionAfter, setConditionAfter] = useState<Condition>('GOOD');
+  const [returnQuantity, setReturnQuantity] = useState(1);
   const [note, setNote] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
@@ -55,7 +56,7 @@ export function ReturnsPage() {
     enabled: txnId.length > 0, retry: false,
   });
 
-  type ReturnPayload = { conditionAfter: Condition; note?: string; notes?: string };
+  type ReturnPayload = { quantity?: number; conditionAfter: Condition; note?: string; notes?: string };
 
   const save = useMutation({
     mutationFn: (body: ReturnPayload) => borrowingApi.returnItems(txnId, body),
@@ -87,6 +88,15 @@ export function ReturnsPage() {
   // show a form that can only fail validation on submit.
   const settled = isTransactionSettled(t);
   const returnable = canProcessReturn(t);
+  const remaining = outstandingUnits(t);
+  const isApparatus = t?.item.itemKind === 'APPARATUS';
+
+  // A fresh scan or a partial return changes how many pieces are still out. The
+  // quantity field follows the transaction, clamped to what remains.
+  useEffect(() => {
+    if (!t || !canProcessReturn(t)) return;
+    setReturnQuantity(Math.max(1, outstandingUnits(t)));
+  }, [t?.transactionId, t?.status, t?.item.quantity, t?.item.returnedQuantity]);
 
   const resetForm = () => {
     setDone(false);
@@ -147,8 +157,13 @@ export function ReturnsPage() {
       setError('Notes are required for damaged or missing items.');
       return;
     }
+    if (isApparatus && (returnQuantity < 1 || returnQuantity > remaining)) {
+      setError(`Enter a quantity from 1 to ${remaining}.`);
+      return;
+    }
     setError('');
     save.mutate({
+      ...(isApparatus ? { quantity: returnQuantity } : {}),
       conditionAfter,
       note: note.trim() || undefined,
       notes: notes.trim() || undefined,
@@ -157,7 +172,7 @@ export function ReturnsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Returns" subtitle="Return one item at a time" />
+      <PageHeader title="Returns" subtitle="Return equipment or counted apparatus stock" />
       {error && <div className="mb-3"><ErrorBanner message={error} /></div>}
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-3">
@@ -210,7 +225,10 @@ export function ReturnsPage() {
                     </p>
                   </div>
                   <span className="tnum text-xs text-slate-500">
-                    Condition before: <strong className="text-ink capitalize">{t.item.conditionBefore.toLowerCase()}</strong>
+                    {t.item.quantity > 1
+                      ? `${t.item.returnedQuantity} of ${t.item.quantity} returned`
+                      : `Condition before: ${t.item.conditionBefore.toLowerCase()}`}
+                    {t.item.quantity > 1 && remaining > 0 && ` · ${remaining} still out`}
                   </span>
                 </div>
               </div>
@@ -224,6 +242,44 @@ export function ReturnsPage() {
               ) : (
                 <>
                   <div className="mt-3 space-y-3">
+                    {isApparatus && (
+                      <Field
+                        label="Quantity returned"
+                        hint={`${remaining} of ${t.item.quantity} still out. Damaged or missing pieces leave available stock.`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => setReturnQuantity((n) => Math.max(1, n - 1))}
+                            disabled={returnQuantity <= 1}
+                            className="px-3"
+                          >
+                            −
+                          </Button>
+                          <TextInput
+                            type="number"
+                            min={1}
+                            max={remaining}
+                            value={returnQuantity}
+                            onChange={(e) =>
+                              setReturnQuantity(Math.max(1, Math.min(remaining, parseInt(e.target.value || '1', 10) || 1)))
+                            }
+                            className="tnum text-center"
+                            aria-label="Quantity returned"
+                          />
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => setReturnQuantity((n) => Math.min(remaining, n + 1))}
+                            disabled={returnQuantity >= remaining}
+                            className="px-3"
+                          >
+                            +
+                          </Button>
+                        </div>
+                      </Field>
+                    )}
                     <Field label="Condition after return">
                       <Select value={conditionAfter} onChange={(e) => setConditionAfter(e.target.value as Condition)}>
                         <option value="GOOD">Good</option>
@@ -241,19 +297,21 @@ export function ReturnsPage() {
                       <TextInput value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
                     </Field>
                   </div>
-                  <Button onClick={submit} disabled={save.isPending || done} className="mt-3 w-full">
-                    {save.isPending ? 'Recording return...' : 'Confirm return'}
+                  <Button onClick={submit} disabled={save.isPending || txn.isFetching} className="mt-3 w-full">
+                    {save.isPending ? 'Recording return...' : isApparatus && remaining > 0 ? `Return ${returnQuantity} of ${remaining}` : 'Confirm return'}
                   </Button>
                 </>
               )}
 
               {done && (
                 <div className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-900" role="status">
-                  Return recorded. <strong className="font-mono tnum">{t.transactionId}</strong> is settled.
+                  {remaining > 0
+                    ? <>Return recorded. <strong className="tnum">{remaining}</strong> piece(s) from <strong className="font-mono tnum">{t.transactionId}</strong> are still out.</>
+                    : <>Return recorded. <strong className="font-mono tnum">{t.transactionId}</strong> is settled.</>}
                 </div>
               )}
 
-              {(settled || done) && (
+              {(settled || (done && remaining === 0)) && (
                 <Button variant="secondary" onClick={nextItem} className="mt-3 w-full">
                   Scan next item
                 </Button>

@@ -3,6 +3,13 @@ import { BorrowBatchModel } from '../models/BorrowBatch';
 import { EquipmentModel } from '../models/Equipment';
 import { ApparatusModel } from '../models/Apparatus';
 import { ConditionLogModel } from '../models/ConditionLog';
+import { InventoryMovementModel } from '../models/InventoryMovement';
+import {
+  emptyQuantities,
+  groupStatus,
+  QuantityBuckets,
+  totalQuantity,
+} from '../models/apparatusGroup';
 import ExcelJS from 'exceljs';
 import fs from 'fs';
 import path from 'path';
@@ -21,7 +28,21 @@ export const ReportService = {
         { $group: { _id: null, total: { $sum: '$total' } } },
       ]),
       ApparatusModel.aggregate<{ total: number }>([
-        { $project: { total: { $size: { $ifNull: ['$units', []] } } } },
+        {
+          $project: {
+            total: {
+              $add: [
+                { $ifNull: ['$group.quantities.pending', 0] },
+                { $ifNull: ['$group.quantities.available', 0] },
+                { $ifNull: ['$group.quantities.borrowed', 0] },
+                { $ifNull: ['$group.quantities.damaged', 0] },
+                { $ifNull: ['$group.quantities.maintenance', 0] },
+                { $ifNull: ['$group.quantities.missing', 0] },
+                { $ifNull: ['$group.quantities.retired', 0] },
+              ],
+            },
+          },
+        },
         { $group: { _id: null, total: { $sum: '$total' } } },
       ]),
       BorrowingTransactionModel.countDocuments({ status: 'ACTIVE' }),
@@ -49,7 +70,7 @@ export const ReportService = {
         $group: {
           _id: { itemKind: '$item.itemKind', itemId: '$item.itemId' },
           timesBorrowed: { $sum: 1 },
-          totalQty: { $sum: 1 },
+          totalQty: { $sum: { $ifNull: ['$item.quantity', 1] } },
         },
       },
       { $sort: { timesBorrowed: -1 } },
@@ -153,7 +174,7 @@ export const ReportService = {
 
     const [equipmentList, apparatusList] = await Promise.all([
       kind === 'APPARATUS' ? [] : EquipmentModel.find(eqQuery).select('equipmentId code name units active').lean(),
-      kind === 'EQUIPMENT' ? [] : ApparatusModel.find(apQuery).select('apparatusId code name units').lean(),
+      kind === 'EQUIPMENT' ? [] : ApparatusModel.find(apQuery).select('apparatusId code name category group').lean(),
     ]);
 
     // 2. Fetch all transactions for this year to populate month-by-month counts
@@ -194,25 +215,28 @@ export const ReportService = {
     const bumpStats = (stat: ItemStats, t: any) => {
       const tDate = new Date(t.borrowedAt);
       const tMonth = tDate.getMonth() + 1; // 1..12
-      stat.totalYearBorrows += 1;
-      stat.monthlyCounts[tMonth - 1] += 1;
+      // Apparatus transactions carry a quantity; equipment is always one piece.
+      const quantity = t.item?.quantity ?? 1;
+      stat.totalYearBorrows += quantity;
+      stat.monthlyCounts[tMonth - 1] += quantity;
 
       // In selected period?
       if (month && tMonth !== month) return;
 
-      stat.timesBorrowedInPeriod += 1;
+      stat.timesBorrowedInPeriod += quantity;
       const day = tDate.getDate();
       // 7-day blocks: Days 1-7 (W1), 8-14 (W2), 15-21 (W3), 22-28 (W4), 29+ (W5)
       const weekIdx = day <= 7 ? 0 : day <= 14 ? 1 : day <= 21 ? 2 : day <= 28 ? 3 : 4;
-      stat.weeklyCounts[weekIdx] += 1;
+      stat.weeklyCounts[weekIdx] += quantity;
 
+      const returnedQuantity = t.item?.returnedQuantity ?? (t.status === 'COMPLETED' ? quantity : 0);
       if (t.status === 'ACTIVE') {
-        stat.activeCount += 1;
+        stat.activeCount += Math.max(0, quantity - returnedQuantity);
         if (new Date(t.expectedReturnAt) < now) {
-          stat.overdueCount += 1;
+          stat.overdueCount += Math.max(0, quantity - returnedQuantity);
         }
       } else if (t.status === 'COMPLETED') {
-        stat.returnedCount += 1;
+        stat.returnedCount += returnedQuantity;
       }
     };
 
@@ -310,12 +334,25 @@ export const ReportService = {
     for (const a of apparatusList as any[]) {
       const key = `APPARATUS:${a.apparatusId}`;
       const stat = statsMap.get(key) || emptyStats();
+      const group = a.group;
+      const groupQuantities = group?.quantities ?? emptyQuantities();
+      const groupRow: UnitUsage = {
+        unitId: group?.groupId ?? a.apparatusId,
+        code: group?.code ?? a.code,
+        status: groupStatus(groupQuantities),
+        condition: (groupQuantities.damaged ?? 0) > 0 ? 'DAMAGED' : 'GOOD',
+        timesBorrowed: stat.timesBorrowedInPeriod,
+        activeCount: stat.activeCount,
+        returnedCount: stat.returnedCount,
+        overdueCount: stat.overdueCount,
+        weeklyCounts: stat.weeklyCounts,
+      };
       allItems.push({
         itemKind: 'APPARATUS',
         itemId: a.apparatusId,
-        code: a.code,
+        code: group?.code ?? a.code,
         name: a.name,
-        totalUnits: a.units?.length || 0,
+        totalUnits: totalQuantity(groupQuantities),
         timesBorrowed: stat.timesBorrowedInPeriod,
         activeCount: stat.activeCount,
         returnedCount: stat.returnedCount,
@@ -323,7 +360,7 @@ export const ReportService = {
         monthlyCounts: stat.monthlyCounts,
         weeklyCounts: stat.weeklyCounts,
         totalYearBorrows: stat.totalYearBorrows,
-        ...(params.includeUnits ? { units: unitRows('APPARATUS', a.units) } : {}),
+        ...(params.includeUnits ? { units: [groupRow] } : {}),
       });
     }
 
@@ -357,6 +394,161 @@ export const ReportService = {
       returnedLoans: returnedInPeriod,
       overdueLoans: overdueInPeriod,
       items: filtered,
+    };
+  },
+  /**
+   * Semester quantities for apparatus groups. Start and end balances are
+   * replayed from the movement ledger, not copied from today's count, so a
+   * report for a past range still shows the real opening and closing stock.
+   */
+  async semesterItemSummary(params: {
+    start?: string;
+    end?: string;
+    search?: string;
+  }) {
+    const now = new Date();
+    const start = params.start ? new Date(params.start) : new Date(now.getFullYear(), 0, 1);
+    const end = params.end ? new Date(params.end) : now;
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      throw new Error('Semester start and end must be valid dates');
+    }
+    if (end < start) throw new Error('Semester end must be after the start');
+    // A date-only end means the whole day.
+    if (params.end && /^\d{4}-\d{2}-\d{2}$/.test(params.end)) {
+      end.setHours(23, 59, 59, 999);
+    }
+
+    const search = params.search?.trim().toLowerCase();
+    const catalogs = await ApparatusModel.find({})
+      .select('apparatusId code name category group')
+      .lean();
+
+    const ids = (catalogs as any[]).map((c) => c.apparatusId);
+    const movements = await InventoryMovementModel.find({
+      itemKind: 'APPARATUS',
+      itemId: { $in: ids },
+      timestamp: { $lte: end },
+    })
+      .select('itemId unitId type quantity quantityDelta fromBucket toBucket timestamp')
+      .sort({ timestamp: 1 })
+      .lean();
+
+    const byItem = new Map<string, any[]>();
+    for (const movement of movements as any[]) {
+      const list = byItem.get(movement.itemId) ?? [];
+      list.push(movement);
+      byItem.set(movement.itemId, list);
+    }
+
+    const bucketsAt = (list: any[], cutoff: Date, inclusive: boolean): QuantityBuckets => {
+      const buckets = emptyQuantities();
+      for (const movement of list) {
+        const at = new Date(movement.timestamp);
+        if (at > cutoff || (!inclusive && at.getTime() === cutoff.getTime())) break;
+        const quantity = movement.quantity ?? 1;
+        if (movement.fromBucket) {
+          buckets[movement.fromBucket as keyof QuantityBuckets] = Math.max(
+            0,
+            buckets[movement.fromBucket as keyof QuantityBuckets] - quantity,
+          );
+        }
+        if (movement.toBucket) {
+          buckets[movement.toBucket as keyof QuantityBuckets] += quantity;
+        }
+        if (!movement.fromBucket && !movement.toBucket) {
+          // Legacy movements stored only the delta.
+          if (movement.type === 'BORROW') {
+            buckets.available = Math.max(0, buckets.available - quantity);
+            buckets.borrowed += quantity;
+          } else if (movement.type === 'RETURN') {
+            buckets.borrowed = Math.max(0, buckets.borrowed - quantity);
+            buckets.available += quantity;
+          } else if (movement.type === 'DAMAGED') {
+            buckets.borrowed = Math.max(0, buckets.borrowed - quantity);
+            buckets.damaged += quantity;
+          } else if (movement.type === 'LOST') {
+            buckets.borrowed = Math.max(0, buckets.borrowed - quantity);
+            buckets.missing += quantity;
+          } else if ((movement.quantityDelta ?? 0) > 0) {
+            buckets.available += movement.quantityDelta;
+          }
+        }
+      }
+      return buckets;
+    };
+
+    const periodLabels = ['Weeks 1-7', 'Weeks 8-14', 'Weeks 15-21', 'Weeks 22-28', 'Weeks 29-end'];
+    const rows = (catalogs as any[])
+      .map((catalog) => {
+        const list = byItem.get(catalog.apparatusId) ?? [];
+        const startBuckets = bucketsAt(list, start, false);
+        const endBuckets = bucketsAt(list, end, true);
+        const borrowedPeriods = [0, 0, 0, 0, 0];
+        let borrowed = 0;
+        let returned = 0;
+        let damaged = 0;
+        let missing = 0;
+        for (const movement of list) {
+          const at = new Date(movement.timestamp);
+          if (at < start || at > end) continue;
+          const quantity = movement.quantity ?? 1;
+          const dayIndex = Math.min(4, Math.floor((at.getTime() - start.getTime()) / 86_400_000 / 7));
+          if (movement.type === 'BORROW') {
+            borrowed += quantity;
+            borrowedPeriods[Math.max(0, dayIndex)] += quantity;
+          } else if (movement.type === 'RETURN') {
+            returned += quantity;
+          } else if (movement.type === 'DAMAGED') {
+            damaged += quantity;
+          } else if (movement.type === 'LOST') {
+            missing += quantity;
+          }
+        }
+
+        const current = catalog.group?.quantities ?? emptyQuantities();
+        return {
+          itemKind: 'APPARATUS' as const,
+          itemId: catalog.apparatusId,
+          unitId: catalog.group?.groupId ?? catalog.apparatusId,
+          code: catalog.group?.code ?? catalog.code,
+          catalogCode: catalog.code,
+          name: catalog.name,
+          category: catalog.category,
+          startQuantity: totalQuantity(startBuckets),
+          endQuantity: totalQuantity(endBuckets),
+          startAvailable: startBuckets.available,
+          endAvailable: endBuckets.available,
+          currentQuantity: totalQuantity(current),
+          borrowedQuantity: borrowed,
+          returnedQuantity: returned,
+          damagedQuantity: damaged,
+          missingQuantity: missing,
+          periodCounts: borrowedPeriods,
+          status: groupStatus(current),
+        };
+      })
+      .filter(
+        (row) =>
+          !search ||
+          row.name.toLowerCase().includes(search) ||
+          row.code.toLowerCase().includes(search) ||
+          row.catalogCode.toLowerCase().includes(search) ||
+          row.category.toLowerCase().includes(search),
+      )
+      .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+
+    return {
+      start: start.toISOString(),
+      end: end.toISOString(),
+      periodLabels,
+      totalGroups: rows.length,
+      totalStart: rows.reduce((sum, row) => sum + row.startQuantity, 0),
+      totalEnd: rows.reduce((sum, row) => sum + row.endQuantity, 0),
+      totalBorrowed: rows.reduce((sum, row) => sum + row.borrowedQuantity, 0),
+      totalReturned: rows.reduce((sum, row) => sum + row.returnedQuantity, 0),
+      totalDamaged: rows.reduce((sum, row) => sum + row.damagedQuantity, 0),
+      totalMissing: rows.reduce((sum, row) => sum + row.missingQuantity, 0),
+      items: rows,
     };
   },
   async monthlyItemSummaryExcel(params: {

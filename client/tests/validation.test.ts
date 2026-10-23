@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, test, expect } from 'vitest';
-import { borrowerSchema, cartItemSchema, updateStaffSchema, equipmentSchema, editItemSchema, returnItemSchema } from '../src/schemas';
+import { borrowerSchema, cartItemSchema, updateStaffSchema, equipmentSchema, editItemSchema, returnItemSchema, apparatusSchema, addUnitsSchema } from '../src/schemas';
 import { friendlyError } from '../src/constants';
 import { toError } from '../src/services/api/client';
 
@@ -22,8 +22,18 @@ describe('borrower validation (UX mirror of backend)', () => {
       itemKind: 'EQUIPMENT', itemId: 'x', unitId: '', quantity: 1, conditionBefore: 'GOOD',
     }).success).toBe(false);
   });
-  test('a return body names only the condition of the item', () => {
+  test('accepts a counted apparatus line', () => {
+    expect(cartItemSchema.safeParse({
+      itemKind: 'APPARATUS', itemId: 'a1', unitId: 'g1', quantity: 12, conditionBefore: 'GOOD',
+    }).success).toBe(true);
+    expect(cartItemSchema.safeParse({
+      itemKind: 'APPARATUS', itemId: 'a1', unitId: 'g1', quantity: 0, conditionBefore: 'GOOD',
+    }).success).toBe(false);
+  });
+  test('a return body names the condition and can carry a partial quantity', () => {
     expect(returnItemSchema.safeParse({ conditionAfter: 'GOOD' }).success).toBe(true);
+    expect(returnItemSchema.safeParse({ conditionAfter: 'GOOD', quantity: 3 }).success).toBe(true);
+    expect(returnItemSchema.safeParse({ conditionAfter: 'GOOD', quantity: 0 }).success).toBe(false);
     expect(returnItemSchema.safeParse({ conditionAfter: 'SHREDDED' }).success).toBe(false);
   });
 });
@@ -47,6 +57,19 @@ describe('equipment registration validation', () => {
   });
   test('accepts a serialized equipment item', () => {
     expect(equipmentSchema.safeParse({ name: 'Microscope', serialNumber: 'SN-001' }).success).toBe(true);
+  });
+});
+
+describe('apparatus group validation', () => {
+  test('requires an opening count from 1 to 500', () => {
+    expect(apparatusSchema.safeParse({ name: 'Beaker', initialQuantity: 0 }).success).toBe(false);
+    expect(apparatusSchema.safeParse({ name: 'Beaker', initialQuantity: 501 }).success).toBe(false);
+    expect(apparatusSchema.safeParse({ name: 'Beaker', initialQuantity: 30 }).success).toBe(true);
+  });
+  test('adds a counted batch with a condition', () => {
+    expect(addUnitsSchema.safeParse({ count: 10, condition: 'FAIR' }).success).toBe(true);
+    expect(addUnitsSchema.safeParse({ count: 0 }).success).toBe(false);
+    expect(addUnitsSchema.safeParse({ count: 1, condition: 'SHREDDED' }).success).toBe(false);
   });
 });
 
@@ -89,6 +112,9 @@ describe('registry item edit validation', () => {
     }).success).toBe(true);
     expect(editItemSchema.safeParse({
       name: 'Beaker', registry: 'APPARATUS', categoryId: 'cat-glassware', otherCategoryPrefix: 'G',
+    }).success).toBe(true); // hidden stale value is not sent
+    expect(editItemSchema.safeParse({
+      name: 'Beaker', registry: 'APPARATUS', categoryId: 'OTHER', otherCategory: 'Glassware', otherCategoryPrefix: 'G',
     }).success).toBe(false);
     expect(editItemSchema.safeParse({
       name: 'Beaker', registry: 'APPARATUS', categoryId: 'OTHER', otherCategory: 'Glassware', otherCategoryPrefix: 'GW',

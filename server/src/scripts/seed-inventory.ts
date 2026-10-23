@@ -100,15 +100,15 @@ async function main() {
     entries: T[],
     describe: (entry: T) => string,
     create: (entry: T) => Promise<any>,
-    add: (catalog: any, count: number) => Promise<any[]>,
+    add: (catalog: any, count: number) => Promise<any>,
   ) => {
     console.log(`--- ${label} ---`);
     let items = 0;
     for (const entry of entries) {
       const catalog = await create(entry);
-      const units = await add(catalog, entry.units);
-      items += units.length;
-      console.log(`  ${catalog.code}  ${describe(entry)}  (${units.length} items)`);
+      await add(catalog, entry.units);
+      items += entry.units;
+      console.log(`  ${catalog.code}  ${describe(entry)}  (${entry.units} pieces)`);
     }
     return items;
   };
@@ -136,14 +136,27 @@ async function main() {
     'APPARATUS (containers and tools)',
     APPARATUS,
     (e) => `[${e.category}] ${e.name}`,
-    (e) =>
-      ApparatusService.create({ name: e.name, description: e.description, categoryId: resolveCategory(e) }, actorId),
-    (catalog, count) => ApparatusService.addUnits(catalog.apparatusId, { count }, actorId),
+    async (e) => {
+      const catalog = await ApparatusService.create(
+        {
+          name: e.name,
+          description: e.description,
+          categoryId: resolveCategory(e),
+          initialQuantity: e.units,
+        },
+        actorId,
+      );
+      // Seed stock is already counted; do not leave a fresh demo database with
+      // 18 groups stuck in pending verification.
+      await ApparatusService.verifyOpening(catalog.apparatusId, { condition: 'GOOD' }, actorId);
+      return catalog;
+    },
+    async (catalog) => catalog,
   );
 
   console.log(
     `\nDone: ${EQUIPMENT.length} equipment catalogs / ${eqItems} items (EQ-####), ` +
-    `${APPARATUS.length} apparatus catalogs / ${apItems} items (category prefix + ####).`,
+    `${APPARATUS.length} apparatus groups / ${apItems} pieces (one category-prefixed barcode per group).`,
   );
   console.log('Equipment serials are seeded as <catalog-code>-SN-### (e.g. EQG-0001-SN-001).');
   await mongoose.disconnect();

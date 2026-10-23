@@ -14,9 +14,8 @@ export type Condition = 'GOOD' | 'FAIR' | 'DAMAGED' | 'MISSING';
 export type TxnStatus = 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
 export type BatchStatus = 'ACTIVE' | 'PARTIALLY_RETURNED' | 'COMPLETED' | 'CANCELLED';
 /**
- * INDIVIDUAL mints one coded unit per physical piece. QUANTITY tracks a stock
- * balance and is not built yet, so the picker offers it disabled rather than
- * letting staff register stock the borrowing flow cannot express.
+ * Equipment is tracked INDIVIDUAL: one coded unit per physical piece. Apparatus
+ * is QUANTITY: one group/container with one barcode and a stock balance.
  */
 export type TrackingType = 'INDIVIDUAL' | 'QUANTITY';
 
@@ -28,7 +27,38 @@ export type ItemKind = 'EQUIPMENT' | 'APPARATUS';
  * EMPTY is the normal state right after registering a name, before any items
  * have been added to it.
  */
-export type CatalogStatus = UnitStatus | 'EMPTY';
+export type CatalogStatus = UnitStatus | 'EMPTY' | 'PENDING_VERIFICATION';
+
+export type QuantityBucket =
+  | 'pending'
+  | 'available'
+  | 'borrowed'
+  | 'damaged'
+  | 'maintenance'
+  | 'missing'
+  | 'retired';
+
+export type QuantityBuckets = Record<QuantityBucket, number>;
+
+/** The one embedded group that an apparatus catalog lends. */
+export interface ApparatusGroup {
+  groupId: string;
+  code: string;
+  quantities: QuantityBuckets;
+  openingVerifiedAt?: string;
+  openingVerifiedBy?: string;
+  semesterSnapshots: {
+    label: string;
+    startAt: string;
+    endAt: string;
+    startQuantity: number;
+    endQuantity: number;
+    capturedAt: string;
+  }[];
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 /** One physical item: the thing that carries a barcode label and gets borrowed. */
 export interface RegistryUnit {
@@ -67,8 +97,8 @@ export interface Equipment {
   active: boolean; archivedAt?: string; createdAt: string;
 }
 
-// Laboratory APPARATUS CATALOG — a named batch of containers and tools (beaker,
-// test tube, flask). Catalog code is APPG-####; item codes use the category
+// Laboratory APPARATUS CATALOG — containers and tools (beaker, test tube,
+// flask). Catalog code is APPG-####; the single group code uses the category
 // prefix (BA-0001, CA-0001). Peer of Equipment: it has no parent equipment.
 export interface Apparatus {
   apparatusId: string; code: string;
@@ -78,7 +108,8 @@ export interface Apparatus {
   category: string;
   trackingMethod: TrackingType;
   name: string; description?: string; notes?: string;
-  units: RegistryUnit[]; createdAt: string;
+  group: ApparatusGroup;
+  createdAt: string;
 }
 
 /** The controlled apparatus category vocabulary. Equipment has none. */
@@ -91,7 +122,8 @@ export interface ApparatusCategory {
   active: boolean;
 }
 
-// One row of the combined inventory list: one physical item with a printable barcode.
+// One row of the combined inventory list. Equipment rows are one physical item;
+// apparatus rows are one group with a quantity balance and one printable barcode.
 export interface InventoryItem {
   itemKind: ItemKind;
   itemId: string;
@@ -105,11 +137,19 @@ export interface InventoryItem {
   description?: string;
   notes?: string;
   serialNumber?: string;
-  status: UnitStatus;
+  status: CatalogStatus;
   condition: Condition;
   active: boolean;
   archivedAt?: string;
   createdAt: string;
+  quantity: number;
+  totalQuantity: number;
+  availableQuantity: number;
+  borrowedQuantity: number;
+  pendingQuantity?: number;
+  quantities: QuantityBuckets;
+  openingVerified?: boolean;
+  openingVerifiedAt?: string | null;
 }
 
 export interface Borrower {
@@ -118,10 +158,12 @@ export interface Borrower {
   college: string; instructor?: string;
 }
 
-/** One physical item on one transaction. Each borrow line becomes its own TXN. */
+/** One lendable line on one transaction. Apparatus lines carry a quantity. */
 export interface BorrowingItem {
   itemKind: ItemKind; itemId: string; unitId: string;
   code: string; catalogCode: string; name: string;
+  quantity: number;
+  returnedQuantity: number;
   conditionBefore: Condition; notes?: string;
 }
 
@@ -149,15 +191,20 @@ export interface BorrowBatch extends BorrowBatchRecord {
   transactions: BorrowingTransaction[];
 }
 
-// What a barcode scan resolves to: the catalog it belongs to, plus the exact unit.
+// What a barcode scan resolves to: the catalog plus the unit/group it identifies.
 interface ScannedCommon {
   unitId: string;
   code: string;
   catalogCode: string;
   name: string;
   serialNumber?: string;
-  status: UnitStatus;
+  status: CatalogStatus;
   condition: Condition;
+  quantity: number;
+  availableQuantity: number;
+  borrowedQuantity: number;
+  totalQuantity: number;
+  quantities: QuantityBuckets;
   availableUnits: number;
   totalUnits: number;
 }
@@ -169,6 +216,10 @@ export interface ScannedEquipment extends ScannedCommon {
 
 export interface ScannedApparatus extends ScannedCommon {
   apparatusId: string;
+  category?: string;
+  categoryId?: string;
+  pendingQuantity?: number;
+  openingVerified: boolean;
 }
 
 export interface BarcodeLookup {
@@ -186,6 +237,9 @@ export interface ReturnLookup {
     transactionId: string;
     status: TxnStatus;
     returnedAt: string | null;
+    quantity: number;
+    returnedQuantity: number;
+    remainingQuantity: number;
   } | null;
 }
 

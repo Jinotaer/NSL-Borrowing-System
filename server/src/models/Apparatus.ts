@@ -1,18 +1,23 @@
 import { Schema, model, Document } from 'mongoose';
-import { registryUnitSchema, RegistryUnit } from './registryUnit';
+import { apparatusGroupSchema, ApparatusGroup } from './apparatusGroup';
 import { TRACKING_TYPES, TrackingType } from '../types/domain';
 import { syncMetadataPlugin, SyncMetaFields } from '../sync/metadata';
 
+/**
+ * An apparatus catalog owns exactly ONE embedded group. The group is the thing
+ * staff label, scan and lend: a catalog of 30 beakers has one barcode
+ * (CA-0001) and a quantity balance, not 30 barcodes.
+ */
 export interface ApparatusDoc extends Document, SyncMetaFields {
-  apparatusId: string; 
-  code: string; 
+  apparatusId: string;
+  code: string;
   categoryId: string;
-  category: string; 
+  category: string;
   trackingMethod: TrackingType;
   name: string;
   description?: string;
   notes?: string;
-  units: RegistryUnit[];
+  group: ApparatusGroup;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -23,19 +28,16 @@ const apparatusSchema = new Schema<ApparatusDoc>(
     code: { type: String, required: true, unique: true, uppercase: true, trim: true },
     categoryId: { type: String, required: true, index: true },
     category: { type: String, required: true, trim: true, maxlength: 100 },
-    trackingMethod: { type: String, enum: TRACKING_TYPES, default: 'INDIVIDUAL', required: true },
+    trackingMethod: { type: String, enum: TRACKING_TYPES, default: 'QUANTITY', required: true },
     name: { type: String, required: true, trim: true },
     description: String,
     notes: String,
-    units: { type: [registryUnitSchema], default: [] },
+    group: { type: apparatusGroupSchema, required: true },
   },
   { timestamps: true },
 );
-apparatusSchema.index(
-  { 'units.code': 1 },
-  { unique: true, partialFilterExpression: { 'units.code': { $exists: true } } },
-);
-apparatusSchema.index({ 'units.unitId': 1 });
+apparatusSchema.index({ 'group.code': 1 }, { unique: true });
+apparatusSchema.index({ 'group.groupId': 1 }, { unique: true });
 apparatusSchema.index({ categoryId: 1, name: 1 });
 apparatusSchema.index({ name: 1 });
 

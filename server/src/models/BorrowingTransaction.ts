@@ -2,17 +2,20 @@ import { Schema, model, Document } from 'mongoose';
 import { BorrowerSnapshot, TxnStatus, Condition } from '../types/domain';
 import { syncMetadataPlugin, SyncMetaFields } from '../sync/metadata';
 
-// ONE transaction is ONE physical unit. Staff return it as a single action;
-// the borrow action that produced it is a BorrowBatch, which groups these.
-// `itemId` is the catalog record (equipmentId or apparatusId) so history groups
-// by what was borrowed; `unitId` identifies the exact item that is out.
+// One transaction is one lendable item. Equipment quantity is always 1; an
+// apparatus transaction carries the number of pieces taken from the group and
+// tracks how many have come back, so partial returns stay on the same TXN.
+// `itemId` is the catalog record (equipmentId or apparatusId); `unitId` is the
+// equipment unit or the apparatus groupId.
 export interface BorrowingItem {
   itemKind: 'EQUIPMENT' | 'APPARATUS';
-  itemId: string; // catalog record this unit belongs to
-  unitId: string; // the exact physical item
-  code: string; // snapshot of the UNIT code at borrow time (EQ-0001)
+  itemId: string; // catalog record this item belongs to
+  unitId: string; // equipment unitId, or apparatus groupId
+  code: string; // snapshot of the item/group code at borrow time
   catalogCode: string; // snapshot of the catalog code (EQG-0001), for the receipt
   name: string; // snapshot, so history survives later renames
+  quantity: number; // equipment is always 1; apparatus may be 1-500
+  returnedQuantity: number; // how many of `quantity` have been returned
   conditionBefore: Condition;
   notes?: string;
 }
@@ -41,6 +44,8 @@ const itemSchema = new Schema<BorrowingItem>(
     code: { type: String, required: true },
     catalogCode: { type: String, required: true },
     name: { type: String, required: true },
+    quantity: { type: Number, default: 1, min: 1 },
+    returnedQuantity: { type: Number, default: 0, min: 0 },
     conditionBefore: { type: String, enum: ['GOOD', 'FAIR', 'DAMAGED', 'MISSING'], default: 'GOOD' },
     notes: String,
   },

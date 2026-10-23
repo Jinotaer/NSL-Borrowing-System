@@ -17,6 +17,7 @@ export const CATALOG_STATUS_META: Record<CatalogStatus, { label: string; classes
     Object.entries(UNIT_STATUS_META).map(([k, v]) => [k, { label: v.label, classes: v.classes }]),
   ) as Record<UnitStatus, { label: string; classes: string }>,
   EMPTY: { label: 'No items yet', classes: 'bg-slate-100 text-slate-500' },
+  PENDING_VERIFICATION: { label: 'Awaiting count check', classes: 'bg-amber-100 text-amber-900' },
 };
 
 export const TXN_STATUS_META: Record<TxnStatus, { label: string; classes: string }> = {

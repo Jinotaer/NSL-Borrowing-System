@@ -4,7 +4,7 @@ import {
   borrowingApi, reportApi, auditApi, userApi, settingsApi, syncApi,
   type UpdateRegistryItemInput, type UpdateRegistryItemResult,
 } from '../services/api/endpoints';
-import type { ItemKind } from '../types';
+import type { Apparatus, ItemKind, RegistryUnit } from '../types';
 
 // TanStack Query owns ALL server state. Keys are invalidated by mutations,
 // refetched on window focus; never copied into Zustand.
@@ -26,6 +26,8 @@ export const qk = {
   reportSummary: ['reports', 'summary'] as const,
   mostBorrowed: ['reports', 'most-borrowed'] as const,
   monthlyReport: (params?: Record<string, any>) => ['reports', 'monthly-items', params] as const,
+  semesterReport: (params: { start: string; end: string; search?: string }) =>
+    ['reports', 'semester-items', params] as const,
   audit: ['audit'] as const,
   users: ['users'] as const,
   settings: ['settings'] as const,
@@ -70,10 +72,20 @@ export function useAddUnits() {
       serials?: (string | undefined)[];
       condition?: string;
       notes?: string;
-    }) =>
+    }): Promise<RegistryUnit[] | Apparatus> =>
       itemKind === 'EQUIPMENT'
         ? equipmentApi.addUnits(itemId, body)
         : apparatusApi.addUnits(itemId, body),
+    onSuccess: invalidate,
+  });
+}
+
+/** Confirm the opening count of a newly registered apparatus group. */
+export function useVerifyApparatusOpening() {
+  const invalidate = useInvalidateInventory();
+  return useMutation({
+    mutationFn: ({ id, condition }: { id: string; condition?: string }) =>
+      apparatusApi.verifyOpening(id, { condition }),
     onSuccess: invalidate,
   });
 }

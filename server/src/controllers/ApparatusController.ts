@@ -26,14 +26,24 @@ export const ApparatusController = {
     if (req.query.categoryId) filter.categoryId = String(req.query.categoryId).trim();
     // The name snapshot stays filterable so existing links and saved views work.
     if (req.query.category) filter.category = String(req.query.category).trim();
-    // A catalog has no status of its own — match on having a unit in that state.
-    if (req.query.status) filter.units = { $elemMatch: { status: String(req.query.status) } };
+    // The group balance is the status. The combined inventory view filters on
+    // the computed group status; this raw list supports the same common buckets.
+    if (req.query.status) {
+      const status = String(req.query.status);
+      if (status === 'PENDING_VERIFICATION') filter['group.quantities.pending'] = { $gt: 0 };
+      else if (status === 'AVAILABLE') filter['group.quantities.available'] = { $gt: 0 };
+      else if (status === 'BORROWED') filter['group.quantities.borrowed'] = { $gt: 0 };
+      else if (status === 'DAMAGED') filter['group.quantities.damaged'] = { $gt: 0 };
+      else if (status === 'MAINTENANCE') filter['group.quantities.maintenance'] = { $gt: 0 };
+      else if (status === 'LOST') filter['group.quantities.missing'] = { $gt: 0 };
+      else if (status === 'RETIRED') filter['group.quantities.retired'] = { $gt: 0 };
+    }
 
     const q = String(req.query.search || '').trim();
     if (q) {
       const rx = new RegExp(escapeRegex(q), 'i');
-      // Apparatus has no serial number: name, catalog code, or item code only.
-      filter.$or = [{ name: rx }, { code: rx }, { 'units.code': rx }];
+      // Apparatus has no serial number: name, catalog code, or group code.
+      filter.$or = [{ name: rx }, { code: rx }, { 'group.code': rx }];
     }
 
     const [items, total] = await Promise.all([
@@ -52,14 +62,17 @@ export const ApparatusController = {
         otherCategoryPrefix: req.body.otherCategoryPrefix,
         description: req.body.description,
         notes: req.body.notes,
+        initialQuantity: req.body.initialQuantity,
+        condition: req.body.condition,
       },
       req.user!.userId,
     );
-    created(res, ap, 'Apparatus catalog created');
+    created(res, ap, 'Apparatus group created');
   }),
 
   addUnits: asyncHandler(async (req: Request, res: Response) => {
-    const units = await ApparatusService.addUnits(
+    const count = Number(req.body.count);
+    const catalog = await ApparatusService.addUnits(
       req.params.id,
       {
         count: req.body.count,
@@ -68,7 +81,16 @@ export const ApparatusController = {
       },
       req.user!.userId,
     );
-    created(res, units, `${units.length} item(s) added`);
+    created(res, catalog, `${count} item(s) added to ${catalog.group.code}`);
+  }),
+
+  verifyOpening: asyncHandler(async (req: Request, res: Response) => {
+    const catalog = await ApparatusService.verifyOpening(
+      req.params.id,
+      { condition: req.body?.condition },
+      req.user!.userId,
+    );
+    ok(res, catalog, 'Opening count verified');
   }),
 
   getById: asyncHandler(async (req: Request, res: Response) => {

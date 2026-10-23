@@ -13,11 +13,12 @@ import { NewEquipmentDialog } from '../../components/registry/NewEquipmentDialog
 import { NewApparatusDialog } from '../../components/registry/NewApparatusDialog';
 import { AddUnitsDialog } from '../../components/registry/AddUnitsDialog';
 import { EditItemDialog } from '../../components/registry/EditItemDialog';
+import { VerifyOpeningDialog } from '../../components/registry/VerifyOpeningDialog';
 import {
   STATUS_OPTIONS, REGISTRY_META,
   type RegistryKind, type SortField, type SortOrder,
 } from '../../components/registry/types';
-import type { InventoryItem, RegistryUnit } from '../../types';
+import type { Apparatus, InventoryItem, RegistryUnit } from '../../types';
 
 const PAGE_SIZES = [10, 25, 50];
 
@@ -55,6 +56,7 @@ export function InventoryPage() {
     name: string;
   } | null>(null);
   const [editTarget, setEditTarget] = useState<InventoryItem | null>(null);
+  const [verifyTarget, setVerifyTarget] = useState<{ itemId: string; code: string; name: string; pendingQuantity: number } | null>(null);
 
   const statusMenuRef = useRef<HTMLDivElement>(null);
   const statusButtonRef = useRef<HTMLButtonElement>(null);
@@ -175,35 +177,60 @@ export function InventoryPage() {
     setPage(1);
   };
 
-  function afterCreate(
-    itemKind: RegistryKind,
-    r: { itemId: string; code: string; name: string; units: RegistryUnit[] },
-  ) {
+  function afterEquipmentCreate(r: { itemId: string; code: string; name: string; units: RegistryUnit[] }) {
     setAddKind(null);
     list.refetch();
     if (r.units.length === 0) {
-      // A catalog with no physical items has no row in this table, so there is
-      // nothing on screen to send staff back to. Go straight to step two while
-      // the catalog they just named is still in hand.
-      setAddUnitsTo({ itemKind, itemId: r.itemId, code: r.code, name: r.name });
+      setAddUnitsTo({ itemKind: 'EQUIPMENT', itemId: r.itemId, code: r.code, name: r.name });
       return;
     }
     push({
       kind: 'info',
-      title: 'Labels ready. Stock is available to borrow.',
+      title: 'Label ready. Stock is available to borrow.',
     });
     setLabels(r.units.map((u) => ({ code: u.code, name: r.name, serialNumber: u.serialNumber })));
   }
 
-  function afterAddUnits(units: RegistryUnit[], name: string) {
-    setAddUnitsTo(null);
+  function afterApparatusCreate(r: {
+    itemId: string;
+    code: string;
+    name: string;
+    groupCode: string;
+    initialQuantity: number;
+  }) {
+    setAddKind(null);
     list.refetch();
-    if (units.length === 0) return;
     push({
       kind: 'info',
-      title: 'Labels ready. Stock is available to borrow.',
+      title: `${r.groupCode} needs an opening count check.`,
+      body: 'Verify the physical count before this group can be borrowed.',
     });
-    setLabels(units.map((u) => ({ code: u.code, name, serialNumber: u.serialNumber })));
+    setVerifyTarget({
+      itemId: r.itemId,
+      code: r.groupCode,
+      name: r.name,
+      pendingQuantity: r.initialQuantity,
+    });
+  }
+
+  function afterAddUnits(result: RegistryUnit[] | Apparatus, target: { itemKind: RegistryKind; itemId: string; code: string; name: string }) {
+    setAddUnitsTo(null);
+    list.refetch();
+    if (Array.isArray(result)) {
+      if (result.length === 0) return;
+      push({ kind: 'info', title: 'Label ready. Stock is available to borrow.' });
+      setLabels(result.map((u) => ({ code: u.code, name: target.name, serialNumber: u.serialNumber })));
+      return;
+    }
+    const pending = result.group.quantities.pending;
+    if (pending > 0) {
+      setVerifyTarget({
+        itemId: result.apparatusId,
+        code: result.group.code,
+        name: result.name,
+        pendingQuantity: pending,
+      });
+    }
   }
 
   const filtered = activeFiltersCount > 0;
@@ -381,7 +408,7 @@ export function InventoryPage() {
         )}
 
         {list.isPending ? (
-          <div className="p-4"><TableSkeleton cols={7} rows={6} /></div>
+          <div className="p-4"><TableSkeleton cols={8} rows={6} /></div>
         ) : list.isError ? (
           <div className="p-4">
             <ErrorBanner message={`Cannot load ${meta.plural.toLowerCase()} from the local service.`} onRetry={() => list.refetch()} />
@@ -432,6 +459,14 @@ export function InventoryPage() {
               })
             }
             onEdit={setEditTarget}
+            onVerify={(row) =>
+              setVerifyTarget({
+                itemId: row.itemId,
+                code: row.code,
+                name: row.name,
+                pendingQuantity: row.pendingQuantity ?? 0,
+              })
+            }
           />
         )}
 
@@ -448,13 +483,13 @@ export function InventoryPage() {
       {addKind === 'EQUIPMENT' && (
         <NewEquipmentDialog
           onClose={() => setAddKind(null)}
-          onDone={(r) => afterCreate('EQUIPMENT', r)}
+          onDone={afterEquipmentCreate}
         />
       )}
       {addKind === 'APPARATUS' && (
         <NewApparatusDialog
           onClose={() => setAddKind(null)}
-          onDone={(r) => afterCreate('APPARATUS', r)}
+          onDone={afterApparatusCreate}
         />
       )}
 
@@ -465,7 +500,20 @@ export function InventoryPage() {
           code={addUnitsTo.code}
           name={addUnitsTo.name}
           onClose={() => setAddUnitsTo(null)}
-          onDone={(units) => afterAddUnits(units, addUnitsTo.name)}
+          onDone={(result) => afterAddUnits(result, addUnitsTo)}
+        />
+      )}
+
+      {verifyTarget && (
+        <VerifyOpeningDialog
+          target={verifyTarget}
+          onClose={() => setVerifyTarget(null)}
+          onDone={() => {
+            const done = verifyTarget;
+            setVerifyTarget(null);
+            list.refetch();
+            setLabels([{ code: done.code, name: done.name }]);
+          }}
         />
       )}
 

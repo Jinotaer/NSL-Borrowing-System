@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Trash2, Plus, Printer, Search, ScanLine, Check, X, User, Package, Calendar } from 'lucide-react';
+import { Trash2, Plus, Minus, Printer, Search, ScanLine, Check, X, User, Package, Calendar } from 'lucide-react';
 import { borrowerSchema, type BorrowerInput } from '../../schemas';
 import { borrowingApi, inventoryItemsApi, qk } from '../../features/queries';
 import { toError } from '../../services/api/client';
@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { EmptyState, TableSkeleton, ErrorBanner } from '../../components/ui/states';
 import { Pagination } from '../../components/ui/Pagination';
 import { StatusPill } from '../../components/registry/StatusPill';
+import { isLendable } from '../../components/registry/types';
 import { useBarcodeScannerFocus, useBarcodeSubmit, useGlobalScanFallback } from '../../hooks/useBarcodeScanner';
 import { BorrowingsTable } from '../../components/borrowing/BorrowingsTable';
 import { BorrowingsToolbar } from '../../components/borrowing/BorrowingsToolbar';
@@ -340,6 +341,7 @@ function BorrowWizard({ onClose }: { onClose: () => void }) {
                     unitId: i.unitId,
                     conditionBefore: i.conditionBefore,
                     notes: i.notes,
+                    quantity: i.quantity,
                   })),
                   expectedReturnAt: new Date(due).toISOString(),
                 });
@@ -356,7 +358,10 @@ function BorrowWizard({ onClose }: { onClose: () => void }) {
                       <span className="font-mono text-neutral-500 tnum">{t.item.code}</span>{' '}
                       <span className="font-medium text-neutral-900">{t.item.name}</span>
                     </span>
-                    <span className="shrink-0 font-mono font-semibold text-neutral-800 tnum">{t.transactionId}</span>
+                    <span className="shrink-0 font-mono font-semibold text-neutral-800 tnum">
+                      {t.item.quantity > 1 && <span className="mr-2 text-neutral-500">×{t.item.quantity}</span>}
+                      {t.transactionId}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -427,11 +432,12 @@ function BorrowerForm({ initial, onNext }: { initial: BorrowerInput | null; onNe
 function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
   const items = useTransactionStore((s) => s.items);
   const addItem = useTransactionStore((s) => s.addItem);
+  const setQuantity = useTransactionStore((s) => s.setQuantity);
   const removeItem = useTransactionStore((s) => s.removeItem);
   const [localErr, setLocalErr] = useState('');
   const [query, setQuery] = useState('');
   const [scanning, setScanning] = useState(false);
-  const [lastAdded, setLastAdded] = useState<{ code: string; name: string } | null>(null);
+  const [lastAdded, setLastAdded] = useState<{ code: string; name: string; quantity: number } | null>(null);
   const inputRef = useBarcodeScannerFocus<HTMLInputElement>();
 
   const catalog = useQuery({
@@ -439,9 +445,17 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
     queryFn: () => inventoryItemsApi.list({ limit: 25, ...(query ? { search: query } : {}) }),
   });
 
+  const unavailableReason = (row: InventoryItem) => {
+    if (row.itemKind === 'APPARATUS' && row.openingVerified === false) {
+      return 'its opening count has not been verified';
+    }
+    if ((row.availableQuantity ?? 0) <= 0) return 'it has no available units';
+    return `its status is ${row.status.toLowerCase().replace(/_/g, ' ')}`;
+  };
+
   const handleAddItem = (row: InventoryItem) => {
-    if (row.status !== 'AVAILABLE') {
-      setLocalErr(`${row.code} cannot be borrowed — its status is ${row.status.toLowerCase().replace(/^\w/, (c) => c.toUpperCase())}.`);
+    if (!isLendable(row)) {
+      setLocalErr(`${row.code} cannot be borrowed — ${unavailableReason(row)}.`);
       setLastAdded(null);
       return;
     }
@@ -453,14 +467,16 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
       code: row.code,
       name: row.name,
       quantity: 1,
+      maxQuantity: row.itemKind === 'APPARATUS' ? row.availableQuantity : 1,
       conditionBefore: row.condition === 'FAIR' ? 'FAIR' : 'GOOD',
     });
     if (!res.ok) {
       setLocalErr(res.reason ?? 'Could not add item.');
       setLastAdded(null);
     } else {
+      const line = useTransactionStore.getState().items.find((i) => i.key === cartKey(row.itemKind, row.itemId, row.unitId));
       setLocalErr('');
-      setLastAdded({ code: row.code, name: row.name });
+      setLastAdded({ code: row.code, name: row.name, quantity: line?.quantity ?? 1 });
     }
     inputRef.current?.focus();
   };
@@ -484,7 +500,9 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
       if (!r.borrowable) {
         const why = r.retired
           ? 'it is retired'
-          : `its status is ${item.status.toLowerCase().replace(/^\w/, (c) => c.toUpperCase())}`;
+          : (item.availableQuantity ?? 0) <= 0
+            ? 'it has no available units'
+            : `its status is ${item.status.toLowerCase().replace(/_/g, ' ')}`;
         setLocalErr(`${item.code} cannot be borrowed — ${why}.`);
         return;
       }
@@ -493,21 +511,24 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
         setLocalErr('That barcode is missing its inventory record.');
         return;
       }
+      const key = cartKey(r.kind, catalogId, item.unitId);
       const res = addItem({
-        key: cartKey(r.kind, catalogId, item.unitId),
+        key,
         itemKind: r.kind,
         itemId: catalogId,
         unitId: item.unitId,
         code: item.code,
         name: item.name,
         quantity: 1,
+        maxQuantity: r.kind === 'APPARATUS' ? item.availableQuantity : 1,
         conditionBefore: item.condition === 'FAIR' ? 'FAIR' : 'GOOD',
       });
       if (!res.ok) {
         setLocalErr(res.reason ?? 'Could not add item.');
       } else {
+        const line = useTransactionStore.getState().items.find((i) => i.key === key);
         setLocalErr('');
-        setLastAdded({ code: item.code, name: item.name });
+        setLastAdded({ code: item.code, name: item.name, quantity: line?.quantity ?? 1 });
         setQuery('');
       }
     } catch (e) {
@@ -599,7 +620,9 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
               aria-live="polite"
             >
               <Check className="h-4 w-4 shrink-0" />
-              <span>Added <strong className="font-mono">{lastAdded.code}</strong> — {lastAdded.name}</span>
+              <span>Added <strong className="font-mono">{lastAdded.code}</strong> — {lastAdded.name}
+                {lastAdded.quantity > 1 && <strong className="tnum"> ×{lastAdded.quantity}</strong>}
+              </span>
             </div>
           ) : null}
 
@@ -632,25 +655,27 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
                 </TableHeader>
                 <TableBody>
                   {catalog.data?.items.map((row) => {
-                    const isAdded = items.some((i) => i.unitId === row.unitId);
-                    const isAvailable = row.status === 'AVAILABLE';
+                    const key = cartKey(row.itemKind, row.itemId, row.unitId);
+                    const line = items.find((i) => i.key === key);
+                    const available = isLendable(row);
                     return (
-                      <TableRow key={`${row.itemKind}:${row.itemId}:${row.unitId}`}>
+                      <TableRow key={key}>
                         <TableCell>
                           <p className="font-semibold text-neutral-900">{row.name}</p>
                           <p className="font-mono text-xs text-neutral-500">
                             {row.code} · {row.itemKind}{row.serialNumber ? ` · SN: ${row.serialNumber}` : ''}
+                            {row.itemKind === 'APPARATUS' && ` · ${row.availableQuantity} available`}
                           </p>
                         </TableCell>
                         <TableCell>
                           <StatusPill status={row.status} />
                         </TableCell>
                         <TableCell className="text-right">
-                          {isAdded ? (
+                          {line ? (
                             <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200/60">
-                              <Check className="h-3 w-3" /> Added
+                              <Check className="h-3 w-3" /> Added{line.quantity > 1 ? ` ×${line.quantity}` : ''}
                             </span>
-                          ) : isAvailable ? (
+                          ) : available ? (
                             <button
                               type="button"
                               onClick={() => handleAddItem(row)}
@@ -659,8 +684,10 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
                               <Plus className="h-3.5 w-3.5" /> Add
                             </button>
                           ) : (
-                            <span className="text-xs text-neutral-400 capitalize">
-                              {row.status.toLowerCase().replace('_', ' ')}
+                            <span className="text-xs text-neutral-400">
+                              {row.itemKind === 'APPARATUS' && row.openingVerified === false
+                                ? 'Count not verified'
+                                : row.status.toLowerCase().replace(/_/g, ' ')}
                             </span>
                           )}
                         </TableCell>
@@ -717,7 +744,33 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
                         </span>
                       </TableCell>
                       <TableCell className="tnum font-mono text-xs text-neutral-600">{i.code}</TableCell>
-                      <TableCell className="tnum font-medium text-neutral-900 text-center text-xs sm:text-sm">{i.quantity}</TableCell>
+                      <TableCell className="tnum font-medium text-neutral-900 text-center text-xs sm:text-sm">
+                        {i.itemKind === 'EQUIPMENT' ? (
+                          i.quantity
+                        ) : (
+                          <span className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setQuantity(i.key, i.quantity - 1)}
+                              disabled={i.quantity <= 1}
+                              aria-label={`One fewer ${i.name}`}
+                              className="rounded border border-neutral-200 p-0.5 text-neutral-500 hover:bg-neutral-50 disabled:opacity-30"
+                            >
+                              <Minus className="h-3 w-3" />
+                            </button>
+                            <span className="w-6 text-center">{i.quantity}</span>
+                            <button
+                              type="button"
+                              onClick={() => setQuantity(i.key, i.quantity + 1)}
+                              disabled={i.quantity >= (i.maxQuantity ?? 500)}
+                              aria-label={`One more ${i.name}`}
+                              className="rounded border border-neutral-200 p-0.5 text-neutral-500 hover:bg-neutral-50 disabled:opacity-30"
+                            >
+                              <Plus className="h-3 w-3" />
+                            </button>
+                          </span>
+                        )}
+                      </TableCell>
                       <TableCell className="text-xs text-neutral-600">{i.conditionBefore === 'GOOD' ? 'Good' : 'Fair'}</TableCell>
                       <TableCell className="text-right">
                         <button
@@ -841,6 +894,7 @@ function ReviewStep({ borrower, due, setDue, busy, onBack, onConfirm }: {
               <TableRow>
                 <TableHead>Item</TableHead>
                 <TableHead>Code</TableHead>
+                <TableHead className="text-center">Qty</TableHead>
                 <TableHead>Condition</TableHead>
               </TableRow>
             </TableHeader>
@@ -852,6 +906,9 @@ function ReviewStep({ borrower, due, setDue, busy, onBack, onConfirm }: {
                   </TableCell>
                   <TableCell className="tnum font-mono text-xs text-neutral-600">
                     {i.code}
+                  </TableCell>
+                  <TableCell className="tnum text-xs text-neutral-700 text-center">
+                    {i.quantity}
                   </TableCell>
                   <TableCell className="text-xs text-neutral-600">
                     {i.conditionBefore === 'FAIR' ? 'Fair' : 'Good'}

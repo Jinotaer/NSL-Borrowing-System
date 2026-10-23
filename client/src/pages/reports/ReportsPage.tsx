@@ -11,6 +11,7 @@ import { Button } from '../../components/ui/controls';
 import { TableSkeleton, EmptyState } from '../../components/ui/states';
 import { Pagination } from '../../components/ui/Pagination';
 import { ExportSummaryDialog } from '../../components/reports/ExportSummaryDialog';
+import { SemesterReportCard } from '../../components/reports/SemesterReportCard';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -490,6 +491,8 @@ export function ReportsPage() {
           pageSizeOptions={[10, 25, 50]}
         />
       </div>
+
+      <SemesterReportCard />
 
       {exportModalOpen && (
         <ExportSummaryDialog

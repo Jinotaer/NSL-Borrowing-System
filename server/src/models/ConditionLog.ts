@@ -9,6 +9,7 @@ export interface ConditionLogDoc extends Document, SyncMetaFields {
   unitId: string;
   previousCondition?: Condition;
   newCondition: Condition;
+  quantity: number;
   notes?: string;
   recordedBy: string;
   timestamp: Date;
@@ -22,6 +23,7 @@ const schema = new Schema<ConditionLogDoc>(
     unitId: { type: String, required: true, index: true },
     previousCondition: String,
     newCondition: { type: String, enum: ['GOOD', 'FAIR', 'DAMAGED', 'MISSING'], required: true },
+    quantity: { type: Number, default: 1, min: 1 },
     notes: String,
     recordedBy: { type: String, required: true },
     timestamp: { type: Date, default: Date.now, index: true },

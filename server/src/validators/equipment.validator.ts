@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
-// Codes are never supplied by the client. A catalog gets EQG-#### / APPG-#### and
-// each of its units gets EQ-#### / <category-prefix>-####, all minted
-// server-side. The catalog fields hold the name. Equipment may also send `initialUnit` so the
-// catalog and its first item (with an optional serial) commit together; condition
-// otherwise belongs to a unit (see addUnits).
+// Codes are never supplied by the client. A catalog gets EQG-#### / APPG-####;
+// equipment units get EQ-#### and an apparatus group gets <category-prefix>-####.
+// Equipment may also send `initialUnit` so the catalog and its first item (with
+// an optional serial) commit together. Apparatus sends its opening count, which
+// becomes that one group's quantity balance.
 const catalogFields = {
   name: z.string().min(2).max(150),
   description: z.string().max(1000).optional(),
@@ -39,7 +39,11 @@ export const createApparatusSchema = z.object({
     // Optional two-letter prefix for a newly created custom category. The
     // service derives one when it is omitted.
     otherCategoryPrefix: z.string().trim().regex(/^[A-Za-z]{2}$/, 'Use two letters').optional(),
-    // No trackingMethod: apparatus is always INDIVIDUAL. The service ignores any
+    // The physical count at registration. It remains pending until staff verify
+    // the opening count; the single group barcode is minted immediately.
+    initialQuantity: z.number().int().min(1).max(500).optional(),
+    condition: z.enum(['GOOD', 'FAIR', 'DAMAGED', 'MISSING']).optional(),
+    // No trackingMethod: apparatus is always QUANTITY. The service ignores any
     // value that still arrives on the raw body.
   }).refine((b) => b.categoryId !== 'OTHER' || Boolean(b.otherCategory?.trim()), {
     message: 'Name the category you are adding',
@@ -57,9 +61,9 @@ export const createApparatusCategorySchema = z.object({
 });
 
 // Staff adding stock to an existing catalog. Equipment accepts an optional serial
-// per item; apparatus ignores `serials`. The array is positional — index 0 belongs
-// to the first unit minted, and so on — so one field carries a batch without a
-// nested array of objects.
+// per item; apparatus adds a count to its existing group and mints no new
+// barcode, so `serials` is ignored. The array is positional — index 0 belongs to
+// the first unit minted, and so on.
 export const addUnitsSchema = z.object({
   params: z.object({ id: z.string().min(1) }),
   body: z.object({
@@ -68,6 +72,15 @@ export const addUnitsSchema = z.object({
     condition: z.enum(['GOOD', 'FAIR', 'DAMAGED', 'MISSING']).optional(),
     notes: z.string().max(500).optional(),
   }),
+});
+
+// Confirm the physical count entered at registration. It moves pending stock
+// into available (or damaged/missing) and makes the group lendable.
+export const verifyOpeningSchema = z.object({
+  params: z.object({ id: z.string().min(1) }),
+  body: z.object({
+    condition: z.enum(['GOOD', 'FAIR', 'DAMAGED', 'MISSING']).optional(),
+  }).optional(),
 });
 
 const registryKind = z.enum(['EQUIPMENT', 'APPARATUS']);

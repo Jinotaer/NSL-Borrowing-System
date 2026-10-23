@@ -45,14 +45,13 @@ export const borrowerSchema = z.object({
 });
 export type BorrowerInput = z.infer<typeof borrowerSchema>;
 
-// A cart line is one physical unit: `itemId` is the catalog it belongs to and
-// `unitId` the exact item scanned. quantity stays 1 — batches are created at
-// registration time, not borrowed as a number.
+// A cart line points at one equipment unit or one apparatus group. Equipment is
+// always quantity 1; an apparatus group can carry several pieces in one line.
 export const cartItemSchema = z.object({
   itemKind: z.enum(['EQUIPMENT', 'APPARATUS']),
   itemId: z.string().min(1),
   unitId: z.string().min(1),
-  quantity: z.number().int().min(1),
+  quantity: z.number().int().min(1).max(500),
   conditionBefore: z.enum(['GOOD', 'FAIR']),
   notes: z.string().max(500).optional(),
 });
@@ -63,9 +62,10 @@ export const borrowingSchema = z.object({
   expectedReturnAt: z.string().min(1, 'Expected return date is required'),
 });
 
-// A return names only what happened to the item: the transaction already
-// identifies the single physical object being handed back.
+// A return can hand back part of an apparatus group. Omitting quantity means
+// "the rest"; equipment remains one piece at a time and is checked server-side.
 export const returnItemSchema = z.object({
+  quantity: z.number().int().min(1).max(500).optional(),
   conditionAfter: z.enum(['GOOD', 'FAIR', 'DAMAGED', 'MISSING']),
   note: z.string().max(500).optional(),
   notes: z.string().max(1000).optional(),
@@ -99,12 +99,10 @@ export const editItemSchema = z.object({
   serialNumber: z.string().trim().max(100, 'Maximum 100 characters').optional(),
   categoryId: z.string().trim().optional(),
   otherCategory: z.string().trim().max(100, 'Maximum 100 characters').optional(),
-  // Empty is allowed: the field is hidden unless the target category is OTHER.
-  otherCategoryPrefix: z
-    .string()
-    .trim()
-    .optional()
-    .refine((v) => !v || /^[A-Za-z]{2}$/.test(v), 'Use two letters'),
+  // Empty is allowed, and the field is hidden unless the target category is
+  // OTHER. Validate it only in that branch so a stale value cannot block a
+  // same-registry edit after switching back to an existing category.
+  otherCategoryPrefix: z.string().trim().optional(),
 }).superRefine((v, ctx) => {
   if (v.registry === 'APPARATUS' && !v.categoryId?.trim()) {
     ctx.addIssue({
@@ -120,20 +118,36 @@ export const editItemSchema = z.object({
       message: 'Name the category you are adding',
     });
   }
+  if (
+    v.registry === 'APPARATUS' &&
+    v.categoryId === 'OTHER' &&
+    v.otherCategoryPrefix &&
+    !/^[A-Za-z]{2}$/.test(v.otherCategoryPrefix)
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['otherCategoryPrefix'],
+      message: 'Use two letters',
+    });
+  }
 });
 export type EditItemInput = z.infer<typeof editItemSchema>;
 
-// Laboratory apparatus: containers and tools (APPG-#### → category prefix, e.g. BA-0001).
+// Laboratory apparatus: containers and tools (APPG-#### → category prefix, e.g.
+// BA-0001). Registration captures the opening count because one group barcode
+// covers the whole container; stock is pending until staff verify the count.
 export const apparatusSchema = z.object({
   ...catalogFields,
+  initialQuantity: z.number().int().min(1, 'Enter at least 1').max(500, 'Maximum 500 at a time'),
+  condition: z.enum(['GOOD', 'FAIR', 'DAMAGED', 'MISSING']).default('GOOD'),
   // categoryId is deliberately absent: the picker owns it, including the
   // "Other" sentinel that needs a companion text box. The server validates it.
 });
 
 /**
- * Adding stock to an existing catalog — "add 20 more micropipettes".
- * `serials` is positional: entry 0 belongs to the first item minted, and so on,
- * so one array carries a whole batch without a nested array of objects.
+ * Adding stock to an existing catalog — "add 20 more beakers". Equipment uses
+ * `serials` positionally (entry 0 belongs to the first item minted); apparatus
+ * adds the count to its existing group and mints no new barcode.
  */
 export const addUnitsSchema = z.object({
   count: z.number().int().min(1, 'Enter at least 1').max(500, 'Maximum 500 at a time'),

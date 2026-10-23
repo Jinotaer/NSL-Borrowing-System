@@ -59,6 +59,12 @@ export const ReportController = {
     const search = req.query.search ? String(req.query.search) : undefined;
     ok(res, await ReportService.monthlyItemSummary({ year, month, kind, search }));
   }),
+  semesterItems: asyncHandler(async (req: Request, res: Response) => {
+    const start = req.query.start ? String(req.query.start) : undefined;
+    const end = req.query.end ? String(req.query.end) : undefined;
+    const search = req.query.search ? String(req.query.search) : undefined;
+    ok(res, await ReportService.semesterItemSummary({ start, end, search }));
+  }),
   monthlyItemsExcel: asyncHandler(async (req: Request, res: Response) => {
     const year = req.query.year ? Number(req.query.year) : undefined;
     const month = req.query.month ? Number(req.query.month) : undefined;

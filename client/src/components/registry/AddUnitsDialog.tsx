@@ -10,15 +10,15 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
   DialogBody, DialogFooter, DialogClose,
 } from '../ui/dialog';
-import type { ItemKind, RegistryUnit } from '../../types';
+import type { Apparatus, ItemKind, RegistryUnit } from '../../types';
 import { REGISTRY_META } from './types';
 
 const MAX = 500;
 
 /**
  * "Add items" — stock added to an existing catalog. Equipment is registered one
- * serialized item at a time; apparatus is counted in a batch, and every unit in
- * that batch still gets its own category-prefixed barcode (BA-0001, CA-0001).
+ * serialized item at a time; apparatus adds a counted batch to its one existing
+ * group, so no new barcode is minted for restocking.
  */
 export function AddUnitsDialog({
   itemKind,
@@ -33,7 +33,7 @@ export function AddUnitsDialog({
   code: string;
   name: string;
   onClose: () => void;
-  onDone: (units: RegistryUnit[]) => void;
+  onDone: (result: RegistryUnit[] | Apparatus) => void;
 }) {
   const meta = REGISTRY_META[itemKind];
   const isEquipment = itemKind === 'EQUIPMENT';
@@ -62,20 +62,22 @@ export function AddUnitsDialog({
     }
     setError('');
     try {
-      const units = await addUnits.mutateAsync({
+      const result = await addUnits.mutateAsync({
         itemKind,
         itemId,
         count: isEquipment ? 1 : count,
         ...(isEquipment && trimmedSerial ? { serials: [trimmedSerial] } : {}),
         condition,
       });
+      const added = isEquipment ? 1 : count;
       push({
         kind: 'success',
         title: isEquipment
           ? `1 ${meta.label.toLowerCase()} item added.`
-          : `${units.length} ${meta.label.toLowerCase()} item(s) added.`,
+          : `${added} ${meta.label.toLowerCase()} item${added === 1 ? '' : 's'} added to ${code}.`,
+        body: isEquipment ? undefined : 'The group barcode stays the same; no new labels were minted.',
       });
-      onDone(units);
+      onDone(result);
     } catch (e) {
       const n = toError(e);
       setError(friendlyError(n.code, n.message));
@@ -93,8 +95,10 @@ export function AddUnitsDialog({
             <div>
               <DialogTitle>{isEquipment ? 'Add item' : 'Add items'}</DialogTitle>
               <DialogDescription>
-                {code} · {name}. {isEquipment ? 'This item gets its own' : 'Each item gets its own'}{' '}
-                {meta.itemPrefix}-#### barcode label.
+                {code} · {name}.{' '}
+                {isEquipment
+                  ? 'This item gets its own EQ-#### barcode label.'
+                  : 'The count is added to this group. The existing category-prefixed barcode stays the same.'}
               </DialogDescription>
             </div>
             <DialogClose onClose={onClose} />
@@ -165,7 +169,7 @@ export function AddUnitsDialog({
               <p className="rounded-lg border border-sky-100 bg-sky-50/60 p-2.5 text-xs text-neutral-600">
                 {isEquipment
                   ? 'The barcode label is ready to print straight after you confirm.'
-                  : 'Codes are assigned in order and printed on the label sheet straight after you confirm.'}
+                  : 'No new labels are needed. If the group is not yet verified, new stock waits for opening verification.'}
               </p>
             </div>
           </DialogBody>
