@@ -84,16 +84,18 @@ export function isLendable(row: {
 
 /**
  * The count that belongs to the status shown. `groupStatus()` rolls a group up
- * to its worst bucket, so a DAMAGED pill counts damaged pieces, a LOST pill
- * counts missing pieces, and pending stock is counted while it awaits
- * verification. Equipment rows are one physical item, so their count is 1 and
- * the status word already says it.
+ * to its worst bucket, so a BORROWED pill counts the pieces still out, a
+ * DAMAGED pill counts damaged pieces, a LOST pill counts missing pieces, and
+ * pending stock is counted while it awaits verification. Equipment rows are one
+ * physical item, so their count is 1 and the status word already says it.
  */
 export function statusCount(row: InventoryItem): number | undefined {
   if (row.itemKind !== 'APPARATUS') return undefined;
   switch (row.status) {
     case 'PENDING_VERIFICATION':
       return row.pendingQuantity ?? 0;
+    case 'BORROWED':
+      return row.quantities?.borrowed ?? row.borrowedQuantity ?? 0;
     case 'DAMAGED':
       return row.quantities?.damaged ?? 0;
     case 'LOST':
@@ -110,6 +112,8 @@ export function statusTitle(row: InventoryItem): string | undefined {
   if ((row.pendingQuantity ?? 0) > 0) parts.push(`${row.pendingQuantity} pending`);
   if ((row.quantities?.damaged ?? 0) > 0) parts.push(`${row.quantities.damaged} damaged`);
   if ((row.quantities?.missing ?? 0) > 0) parts.push(`${row.quantities.missing} missing`);
+  const borrowed = row.quantities?.borrowed ?? row.borrowedQuantity ?? 0;
+  if (borrowed > 0) parts.push(`${borrowed} borrowed`);
   return parts.length > 0 ? parts.join(' · ') : undefined;
 }
 
