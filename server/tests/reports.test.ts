@@ -419,6 +419,8 @@ describe('Semester item quantity report', () => {
 describe('Apparatus monthly borrowing frequency', () => {
   const apparatusId = newId();
   const groupId = newId();
+  const lateApparatusId = newId();
+  const lateGroupId = newId();
   const year = 2026;
   const month = 10;
 
@@ -449,6 +451,64 @@ describe('Apparatus monthly borrowing frequency', () => {
         updatedAt: new Date('2026-01-15T08:00:00.000Z'),
       },
     });
+
+    // Registered after the semester opened. Its complete ledger starts at
+    // INITIAL_STOCK, so replaying from zero used to report Start of Sem = 0.
+    await ApparatusModel.create({
+      apparatusId: lateApparatusId,
+      code: 'APPG-0301',
+      categoryId: 'cat-monthly-frequency',
+      category: 'Chemistry',
+      trackingMethod: 'QUANTITY',
+      name: 'Late Registered Beakers',
+      group: {
+        groupId: lateGroupId,
+        code: 'CA-0301',
+        quantities: {
+          pending: 0,
+          available: 4,
+          borrowed: 4,
+          damaged: 0,
+          maintenance: 0,
+          missing: 2,
+          retired: 0,
+        },
+        openingVerifiedAt: new Date('2026-02-05T09:05:00.000Z'),
+        openingVerifiedBy: 'REP-ADMIN',
+        semesterSnapshots: [],
+        createdAt: new Date('2026-02-05T09:00:00.000Z'),
+        updatedAt: new Date('2026-03-05T10:00:00.000Z'),
+      },
+    });
+
+    await InventoryMovementModel.create([
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: lateApparatusId, unitId: lateGroupId,
+        type: 'INITIAL_STOCK', quantity: 10, quantityDelta: 10,
+        toBucket: 'pending', reason: 'Opening count',
+        performedBy: 'REP-ADMIN', timestamp: new Date('2026-02-05T09:00:00.000Z'),
+      },
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: lateApparatusId, unitId: lateGroupId,
+        type: 'ADJUSTMENT', quantity: 10, quantityDelta: 0,
+        fromBucket: 'pending', toBucket: 'available', reason: 'Opening count verified',
+        performedBy: 'REP-ADMIN', timestamp: new Date('2026-02-05T09:05:00.000Z'),
+      },
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: lateApparatusId, unitId: lateGroupId,
+        type: 'BORROW', quantity: 4, quantityDelta: -4,
+        fromBucket: 'available', toBucket: 'borrowed', transactionId: 'TXN-LATE-1',
+        performedBy: 'REP-ADMIN', timestamp: new Date('2026-02-10T10:00:00.000Z'),
+      },
+      // After the custom range ends: Start/End must rewind this loss instead of
+      // letting it collapse the opening count back to zero.
+      {
+        movementId: newId(), itemKind: 'APPARATUS', itemId: lateApparatusId, unitId: lateGroupId,
+        type: 'LOST', quantity: 2, quantityDelta: -2,
+        fromBucket: 'available', toBucket: 'missing',
+        performedBy: 'REP-ADMIN', timestamp: new Date('2026-03-05T10:00:00.000Z'),
+      },
+    ]);
 
     await BorrowingTransactionModel.create([
       {
@@ -534,6 +594,21 @@ describe('Apparatus monthly borrowing frequency', () => {
     expect(item!.units![0].weeklyCounts).toEqual([1, 1, 0, 0, 0]);
   });
 
+  it('uses the opening count for an item registered after the semester start', async () => {
+    const data = await ReportService.semesterItemSummary({
+      start: '2026-02-01',
+      end: '2026-02-28',
+      search: 'Late Registered Beakers',
+    });
+
+    expect(data.totalGroups).toBe(1);
+    expect(data.items[0]).toMatchObject({
+      itemId: lateApparatusId,
+      startBookQuantity: 10,
+      endOfSem: 6,
+    });
+  });
+
   it('writes transaction counts and semester stock into the apparatus Excel rows', async () => {
     const buf = await ReportService.monthlyItemSummaryExcel({
       year,
@@ -583,9 +658,20 @@ describe('Apparatus monthly borrowing frequency', () => {
     const total = target!.getCell(8).value as any;
     expect(total.formula).toBe(`SUM(C${targetRowNumber}:G${targetRowNumber})`);
     expect(total.result).toBe(2);
-    expect(target!.getCell(9).value).toBe(0);
-    expect(target!.getCell(10).value).toBe(0);
+    // CA-0300 is a legacy group with no movement history. Its live balance is
+    // still the best opening balance available, so it must not read 0/0.
+    // Start = 92 available + 8 borrowed = 100; End = 100 - 8 still borrowed.
+    expect(target!.getCell(9).value).toBe(100);
+    expect(target!.getCell(10).value).toBe(92);
     expect(target!.getCell(11).value).toBeNull();
+
+    // CA-0301 was registered after the semester start with a complete ledger.
+    // Its opening count is the stock it was created with, not zero.
+    const lateTarget = findRow('CA-0301');
+    expect(lateTarget).not.toBeNull();
+    expect(lateTarget!.getCell(9).value).toBe(10);
+    expect(lateTarget!.getCell(10).value).toBe(6);
+    expect(lateTarget!.getCell(11).value).toBeNull();
 
     // CA-0100 comes from the semester describe above and has real opening and
     // closing movements, so the semester columns are not just blanks. End of

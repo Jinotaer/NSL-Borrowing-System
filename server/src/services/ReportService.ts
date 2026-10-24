@@ -691,8 +691,9 @@ export const ReportService = {
   },
   /**
    * Semester quantities for apparatus groups. Start and end balances are
-   * replayed from the movement ledger, not copied from today's count, so a
-   * report for a past range still shows the real opening and closing stock.
+   * replayed from the movement ledger so a past range shows the real opening
+   * and closing stock. Groups created before the movement ledger existed have
+   * no history to replay, so their live balance is used instead of reporting 0.
    */
   async semesterItemSummary(params: {
     /** Saved semester. Takes precedence over start/end. */
@@ -737,10 +738,12 @@ export const ReportService = {
       .lean();
 
     const ids = (catalogs as any[]).map((c) => c.apparatusId);
+    // Keep movements after a closed semester's end in the ledger read: the
+    // fallback rewinds today's live balance, so it must undo those changes too.
     const movements = await InventoryMovementModel.find({
       itemKind: 'APPARATUS',
       itemId: { $in: ids },
-      timestamp: { $lte: end },
+      timestamp: { $lte: now },
     })
       .select('itemId unitId type quantity quantityDelta fromBucket toBucket timestamp')
       .sort({ timestamp: 1 })
@@ -753,37 +756,98 @@ export const ReportService = {
       byItem.set(movement.itemId, list);
     }
 
+    const applyMovement = (buckets: QuantityBuckets, movement: any) => {
+      const quantity = movement.quantity ?? 1;
+      if (movement.fromBucket) {
+        buckets[movement.fromBucket as keyof QuantityBuckets] = Math.max(
+          0,
+          buckets[movement.fromBucket as keyof QuantityBuckets] - quantity,
+        );
+      }
+      if (movement.toBucket) {
+        buckets[movement.toBucket as keyof QuantityBuckets] += quantity;
+      }
+      if (!movement.fromBucket && !movement.toBucket) {
+        // Legacy movements stored only the delta.
+        if (movement.type === 'BORROW') {
+          buckets.available = Math.max(0, buckets.available - quantity);
+          buckets.borrowed += quantity;
+        } else if (movement.type === 'RETURN') {
+          buckets.borrowed = Math.max(0, buckets.borrowed - quantity);
+          buckets.available += quantity;
+        } else if (movement.type === 'DAMAGED') {
+          buckets.borrowed = Math.max(0, buckets.borrowed - quantity);
+          buckets.damaged += quantity;
+        } else if (movement.type === 'LOST') {
+          buckets.borrowed = Math.max(0, buckets.borrowed - quantity);
+          buckets.missing += quantity;
+        } else if ((movement.quantityDelta ?? 0) > 0) {
+          buckets.available += movement.quantityDelta;
+        }
+      }
+    };
+
     const bucketsAt = (list: any[], cutoff: Date, inclusive: boolean): QuantityBuckets => {
       const buckets = emptyQuantities();
       for (const movement of list) {
         const at = new Date(movement.timestamp);
         if (at > cutoff || (!inclusive && at.getTime() === cutoff.getTime())) break;
+        applyMovement(buckets, movement);
+      }
+      return buckets;
+    };
+
+    /** Replay every movement before `endIndex`; used for an item's first use. */
+    const bucketsThrough = (list: any[], endIndex: number): QuantityBuckets => {
+      const buckets = emptyQuantities();
+      for (let i = 0; i < endIndex; i += 1) applyMovement(buckets, list[i]);
+      return buckets;
+    };
+
+    /**
+     * Rewind the live balance to a cutoff by undoing movements after it. This
+     * is the fallback for legacy groups whose movement history starts after
+     * their stock did: a forward replay from zero would report an opening count
+     * of 0 even though the group already held stock.
+     */
+    const bucketsBefore = (
+      list: any[],
+      cutoff: Date,
+      inclusive: boolean,
+      current: QuantityBuckets,
+    ): QuantityBuckets => {
+      const buckets: QuantityBuckets = { ...current };
+      const add = (bucket: keyof QuantityBuckets, quantity: number) => {
+        buckets[bucket] += quantity;
+      };
+      const subtract = (bucket: keyof QuantityBuckets, quantity: number) => {
+        buckets[bucket] = Math.max(0, buckets[bucket] - quantity);
+      };
+
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        const movement = list[i];
+        const at = new Date(movement.timestamp);
+        if (at < cutoff) break;
+        if (at.getTime() === cutoff.getTime() && inclusive) continue;
         const quantity = movement.quantity ?? 1;
-        if (movement.fromBucket) {
-          buckets[movement.fromBucket as keyof QuantityBuckets] = Math.max(
-            0,
-            buckets[movement.fromBucket as keyof QuantityBuckets] - quantity,
-          );
-        }
-        if (movement.toBucket) {
-          buckets[movement.toBucket as keyof QuantityBuckets] += quantity;
-        }
+        if (movement.fromBucket) add(movement.fromBucket as keyof QuantityBuckets, quantity);
+        if (movement.toBucket) subtract(movement.toBucket as keyof QuantityBuckets, quantity);
         if (!movement.fromBucket && !movement.toBucket) {
           // Legacy movements stored only the delta.
           if (movement.type === 'BORROW') {
-            buckets.available = Math.max(0, buckets.available - quantity);
-            buckets.borrowed += quantity;
+            subtract('borrowed', quantity);
+            add('available', quantity);
           } else if (movement.type === 'RETURN') {
-            buckets.borrowed = Math.max(0, buckets.borrowed - quantity);
-            buckets.available += quantity;
+            subtract('available', quantity);
+            add('borrowed', quantity);
           } else if (movement.type === 'DAMAGED') {
-            buckets.borrowed = Math.max(0, buckets.borrowed - quantity);
-            buckets.damaged += quantity;
+            subtract('damaged', quantity);
+            add('borrowed', quantity);
           } else if (movement.type === 'LOST') {
-            buckets.borrowed = Math.max(0, buckets.borrowed - quantity);
-            buckets.missing += quantity;
-          } else if ((movement.quantityDelta ?? 0) > 0) {
-            buckets.available += movement.quantityDelta;
+            subtract('missing', quantity);
+            add('borrowed', quantity);
+          } else if ((movement.quantityDelta ?? 0) !== 0) {
+            subtract('available', movement.quantityDelta);
           }
         }
       }
@@ -794,8 +858,53 @@ export const ReportService = {
     const rows = (catalogs as any[])
       .map((catalog) => {
         const list = byItem.get(catalog.apparatusId) ?? [];
-        const startBuckets = bucketsAt(list, start, false);
-        const endBuckets = bucketsAt(list, end, true);
+        const current: QuantityBuckets = {
+          ...emptyQuantities(),
+          ...(catalog.group?.quantities ?? {}),
+        };
+        const forwardStart = bucketsAt(list, start, false);
+        const forwardEnd = bucketsAt(list, end, true);
+        // Legacy groups can hold stock without an INITIAL_STOCK movement. If
+        // the ledger's closing balance does not match the live group, rewind
+        // from the live balance so Start/End do not silently read zero.
+        const ledgerMatchesCurrent =
+          bookQuantity(forwardEnd) === bookQuantity(current);
+
+        const firstMovementAt = list.length ? new Date(list[0].timestamp) : null;
+        // A group registered after the semester opened still has an opening
+        // count: the stock it was created with. Use the state just before the
+        // first real use, not zero, so an item that is in inventory is never
+        // shown with no start-of-semester quantity. A group whose first
+        // movement lands after the semester ended did not exist in the period
+        // and must keep reporting zero.
+        const firstUseIndex = list.findIndex(
+          (movement) =>
+            movement.type === 'BORROW' ||
+            movement.type === 'RETURN' ||
+            movement.type === 'DAMAGED' ||
+            movement.type === 'LOST' ||
+            movement.type === 'RETIRED' ||
+            (movement.fromBucket && movement.fromBucket !== 'pending'),
+        );
+        const openingBuckets =
+          firstUseIndex >= 0 ? bucketsThrough(list, firstUseIndex) : current;
+        const registeredDuringSemester =
+          firstMovementAt !== null &&
+          firstMovementAt > start &&
+          firstMovementAt <= end;
+        const openedAfterStart =
+          registeredDuringSemester &&
+          bookQuantity(forwardStart) === 0 &&
+          bookQuantity(openingBuckets) > 0;
+
+        const startBuckets = openedAfterStart
+          ? openingBuckets
+          : ledgerMatchesCurrent
+            ? forwardStart
+            : bucketsBefore(list, start, false, current);
+        const endBuckets = ledgerMatchesCurrent
+          ? forwardEnd
+          : bucketsBefore(list, end, true, current);
         const borrowedPeriods = [0, 0, 0, 0, 0];
         let borrowed = 0;
         let returned = 0;
@@ -837,7 +946,6 @@ export const ReportService = {
           }
         }
 
-        const current = catalog.group?.quantities ?? emptyQuantities();
         const startBookQuantity = bookQuantity(startBuckets);
         const endDamaged = endBuckets.damaged;
         const endMissing = endBuckets.missing;
