@@ -843,8 +843,12 @@ export const ReportService = {
         const endMissing = endBuckets.missing;
         const endRetired = endBuckets.retired;
         const endBorrowed = endBuckets.borrowed;
+        // Rebuild from the ending book count so every removal reduces the
+        // balance. In the normal flow this equals start + added - deductions;
+        // it also catches a unit moved to the other registry, which leaves
+        // `available` without being an addition or one of the loss buckets.
         const endOfSem =
-          startBookQuantity + added - endDamaged - endMissing - endRetired - endBorrowed;
+          bookQuantity(endBuckets) - endDamaged - endMissing - endRetired - endBorrowed;
         return {
           itemKind: 'APPARATUS' as const,
           itemId: catalog.apparatusId,
@@ -1076,7 +1080,7 @@ function buildMonthlyWorksheet(
   },
 ) {
   const isApparatus = options.kind === 'APPARATUS';
-  const columnCount = isApparatus ? 16 : 9;
+  const columnCount = isApparatus ? 11 : 9;
   const remarksColumn = columnCount;
   const monthName = options.data.month ? MONTH_FULL_NAMES[options.data.month - 1] : '';
   const sheetTitle = options.data.month
@@ -1104,11 +1108,6 @@ function buildMonthlyWorksheet(
         { width: 10 },
         { width: 18 },
         { width: 13 },
-        { width: 10 },
-        { width: 10 },
-        { width: 10 },
-        { width: 10 },
-        { width: 14 },
         { width: 13 },
         { width: 24 },
       ]
@@ -1150,11 +1149,6 @@ function buildMonthlyWorksheet(
         'Week 5',
         'Total Monthly Usage',
         'Start of Sem',
-        'Added',
-        'Damaged',
-        'Missing',
-        'Retired',
-        'Still Borrowed',
         'End of Sem',
         'Remarks',
       ]
@@ -1233,13 +1227,8 @@ function buildMonthlyWorksheet(
 
     if (isApparatus) {
       dataRow.getCell(9).value = Number(stockRow?.startBookQuantity ?? 0);
-      dataRow.getCell(10).value = Number(stockRow?.addedQuantity ?? 0);
-      dataRow.getCell(11).value = Number(stockRow?.endDamaged ?? 0);
-      dataRow.getCell(12).value = Number(stockRow?.endMissing ?? 0);
-      dataRow.getCell(13).value = Number(stockRow?.endRetired ?? 0);
-      dataRow.getCell(14).value = Number(stockRow?.endBorrowed ?? 0);
-      dataRow.getCell(15).value = Number(stockRow?.endOfSem ?? 0);
-      for (let c = 9; c <= 15; c++) {
+      dataRow.getCell(10).value = Number(stockRow?.endOfSem ?? 0);
+      for (let c = 9; c <= 10; c++) {
         dataRow.getCell(c).alignment = { horizontal: 'center' };
       }
     }
@@ -1282,7 +1271,7 @@ function buildSemesterSummaryWorksheet(
   },
 ) {
   const monthCount = options.months.length;
-  const firstMonthColumn = 10;
+  const firstMonthColumn = 5;
   const totalColumn = firstMonthColumn + monthCount;
   const remarksColumn = totalColumn + 1;
   const columnCount = remarksColumn;
@@ -1302,11 +1291,6 @@ function buildSemesterSummaryWorksheet(
     { width: 16 },
     { width: 38 },
     { width: 13 },
-    { width: 10 },
-    { width: 10 },
-    { width: 10 },
-    { width: 10 },
-    { width: 14 },
     { width: 13 },
     ...options.months.map(() => ({ width: 12 })),
     { width: 18 },
@@ -1328,11 +1312,6 @@ function buildSemesterSummaryWorksheet(
       'Unit Code',
       'Item Descripton',
       'Start of Sem',
-      'Added',
-      'Damaged',
-      'Missing',
-      'Retired',
-      'Still Borrowed',
       'End of Sem',
       ...monthHeaders,
       'Semester Total Usage',
@@ -1358,12 +1337,7 @@ function buildSemesterSummaryWorksheet(
     dataRow.getCell(1).value = item.code;
     dataRow.getCell(2).value = item.name;
     dataRow.getCell(3).value = Number(item.startBookQuantity ?? 0);
-    dataRow.getCell(4).value = Number(item.addedQuantity ?? 0);
-    dataRow.getCell(5).value = Number(item.endDamaged ?? 0);
-    dataRow.getCell(6).value = Number(item.endMissing ?? 0);
-    dataRow.getCell(7).value = Number(item.endRetired ?? 0);
-    dataRow.getCell(8).value = Number(item.endBorrowed ?? 0);
-    dataRow.getCell(9).value = Number(item.endOfSem ?? 0);
+    dataRow.getCell(4).value = Number(item.endOfSem ?? 0);
 
     let total = 0;
     for (let i = 0; i < monthCount; i++) {

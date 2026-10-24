@@ -190,8 +190,26 @@ export const SemesterService = {
     return active;
   },
 
-  async create(input: SemesterInput, actorId: string): Promise<SemesterView> {
+  async create(
+    input: SemesterInput,
+    actorId: string,
+    actorRole: Role,
+  ): Promise<SemesterView> {
     const normalized = normalizeInput(input);
+    const now = new Date();
+
+    // Staff may open the calendar by creating the first active term, or add any
+    // future term. Backfilling a term that already started or ended is an
+    // administrative correction because it changes the gate retroactively.
+    if (actorRole !== 'ADMIN' && normalized.startDate <= now) {
+      const hasSemester = await SemesterModel.exists({});
+      if (hasSemester || normalized.endDate < now) {
+        throw new ForbiddenError(
+          'Only an ADMIN can add a semester that has already started. Staff may create the first active term or an upcoming term.',
+        );
+      }
+    }
+
     await ensureNoOverlap(normalized.startDate, normalized.endDate);
 
     const doc = await SemesterModel.create({

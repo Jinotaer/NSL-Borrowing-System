@@ -255,7 +255,7 @@ export function ExportSummaryDialog({
               {scope === 'SEMESTER' && (
                 <p className="rounded-lg bg-slate-50 p-2.5 text-[11px] leading-relaxed text-slate-600">
                   {kind === 'APPARATUS'
-                    ? `Adds a Semester Summary tab with Start of Sem, Added, Damaged, Missing, Retired, Still Borrowed and End of Sem, then ${monthCount} monthly tabs.`
+                    ? `Adds a Semester Summary tab with Start of Sem and End of Sem, then ${monthCount} monthly tabs.`
                     : `Exports ${monthCount} monthly tabs, one per month of this semester.`}
                 </p>
               )}
@@ -356,8 +356,8 @@ export function ExportSummaryDialog({
               </p>
               {kind === 'APPARATUS' && (
                 <p className="text-slate-500 text-[11px] leading-relaxed">
-                  Start of Sem, Added, Damaged, Missing, Retired, Still Borrowed and End of
-                  Sem use the semester's actual dates.
+                  Start of Sem and End of Sem use the semester's actual dates. Only
+                  the opening and closing balances are printed.
                 </p>
               )}
             </div>

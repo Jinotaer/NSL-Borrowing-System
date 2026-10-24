@@ -143,7 +143,11 @@ export const SemesterController = {
     ok(res, await SemesterService.current());
   }),
   create: asyncHandler(async (req: Request, res: Response) => {
-    created(res, await SemesterService.create(req.body, req.user!.userId), 'Semester created');
+    created(
+      res,
+      await SemesterService.create(req.body, req.user!.userId, req.user!.role),
+      'Semester created',
+    );
   }),
   update: asyncHandler(async (req: Request, res: Response) => {
     ok(

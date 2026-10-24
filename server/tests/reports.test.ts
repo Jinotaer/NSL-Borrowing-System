@@ -559,16 +559,11 @@ describe('Apparatus monthly borrowing frequency', () => {
     expect(headers.getCell(6).value).toBe('Week 4');
     expect(headers.getCell(7).value).toBe('Week 5');
     expect(headers.getCell(8).value).toBe('Total Monthly Usage');
-    // Semester stock sits immediately before Remarks. Start/End are the
-    // semester bookends; the middle columns explain how End was reached.
+    // Semester stock sits immediately before Remarks. Only the opening and
+    // closing balances are printed; the adjustments are folded into End.
     expect(headers.getCell(9).value).toBe('Start of Sem');
-    expect(headers.getCell(10).value).toBe('Added');
-    expect(headers.getCell(11).value).toBe('Damaged');
-    expect(headers.getCell(12).value).toBe('Missing');
-    expect(headers.getCell(13).value).toBe('Retired');
-    expect(headers.getCell(14).value).toBe('Still Borrowed');
-    expect(headers.getCell(15).value).toBe('End of Sem');
-    expect(headers.getCell(16).value).toBe('Remarks');
+    expect(headers.getCell(10).value).toBe('End of Sem');
+    expect(headers.getCell(11).value).toBe('Remarks');
 
     const findRow = (code: string) => {
       for (let rowNumber = 9; rowNumber <= ws.rowCount; rowNumber += 1) {
@@ -590,12 +585,7 @@ describe('Apparatus monthly borrowing frequency', () => {
     expect(total.result).toBe(2);
     expect(target!.getCell(9).value).toBe(0);
     expect(target!.getCell(10).value).toBe(0);
-    expect(target!.getCell(11).value).toBe(0);
-    expect(target!.getCell(12).value).toBe(0);
-    expect(target!.getCell(13).value).toBe(0);
-    expect(target!.getCell(14).value).toBe(0);
-    expect(target!.getCell(15).value).toBe(0);
-    expect(target!.getCell(16).value).toBeNull();
+    expect(target!.getCell(11).value).toBeNull();
 
     // CA-0100 comes from the semester describe above and has real opening and
     // closing movements, so the semester columns are not just blanks. End of
@@ -603,12 +593,8 @@ describe('Apparatus monthly borrowing frequency', () => {
     const semesterTarget = findRow('CA-0100');
     expect(semesterTarget).not.toBeNull();
     expect(semesterTarget!.getCell(9).value).toBe(10);
-    expect(semesterTarget!.getCell(10).value).toBe(0);
-    expect(semesterTarget!.getCell(11).value).toBe(1);
-    expect(semesterTarget!.getCell(12).value).toBe(1);
-    expect(semesterTarget!.getCell(13).value).toBe(0);
-    expect(semesterTarget!.getCell(14).value).toBe(0);
-    expect(semesterTarget!.getCell(15).value).toBe(8);
+    expect(semesterTarget!.getCell(10).value).toBe(8);
+    expect(semesterTarget!.getCell(11).value).toBeNull();
   });
 
   it('serves the apparatus Excel with semester columns over the API', async () => {
@@ -635,13 +621,8 @@ describe('Apparatus monthly borrowing frequency', () => {
     await wb.xlsx.load(res.body as any);
     const ws = wb.worksheets[0];
     expect(ws.getRow(8).getCell(9).value).toBe('Start of Sem');
-    expect(ws.getRow(8).getCell(10).value).toBe('Added');
-    expect(ws.getRow(8).getCell(11).value).toBe('Damaged');
-    expect(ws.getRow(8).getCell(12).value).toBe('Missing');
-    expect(ws.getRow(8).getCell(13).value).toBe('Retired');
-    expect(ws.getRow(8).getCell(14).value).toBe('Still Borrowed');
-    expect(ws.getRow(8).getCell(15).value).toBe('End of Sem');
-    expect(ws.getRow(8).getCell(16).value).toBe('Remarks');
+    expect(ws.getRow(8).getCell(10).value).toBe('End of Sem');
+    expect(ws.getRow(8).getCell(11).value).toBe('Remarks');
     const semesterLine = String(ws.getCell('A7').value);
     expect(semesterLine).toContain('February 1, 2026');
     expect(semesterLine).toContain('February 28, 2026');
@@ -996,7 +977,7 @@ describe('Saved semester reports and exports', () => {
     expect(stock.semester?.semesterId).toBe(activeSemesterId);
   });
 
-  test('writes Start/End of Sem and the adjustment columns into the monthly apparatus sheet', async () => {
+  test('writes only the Start/End of Sem bookends into the monthly apparatus sheet', async () => {
     const { year, month } = monthOf(activeStart);
     const buf = await ReportService.monthlyItemSummaryExcel({
       year,
@@ -1013,13 +994,8 @@ describe('Saved semester reports and exports', () => {
     expect(String(ws.getCell('A7').value)).toContain('Start of Semester:');
     expect(String(ws.getCell('A7').value)).toContain('As of:');
     expect(ws.getRow(8).getCell(9).value).toBe('Start of Sem');
-    expect(ws.getRow(8).getCell(10).value).toBe('Added');
-    expect(ws.getRow(8).getCell(11).value).toBe('Damaged');
-    expect(ws.getRow(8).getCell(12).value).toBe('Missing');
-    expect(ws.getRow(8).getCell(13).value).toBe('Retired');
-    expect(ws.getRow(8).getCell(14).value).toBe('Still Borrowed');
-    expect(ws.getRow(8).getCell(15).value).toBe('End of Sem');
-    expect(ws.getRow(8).getCell(16).value).toBe('Remarks');
+    expect(ws.getRow(8).getCell(10).value).toBe('End of Sem');
+    expect(ws.getRow(8).getCell(11).value).toBe('Remarks');
 
     let target: ExcelJS.Row | null = null;
     for (let rowNumber = 9; rowNumber <= ws.rowCount; rowNumber += 1) {
@@ -1030,12 +1006,8 @@ describe('Saved semester reports and exports', () => {
     }
     expect(target).not.toBeNull();
     expect(target!.getCell(9).value).toBe(10);
-    expect(target!.getCell(10).value).toBe(5);
-    expect(target!.getCell(11).value).toBe(1);
-    expect(target!.getCell(12).value).toBe(1);
-    expect(target!.getCell(13).value).toBe(1);
-    expect(target!.getCell(14).value).toBe(1);
-    expect(target!.getCell(15).value).toBe(11);
+    expect(target!.getCell(10).value).toBe(11);
+    expect(target!.getCell(11).value).toBeNull();
   });
 
   test('whole-semester apparatus export has a summary tab and monthly tabs', async () => {
@@ -1054,13 +1026,8 @@ describe('Saved semester reports and exports', () => {
     const summary = wb.worksheets[0];
     const headers = summary.getRow(8);
     expect(headers.getCell(3).value).toBe('Start of Sem');
-    expect(headers.getCell(4).value).toBe('Added');
-    expect(headers.getCell(5).value).toBe('Damaged');
-    expect(headers.getCell(6).value).toBe('Missing');
-    expect(headers.getCell(7).value).toBe('Retired');
-    expect(headers.getCell(8).value).toBe('Still Borrowed');
-    expect(headers.getCell(9).value).toBe('End of Sem');
-    expect(headers.getCell(10).value).toBeTruthy();
+    expect(headers.getCell(4).value).toBe('End of Sem');
+    expect(headers.getCell(5).value).toBeTruthy();
     expect(headers.getCell(headers.cellCount).value).toBe('Remarks');
 
     let target: ExcelJS.Row | null = null;
@@ -1072,12 +1039,8 @@ describe('Saved semester reports and exports', () => {
     }
     expect(target).not.toBeNull();
     expect(target!.getCell(3).value).toBe(10);
-    expect(target!.getCell(4).value).toBe(5);
-    expect(target!.getCell(5).value).toBe(1);
-    expect(target!.getCell(6).value).toBe(1);
-    expect(target!.getCell(7).value).toBe(1);
-    expect(target!.getCell(8).value).toBe(1);
-    expect(target!.getCell(9).value).toBe(11);
+    expect(target!.getCell(4).value).toBe(11);
+    expect(target!.getCell(5).value).toBeTruthy();
   });
 
   test('whole-semester equipment export is monthly tabs only', async () => {

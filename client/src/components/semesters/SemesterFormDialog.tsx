@@ -142,8 +142,9 @@ export function SemesterFormDialog({
               </div>
 
               <p className="text-xs text-slate-500">
-                An active semester cannot overlap another semester. Staff can edit only
-                an upcoming term; an administrator can also correct a term after it starts.
+                A semester cannot overlap another semester. Staff can create the first
+                active term or an upcoming term, and can edit an upcoming term; an
+                administrator can also add or correct a term after it starts.
               </p>
             </div>
           </DialogBody>

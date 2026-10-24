@@ -132,6 +132,29 @@ describe('semester calendar and borrowing gate', () => {
     expect(current.body.data.semesterId).toBe(activeSemesterId);
   });
 
+  test('only an administrator can backfill a semester that already started', async () => {
+    const dates = {
+      term: '2ND',
+      academicYear: '2019-2020',
+      startDate: '2020-01-06',
+      endDate: '2020-05-29',
+    };
+
+    const denied = await staff(request(app).post('/api/semesters')).send(dates);
+    expect(denied.status).toBe(403);
+    expect(denied.body.error.code).toBe('FORBIDDEN');
+
+    const allowed = await admin(request(app).post('/api/semesters')).send(dates);
+    expect(allowed.status).toBe(201);
+    expect(allowed.body.data.status).toBe('CLOSED');
+    expect(allowed.body.data.endDate).toBeDefined();
+
+    const removed = await admin(
+      request(app).delete(`/api/semesters/${allowed.body.data.semesterId}`),
+    );
+    expect(removed.status).toBe(200);
+  });
+
   test('overlapping semester dates are refused', async () => {
     const now = new Date();
     const r = await staff(request(app).post('/api/semesters')).send({

@@ -73,11 +73,21 @@ export function ReportsPage() {
   // Export Dialog State
   const [exportModalOpen, setExportModalOpen] = useState(false);
 
+  // If the selected semester/month becomes invalid (deleted, upcoming, or
+  // switched), close the export dialog instead of letting it reappear later.
+  useEffect(() => {
+    if (!hasReport) setExportModalOpen(false);
+  }, [hasReport]);
+
   // Prefer the semester covering today, then the most recent closed term.
   useEffect(() => {
     if (selectedSemesterId || semesters.length === 0 || currentSemesterQuery.isPending) return;
+    const current = currentSemesterQuery.data &&
+      semesters.some((semester) => semester.semesterId === currentSemesterQuery.data?.semesterId)
+      ? currentSemesterQuery.data
+      : null;
     const preferred =
-      currentSemesterQuery.data ??
+      current ??
       semesters.find((semester) => semester.status === 'CLOSED') ??
       semesters[0];
     if (preferred) setSelectedSemesterId(preferred.semesterId);

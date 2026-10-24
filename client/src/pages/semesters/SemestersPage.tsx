@@ -89,14 +89,18 @@ export function SemestersPage() {
             <div>
               <p className="font-semibold">Borrowing is blocked until a semester covers today.</p>
               <p className="mt-0.5 text-amber-900/80">
-                Create the current term with its real start and end dates.
+                {isAdmin || semesters.length === 0
+                  ? 'Create the current term with its real start and end dates.'
+                  : 'Ask an administrator to add the current term, or create an upcoming one.'}
               </p>
             </div>
           </div>
-          <Button onClick={openCreate} className="self-start sm:self-auto">
-            <Plus className="h-4 w-4" aria-hidden />
-            <span>Create semester</span>
-          </Button>
+          {(isAdmin || semesters.length === 0) && (
+            <Button onClick={openCreate} className="self-start sm:self-auto">
+              <Plus className="h-4 w-4" aria-hidden />
+              <span>Create semester</span>
+            </Button>
+          )}
         </div>
       )}
 
