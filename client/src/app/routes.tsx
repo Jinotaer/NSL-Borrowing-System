@@ -18,9 +18,44 @@ import { UsersPage } from '../pages/users/UsersPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { SyncPage } from '../pages/sync/SyncPage';
 
+// A dev-only showcase for the interactive illustration. The dynamic import
+// sits in a dead branch during production builds, so neither the page nor its
+// raw SVG asset enters the shipped bundle.
+function IllustrationFallback() {
+  return (
+    <main
+      style={{
+        display: 'grid',
+        minHeight: '100vh',
+        placeItems: 'center',
+        background: '#F8F7F3',
+        color: '#1E3157',
+        fontFamily: 'system-ui, sans-serif',
+        fontSize: '13px',
+      }}
+    >
+      Loading illustration…
+    </main>
+  );
+}
+
+const previewRoutes = import.meta.env.DEV
+  ? [
+      {
+        path: '/illustration',
+        HydrateFallback: IllustrationFallback,
+        lazy: async () => {
+          const { HeroPreviewPage } = await import('../pages/illustration/HeroPreviewPage');
+          return { Component: HeroPreviewPage };
+        },
+      },
+    ]
+  : [];
+
 // SetupGate wraps every route: on a fresh database it funnels any URL to the
 // one-time /setup screen, and after bootstrap it keeps /setup unreachable.
 export const router = createBrowserRouter([
+  ...previewRoutes,
   {
     element: <SetupGate />,
     children: [
