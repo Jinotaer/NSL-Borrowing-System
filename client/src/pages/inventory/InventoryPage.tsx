@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus, Search, X, RotateCcw, Filter, Check, Printer } from 'lucide-react';
-import { useInventoryItems } from '../../features/queries';
+import { useChemicals, useInventoryItems, chemicalApi } from '../../features/queries';
 import { useUiStore } from '../../stores/uiStore';
 import { PageHeader } from '../../components/layout/shell';
 import { Button, TextInput } from '../../components/ui/controls';
@@ -14,32 +14,57 @@ import { NewApparatusDialog } from '../../components/registry/NewApparatusDialog
 import { AddUnitsDialog } from '../../components/registry/AddUnitsDialog';
 import { EditItemDialog } from '../../components/registry/EditItemDialog';
 import { VerifyOpeningDialog } from '../../components/registry/VerifyOpeningDialog';
+import { ChemicalsTable } from '../../components/chemicals/ChemicalsTable';
+import {
+  AdjustChemicalDialog, EditChemicalDialog, NewChemicalDialog, ReceiveChemicalDialog,
+} from '../../components/chemicals/ChemicalDialogs';
+import { ConfirmDialog } from '../../components/dialogs/ConfirmDialog';
+import { useAuthStore } from '../../stores/authStore';
+import { friendlyError } from '../../constants';
+import { toError } from '../../services/api/client';
 import {
   STATUS_OPTIONS, REGISTRY_META,
   type RegistryKind, type SortField, type SortOrder,
 } from '../../components/registry/types';
-import type { Apparatus, InventoryItem, RegistryUnit } from '../../types';
+import type { Apparatus, Chemical, InventoryItem, RegistryUnit } from '../../types';
 
 const PAGE_SIZES = [10, 25, 50];
 
 // Equipment and Apparatus are peers with different vocabularies, so the page
 // works inside one registry at a time: the segmented switch is the context, and
 // every label on screen follows it, including the button that registers the next
-// catalog. Picking a registry is never a "filter" to reset.
-const KINDS: { value: RegistryKind; label: string }[] = [
+// catalog. Picking a registry is never a "filter" to reset. Chemicals are
+// consumables, so they share the page but have their own stock rows.
+type Kind = RegistryKind | 'CHEMICAL';
+
+const KINDS: { value: Kind; label: string }[] = [
   { value: 'EQUIPMENT', label: 'Equipment' },
   { value: 'APPARATUS', label: 'Apparatus' },
+  { value: 'CHEMICAL', label: 'Chemicals' },
 ];
+
+const CHEMICAL_STATUS_OPTIONS = [
+  { value: 'ACTIVE', label: 'Active' },
+  { value: 'ARCHIVED', label: 'Archived' },
+];
+
+const CHEMICAL_META = {
+  label: 'Chemical',
+  plural: 'chemicals',
+  definition: 'Consumable liquids and powders tracked by remaining amount, not by loan.',
+  examples: 'hydrochloric acid, sodium chloride',
+};
 
 export function InventoryPage() {
   const [searchParams] = useSearchParams();
   const urlSearch = searchParams.get('search') ?? '';
   const urlKind = searchParams.get('kind')?.toUpperCase();
-  const initialKind: RegistryKind = urlKind === 'APPARATUS' ? 'APPARATUS' : 'EQUIPMENT';
+  const initialKind: Kind =
+    urlKind === 'APPARATUS' ? 'APPARATUS' : urlKind === 'CHEMICAL' ? 'CHEMICAL' : 'EQUIPMENT';
 
   const [search, setSearch] = useState(urlSearch);
   const [debounced, setDebounced] = useState(urlSearch);
-  const [kind, setKind] = useState<RegistryKind>(initialKind);
+  const [kind, setKind] = useState<Kind>(initialKind);
   const [status, setStatus] = useState('');
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const [page, setPage] = useState(1);
@@ -57,13 +82,22 @@ export function InventoryPage() {
   } | null>(null);
   const [editTarget, setEditTarget] = useState<InventoryItem | null>(null);
   const [verifyTarget, setVerifyTarget] = useState<{ itemId: string; code: string; name: string; pendingQuantity: number } | null>(null);
+  const [addChemicalOpen, setAddChemicalOpen] = useState(false);
+  const [editChemical, setEditChemical] = useState<Chemical | null>(null);
+  const [receiveChemical, setReceiveChemical] = useState<Chemical | null>(null);
+  const [adjustChemical, setAdjustChemical] = useState<Chemical | null>(null);
+  const [archiveChemical, setArchiveChemical] = useState<Chemical | null>(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
 
   const statusMenuRef = useRef<HTMLDivElement>(null);
   const statusButtonRef = useRef<HTMLButtonElement>(null);
 
   const push = useUiStore((s) => s.push);
-  const meta = REGISTRY_META[kind];
-  const statusLabel = STATUS_OPTIONS.find((o) => o.value === status)?.label;
+  const role = useAuthStore((s) => s.user?.role);
+  const isChemical = kind === 'CHEMICAL';
+  const meta = isChemical ? CHEMICAL_META : REGISTRY_META[kind];
+  const statusOptions = isChemical ? CHEMICAL_STATUS_OPTIONS : STATUS_OPTIONS;
+  const statusLabel = statusOptions.find((o) => o.value === status)?.label;
 
   useEffect(() => {
     const q = searchParams.get('search');
@@ -72,8 +106,8 @@ export function InventoryPage() {
       setDebounced(q);
     }
     const k = searchParams.get('kind')?.toUpperCase();
-    if (k === 'EQUIPMENT' || k === 'APPARATUS') {
-      setKind(k as RegistryKind);
+    if (k === 'EQUIPMENT' || k === 'APPARATUS' || k === 'CHEMICAL') {
+      setKind(k as Kind);
     }
   }, [searchParams]);
 
@@ -116,15 +150,25 @@ export function InventoryPage() {
     dir: sortOrder,
     ...(debounced ? { search: debounced } : {}),
     ...(status ? { status } : {}),
-  });
+  }, !isChemical);
+
+  const chemicalList = useChemicals({
+    page,
+    limit: pageSize,
+    ...(debounced ? { search: debounced } : {}),
+    ...(status ? { status } : {}),
+  }, isChemical);
 
   // The server filters, sorts AND pages, so the rows already arrive in the order
   // the header claims. Re-sorting here would only shuffle the current page and
   // make `aria-sort` report a table-wide order it never applied.
-  const pageRows = list.data?.items ?? [];
-  const selectedRows = pageRows.filter((row) => selectedCodes.has(row.code));
+  const pageRows = isChemical ? [] : list.data?.items ?? [];
+  const chemicalRows = chemicalList.data?.items ?? [];
+  const selectableRows = isChemical ? chemicalRows : pageRows;
+  const selectedRows = selectableRows.filter((row) => selectedCodes.has(row.code));
 
-  const total = list.data?.total ?? 0;
+  const total = (isChemical ? chemicalList.data?.total : list.data?.total) ?? 0;
+  const activeQuery = isChemical ? chemicalList : list;
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -137,8 +181,9 @@ export function InventoryPage() {
   };
 
   // Switching registry starts that registry from its own first page.
-  const switchKind = (next: RegistryKind) => {
+  const switchKind = (next: Kind) => {
     setKind(next);
+    setStatus('');
     setPage(1);
   };
 
@@ -153,8 +198,8 @@ export function InventoryPage() {
 
   const toggleAll = () => {
     setSelectedCodes((prev) => {
-      const all = pageRows.length > 0 && pageRows.every((row) => prev.has(row.code));
-      return all ? new Set() : new Set(pageRows.map((row) => row.code));
+      const all = selectableRows.length > 0 && selectableRows.every((row) => prev.has(row.code));
+      return all ? new Set() : new Set(selectableRows.map((row) => row.code));
     });
   };
 
@@ -165,6 +210,27 @@ export function InventoryPage() {
       name: row.name,
       serialNumber: row.serialNumber,
     })));
+  };
+
+  const printSelected = () => {
+    if (!isChemical) {
+      printRows(pageRows.filter((row) => selectedCodes.has(row.code)));
+      return;
+    }
+    const rows = chemicalRows.filter((row) => selectedCodes.has(row.code));
+    if (rows.length === 0) return;
+    setLabels(rows.map((row) => ({ code: row.code, name: row.name })));
+  };
+
+  const restoreChemical = async (chemical: Chemical) => {
+    try {
+      await chemicalApi.restore(chemical.chemicalId);
+      push({ kind: 'success', title: `${chemical.code} restored to active stock.` });
+      chemicalList.refetch();
+    } catch (e) {
+      const n = toError(e);
+      push({ kind: 'error', title: friendlyError(n.code, n.message) });
+    }
   };
 
   // Search and status are filters the staff can undo. The registry is the
@@ -241,13 +307,23 @@ export function InventoryPage() {
         title={meta.label}
         subtitle={meta.definition}
         action={
-          <Button
-            onClick={() => setAddKind(kind)}
-            className="inline-flex items-center gap-1.5"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Add {meta.label.toLowerCase()}</span>
-          </Button>
+          isChemical ? (
+            <Button
+              onClick={() => setAddChemicalOpen(true)}
+              className="inline-flex items-center gap-1.5"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Add chemical</span>
+            </Button>
+          ) : (
+            <Button
+              onClick={() => setAddKind(kind)}
+              className="inline-flex items-center gap-1.5"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Add {meta.label.toLowerCase()}</span>
+            </Button>
+          )
         }
       />
 
@@ -260,7 +336,11 @@ export function InventoryPage() {
                 <TextInput
                   type="text"
                   aria-label={`Search ${meta.plural.toLowerCase()}`}
-                  placeholder={`Search name, code, item code or ${kind === 'APPARATUS' ? 'category' : 'serial'}…`}
+                  placeholder={
+                    isChemical
+                      ? 'Search name, code or specification…'
+                      : `Search name, code, item code or ${kind === 'APPARATUS' ? 'category' : 'serial'}…`
+                  }
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value);
@@ -353,7 +433,7 @@ export function InventoryPage() {
                     <p className="px-3 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                       Status
                     </p>
-                    {STATUS_OPTIONS.map((o) => (
+                    {statusOptions.map((o) => (
                       <button
                         key={o.value}
                         type="button"
@@ -380,7 +460,7 @@ export function InventoryPage() {
           </div>
         </div>
 
-        {!list.isPending && !list.isError && selectedRows.length > 0 && (
+        {!activeQuery.isPending && !activeQuery.isError && selectedRows.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-lab-50/60 px-4 py-3">
             <p className="text-xs font-semibold text-slate-700">
               <span className="mr-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-lab-600 px-1.5 text-[10px] font-bold text-white tnum">
@@ -397,7 +477,7 @@ export function InventoryPage() {
                 Clear
               </button>
               <Button
-                onClick={() => printRows(selectedRows)}
+                onClick={printSelected}
                 className="inline-flex items-center gap-1.5 text-xs"
               >
                 <Printer className="h-3.5 w-3.5" aria-hidden />
@@ -407,12 +487,27 @@ export function InventoryPage() {
           </div>
         )}
 
-        {list.isPending ? (
+        {activeQuery.isPending ? (
           <div className="p-4"><TableSkeleton cols={kind === 'APPARATUS' ? 8 : 7} rows={6} /></div>
-        ) : list.isError ? (
+        ) : activeQuery.isError ? (
           <div className="p-4">
-            <ErrorBanner message={`Cannot load ${meta.plural.toLowerCase()} from the local service.`} onRetry={() => list.refetch()} />
+            <ErrorBanner message={`Cannot load ${meta.plural.toLowerCase()} from the local service.`} onRetry={() => activeQuery.refetch()} />
           </div>
+        ) : isChemical ? (
+          <ChemicalsTable
+            rows={chemicalRows}
+            canArchive={role === 'ADMIN'}
+            selectedCodes={selectedCodes}
+            onToggleRow={toggleRow}
+            onToggleAll={toggleAll}
+            onAdd={() => setAddChemicalOpen(true)}
+            onPrint={(c) => setLabels([{ code: c.code, name: c.name }])}
+            onReceive={setReceiveChemical}
+            onAdjust={setAdjustChemical}
+            onEdit={setEditChemical}
+            onArchive={setArchiveChemical}
+            onRestore={restoreChemical}
+          />
         ) : pageRows.length === 0 ? (
           <div className="p-8">
             <EmptyState
@@ -539,6 +634,74 @@ export function InventoryPage() {
 
       {labels && labels.length > 0 && (
         <PrintLabelSheet items={labels} onClose={() => setLabels(null)} />
+      )}
+
+      {addChemicalOpen && (
+        <NewChemicalDialog
+          onClose={() => setAddChemicalOpen(false)}
+          onDone={() => {
+            setAddChemicalOpen(false);
+            chemicalList.refetch();
+          }}
+        />
+      )}
+
+      {editChemical && (
+        <EditChemicalDialog
+          chemical={editChemical}
+          onClose={() => setEditChemical(null)}
+          onDone={() => {
+            setEditChemical(null);
+            chemicalList.refetch();
+          }}
+        />
+      )}
+
+      {receiveChemical && (
+        <ReceiveChemicalDialog
+          chemical={receiveChemical}
+          onClose={() => setReceiveChemical(null)}
+          onDone={() => {
+            setReceiveChemical(null);
+            chemicalList.refetch();
+          }}
+        />
+      )}
+
+      {adjustChemical && (
+        <AdjustChemicalDialog
+          chemical={adjustChemical}
+          onClose={() => setAdjustChemical(null)}
+          onDone={() => {
+            setAdjustChemical(null);
+            chemicalList.refetch();
+          }}
+        />
+      )}
+
+      {archiveChemical && (
+        <ConfirmDialog
+          title={`Archive ${archiveChemical.code}?`}
+          body={`${archiveChemical.name} will no longer be available for usage or restocking. Its usage history and past reports stay intact.`}
+          confirmLabel="Archive chemical"
+          danger
+          busy={archiveBusy}
+          onCancel={() => setArchiveChemical(null)}
+          onConfirm={async () => {
+            setArchiveBusy(true);
+            try {
+              await chemicalApi.archive(archiveChemical.chemicalId);
+              push({ kind: 'success', title: `${archiveChemical.code} archived.` });
+              setArchiveChemical(null);
+              chemicalList.refetch();
+            } catch (e) {
+              const n = toError(e);
+              push({ kind: 'error', title: friendlyError(n.code, n.message) });
+            } finally {
+              setArchiveBusy(false);
+            }
+          }}
+        />
       )}
     </div>
   );

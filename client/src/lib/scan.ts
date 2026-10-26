@@ -3,6 +3,7 @@
 // contract in server/src/utils/ids.ts, but the client needs to recognise a
 // completed scan before the scanner's Enter/Tab terminator arrives.
 const UNIT_CODE_RE = /^(APP|[A-Z]{2})-\d{4}$/;
+const CHEMICAL_CODE_RE = /^CHM-\d{4}$/;
 
 export const SCAN_DEDUPE_MS = 700;
 
@@ -14,6 +15,11 @@ export function normalizeScan(raw: string): string {
 
 export function isUnitCode(raw: string): boolean {
   return UNIT_CODE_RE.test(normalizeScan(raw));
+}
+
+/** Consumable chemical codes are scannable, but are not lendable items. */
+export function isChemicalCode(raw: string): boolean {
+  return CHEMICAL_CODE_RE.test(normalizeScan(raw));
 }
 
 /** Ignore the same code when the scanner also sends Enter/Tab after the data. */

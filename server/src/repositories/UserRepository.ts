@@ -12,6 +12,9 @@ export const UserRepository = {
   findByPublicId(publicId: string) {
     return UserModel.findOne({ publicId }).exec();
   },
+  findByPublicIds(publicIds: string[]) {
+    return UserModel.find({ publicId: { $in: publicIds } }).exec();
+  },
   // Password verification is the only caller that needs the hash; keep the
   // default projection free of it so profile reads cannot leak it by accident.
   findByPublicIdWithPassword(publicId: string) {

@@ -2,7 +2,7 @@ import { apiClient, unwrap, unwrapPage } from './client';
 import type {
   AuthUser, BorrowBatch, BorrowBatchRecord, BorrowingTransaction, Equipment, Apparatus,
   ApparatusCategory, InventoryItem, ItemKind, RegistryUnit, BarcodeLookup, SyncStatus, ReturnLookup,
-  Semester, SemesterTerm,
+  Semester, SemesterTerm, Chemical, ChemicalTransaction, Borrower, ChemicalUnit, ChemicalForm,
 } from '../../types';
 
 export interface Page<T> {
@@ -119,6 +119,53 @@ export const inventoryItemsApi = {
   },
 };
 
+// Consumables: one pooled stock balance per chemical, one barcode, no returns.
+export type ChemicalInput = {
+  name: string;
+  specification?: string;
+  form: 'LIQUID' | 'POWDER';
+  packageLabel: string;
+  packageSize: number;
+  packageCount: number;
+  location?: string;
+  notes?: string;
+};
+
+export type ChemicalUsageInput = {
+  borrower: Borrower;
+  purpose?: string;
+  notes?: string;
+  items: { chemicalId: string; amount: number }[];
+};
+
+export const chemicalApi = {
+  list: (params?: Record<string, string | number>) =>
+    unwrapPage<Chemical>(apiClient.get('/chemicals', { params })),
+  get: (chemicalId: string) => unwrap<Chemical>(apiClient.get(`/chemicals/${chemicalId}`)),
+  create: (body: ChemicalInput) => unwrap<Chemical>(apiClient.post('/chemicals', body)),
+  update: (chemicalId: string, body: Partial<Omit<ChemicalInput, 'form' | 'packageCount'>>) =>
+    unwrap<Chemical>(apiClient.patch(`/chemicals/${chemicalId}`, body)),
+  archive: (chemicalId: string) =>
+    unwrap<Chemical>(apiClient.patch(`/chemicals/${chemicalId}/archive`)),
+  restore: (chemicalId: string) =>
+    unwrap<Chemical>(apiClient.patch(`/chemicals/${chemicalId}/restore`)),
+  receive: (chemicalId: string, body: { packageCount: number; packageSize?: number; notes?: string }) =>
+    unwrap<{ chemical: Chemical; transaction: ChemicalTransaction }>(
+      apiClient.post(`/chemicals/${chemicalId}/receive`, body),
+    ),
+  adjust: (
+    chemicalId: string,
+    body: { direction: 'IN' | 'OUT'; amount: number; reason: string; notes?: string },
+  ) =>
+    unwrap<{ chemical: Chemical; transaction: ChemicalTransaction }>(
+      apiClient.post(`/chemicals/${chemicalId}/adjust`, body),
+    ),
+  use: (body: ChemicalUsageInput) =>
+    unwrap<ChemicalTransaction>(apiClient.post('/chemical-usages', body)),
+  usages: (params?: Record<string, string | number>) =>
+    unwrapPage<ChemicalTransaction>(apiClient.get('/chemical-usages', { params })),
+};
+
 // Apparatus categories are a controlled vocabulary: everyone who registers
 // apparatus reads it, only an ADMIN writes it.
 export const apparatusCategoriesApi = {
@@ -150,10 +197,13 @@ export const authApi = {
 
 export const borrowingApi = {
   // One borrow action returns the batch receipt plus its per-item transactions.
+  // A chemical-only checkout has no batch; chemical usage comes back as a CHT receipt.
   create: (body: unknown) =>
-    unwrap<{ batch: BorrowBatchRecord; transactions: BorrowingTransaction[] }>(
-      apiClient.post('/borrowings', body),
-    ),
+    unwrap<{
+      batch: BorrowBatchRecord | null;
+      transactions: BorrowingTransaction[];
+      chemicalUsage: ChemicalTransaction | null;
+    }>(apiClient.post('/borrowings', body)),
   get: (transactionId: string) =>
     unwrap<BorrowingTransaction>(apiClient.get(`/borrowings/${transactionId}`)),
   getBatch: (batchId: string) =>
@@ -179,12 +229,15 @@ export const inventoryApi = {
 };
 
 export interface MonthlyItemReportItem {
-  itemKind: 'EQUIPMENT' | 'APPARATUS';
+  itemKind: 'EQUIPMENT' | 'APPARATUS' | 'CHEMICAL';
   itemId: string;
   code: string;
   name: string;
+  /** Chemicals only: the amount unit, so columns can be labelled. */
+  unit?: ChemicalUnit;
+  form?: ChemicalForm;
   totalUnits: number;
-  /** Borrow transactions in the selected month, not pieces. */
+  /** Borrow transactions in the selected month, or amount used for chemicals. */
   timesBorrowed: number;
   /** Pieces still out on loan. */
   activeCount: number;
@@ -258,6 +311,8 @@ export const reportApi = {
     semesterId?: string;
     semesterStart?: string;
     semesterEnd?: string;
+    /** Apparatus only: set false to keep the End of Sem column but leave it blank. */
+    includeEndOfSem?: boolean;
     reviewedBy?: string;
   }) =>
     apiClient

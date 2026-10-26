@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   equipmentApi, apparatusApi, apparatusCategoriesApi, inventoryItemsApi, inventoryApi,
-  borrowingApi, reportApi, auditApi, userApi, settingsApi, syncApi, semesterApi,
+  borrowingApi, reportApi, auditApi, userApi, settingsApi, syncApi, semesterApi, chemicalApi,
   type SemesterInput, type UpdateRegistryItemInput, type UpdateRegistryItemResult,
 } from '../services/api/endpoints';
 import type { Apparatus, ItemKind, RegistryUnit } from '../types';
@@ -11,6 +11,8 @@ import type { Apparatus, ItemKind, RegistryUnit } from '../types';
 export const qk = {
   // Combined lendable-items list (equipment + apparatus catalogs merged).
   items: ['inventory', 'items'] as const,
+  chemicals: ['chemicals'] as const,
+  chemicalUsages: ['chemicals', 'usages'] as const,
   equipment: ['equipment'] as const,
   equipmentDetail: (id: string) => ['equipment', id] as const,
   apparatus: ['apparatus'] as const,
@@ -49,8 +51,34 @@ export function useInvalidateInventory() {
   };
 }
 
-export function useInventoryItems(params?: Record<string, string | number>) {
-  return useQuery({ queryKey: [...qk.items, params], queryFn: () => inventoryItemsApi.list(params) });
+export function useInventoryItems(params?: Record<string, string | number>, enabled = true) {
+  return useQuery({
+    queryKey: [...qk.items, params],
+    queryFn: () => inventoryItemsApi.list(params),
+    enabled,
+  });
+}
+
+export function useChemicals(
+  params?: Record<string, string | number>,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: [...qk.chemicals, params],
+    queryFn: () => chemicalApi.list(params),
+    enabled,
+  });
+}
+
+export function useChemicalUsages(
+  params?: Record<string, string | number>,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: [...qk.chemicalUsages, params],
+    queryFn: () => chemicalApi.usages(params),
+    enabled,
+  });
 }
 
 export function useInventoryOverview() {
@@ -212,5 +240,5 @@ export function useBorrowingMutations() {
 
 export {
   equipmentApi, apparatusApi, apparatusCategoriesApi, inventoryItemsApi, inventoryApi,
-  borrowingApi, reportApi, auditApi, userApi, settingsApi, syncApi, semesterApi,
+  borrowingApi, reportApi, auditApi, userApi, settingsApi, syncApi, semesterApi, chemicalApi,
 };

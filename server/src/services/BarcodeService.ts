@@ -3,8 +3,10 @@ import { ApparatusRepository } from '../repositories/ApparatusRepository';
 import { EquipmentRepository } from '../repositories/EquipmentRepository';
 import { AppError, NotFoundError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
-import { isEquipmentUnitCode, isValidCatalogCode, isValidCode } from '../utils/ids';
+import { isEquipmentUnitCode, isValidCatalogCode, isValidCode, isChemicalCode } from '../utils/ids';
 import { groupStatus, isGroupBorrowable, totalQuantity } from '../models/apparatusGroup';
+import { ChemicalRepository } from '../repositories/ChemicalRepository';
+import { chemicalView } from './ChemicalService';
 
 // A barcode is a lookup key, not a secret. Scanners act as keyboard wedges, so
 // the frontend sends the decoded string to GET /inventory/barcode/:code and the
@@ -16,10 +18,11 @@ import { groupStatus, isGroupBorrowable, totalQuantity } from '../models/apparat
 // what commodity USB scanners expect. `EQ-0001` is 7 characters, so the label
 // stays small enough for a 30 x 15 mm sticker.
 //
-// Only item codes are scannable (EQ-#### / BA-0001 / APP-#### legacy). An
-// apparatus group code identifies the one container/group that is lent; a
-// catalog code (EQG-#### / APPG-####) identifies a batch rather than an object,
-// so it is rejected with an explanation instead of silently resolving.
+// Only item codes are scannable (EQ-#### / BA-0001 / APP-#### legacy / CHM-####).
+// An apparatus group code identifies the one container/group that is lent; a
+// chemical code identifies one consumable product. A catalog code
+// (EQG-#### / APPG-####) identifies a batch rather than an object, so it is
+// rejected with an explanation instead of silently resolving.
 export const BarcodeService = {
   async lookup(code: string) {
     const normalized = code.trim().toUpperCase();
@@ -37,6 +40,23 @@ export const BarcodeService = {
         'Invalid barcode format. Expected an item code like EQ-0001 or BA-0001.',
         400,
       );
+    }
+
+    // Chemicals share the scanner with equipment and apparatus but have their
+    // own registry and no return lifecycle.
+    if (isChemicalCode(normalized)) {
+      const chemical = await ChemicalRepository.findByCode(normalized);
+      if (!chemical) {
+        throw new NotFoundError(ErrorCodes.CHEMICAL_NOT_FOUND, 'No chemical for this code');
+      }
+      return {
+        kind: 'CHEMICAL' as const,
+        chemical: chemicalView(chemical),
+        equipment: null,
+        apparatus: null,
+        borrowable: false,
+        retired: !chemical.active,
+      };
     }
 
     if (isEquipmentUnitCode(normalized)) {

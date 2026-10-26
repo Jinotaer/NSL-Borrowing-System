@@ -3,6 +3,7 @@ import { AuthController } from '../controllers/AuthController';
 import { BorrowingController } from '../controllers/BorrowingController';
 import { EquipmentController } from '../controllers/EquipmentController';
 import { ApparatusController, ApparatusCategoryController, InventoryItemsController } from '../controllers/ApparatusController';
+import { ChemicalController } from '../controllers/ChemicalController';
 import {
   UserController, InventoryController, ReportController, SemesterController,
   AuditController, SyncController, SettingsController,
@@ -14,6 +15,9 @@ import { loginLimiter, setupLimiter, registrationLimiter, passwordChangeLimiter 
 import { loginSchema, registerSchema, setupSchema, createUserSchema, resetUserPasswordSchema, updateUserSchema, updateOwnProfileSchema, changePasswordSchema } from '../validators/auth.validator';
 import { createEquipmentSchema, createApparatusSchema, createApparatusCategorySchema, addUnitsSchema, verifyOpeningSchema, updateRegistryItemSchema, barcodeLookupSchema } from '../validators/equipment.validator';
 import { createBorrowingSchema, createReturnSchema } from '../validators/borrowing.validator';
+import {
+  createChemicalSchema, updateChemicalSchema, receiveChemicalSchema, adjustChemicalSchema, useChemicalSchema,
+} from '../validators/chemical.validator';
 import { createSemesterSchema, updateSemesterSchema } from '../validators/semester.validator';
 
 export const router = Router();
@@ -76,6 +80,20 @@ router.get('/inventory/barcode/:code', requireRole('STAFF', 'ADMIN'), validate(b
 router.get('/inventory/barcode/:code/label', requireRole('STAFF', 'ADMIN'), InventoryItemsController.label);
 router.get('/inventory/overview', requireRole('STAFF', 'ADMIN'), InventoryController.overview);
 router.get('/inventory/:id/movements', requireRole('STAFF', 'ADMIN'), InventoryController.movements);
+
+// Consumable chemicals. Stock is pooled per product (mL or g), usage is
+// one-way, and every stock change is a CHT ledger entry. Registering,
+// receiving, using and adjusting are routine STAFF work; archiving is ADMIN.
+router.get('/chemicals', requireRole('STAFF', 'ADMIN'), ChemicalController.list);
+router.post('/chemicals', requireRole('STAFF', 'ADMIN'), validate(createChemicalSchema), ChemicalController.create);
+router.get('/chemicals/:chemicalId', requireRole('STAFF', 'ADMIN'), ChemicalController.getById);
+router.patch('/chemicals/:chemicalId', requireRole('STAFF', 'ADMIN'), validate(updateChemicalSchema), ChemicalController.update);
+router.patch('/chemicals/:chemicalId/archive', requireRole('ADMIN'), ChemicalController.archive);
+router.patch('/chemicals/:chemicalId/restore', requireRole('ADMIN'), ChemicalController.restore);
+router.post('/chemicals/:chemicalId/receive', requireRole('STAFF', 'ADMIN'), validate(receiveChemicalSchema), ChemicalController.receive);
+router.post('/chemicals/:chemicalId/adjust', requireRole('STAFF', 'ADMIN'), validate(adjustChemicalSchema), ChemicalController.adjust);
+router.post('/chemical-usages', requireRole('STAFF', 'ADMIN'), validate(useChemicalSchema), ChemicalController.use);
+router.get('/chemical-usages', requireRole('STAFF', 'ADMIN'), ChemicalController.listUsages);
 
 // Registering is routine front-desk work, so STAFF may create catalogs and add
 // units to them in both registries. Archiving equipment is destructive and stays

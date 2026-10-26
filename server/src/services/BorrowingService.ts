@@ -12,6 +12,23 @@ import { BarcodeService } from './BarcodeService';
 import { SemesterService } from './SemesterService';
 import { BatchStatus, TxnStatus } from '../types/domain';
 import { groupStatus } from '../models/apparatusGroup';
+import { ChemicalTransactionDoc } from '../models/ChemicalTransaction';
+import { chemicalTransactionView, recordChemicalUsage } from './ChemicalService';
+
+type LendableItemInput = {
+  itemKind: ItemKind;
+  itemId: string;
+  unitId: string;
+  quantity?: number;
+  conditionBefore?: any;
+  notes?: string;
+};
+
+type ChemicalItemInput = {
+  itemKind: 'CHEMICAL';
+  chemicalId: string;
+  amount: number;
+};
 
 interface BorrowInput {
   borrower: {
@@ -27,15 +44,10 @@ interface BorrowInput {
   // Equipment lines point at one unit. Apparatus lines point at the catalog and
   // its one group, plus the number of pieces the student takes. Each line becomes
   // one BorrowingTransaction; every transaction inherits the batch deadline.
-  items: {
-    itemKind: ItemKind;
-    itemId: string;
-    unitId: string;
-    quantity?: number;
-    conditionBefore?: any;
-    notes?: string;
-  }[];
-  expectedReturnAt: string;
+  // Chemical lines are consumables: they deduct stock into one CHT receipt and
+  // never produce a returnable transaction.
+  items: (LendableItemInput | ChemicalItemInput)[];
+  expectedReturnAt?: string;
 }
 
 function borrowedQuantity(value: unknown, itemKind: ItemKind): number {
@@ -84,7 +96,18 @@ export function deriveBatchStatus(statuses: TxnStatus[]): BatchStatus {
 export const BorrowingService = {
   async create(input: BorrowInput, processedBy: string, workstation?: string) {
     if (!input.items?.length) throw new ValidationError('At least one item is required');
-    const expectedReturnAt = futureDate(input.expectedReturnAt, 'Expected return');
+
+    const lendableItems = input.items.filter(
+      (item): item is LendableItemInput => item.itemKind !== 'CHEMICAL',
+    );
+    const chemicalItems = input.items.filter(
+      (item): item is ChemicalItemInput => item.itemKind === 'CHEMICAL',
+    );
+    // Chemicals have no due date. Only a checkout with equipment or apparatus
+    // needs a return schedule.
+    const expectedReturnAt = lendableItems.length
+      ? futureDate(input.expectedReturnAt ?? '', 'Expected return')
+      : undefined;
 
     // A borrowing belongs to the semester that covers today. Check before the
     // session opens so a refused request never consumes BRW/TXN counter values.
@@ -93,139 +116,183 @@ export const BorrowingService = {
 
     const session = await mongoose.startSession();
     try {
-      let batch: any;
+      let batch: any = null;
       let transactions: any[] = [];
+      let chemicalReceipt: ChemicalTransactionDoc | undefined;
       await session.withTransaction(async () => {
-        // Mint every code on the caller's session: a rollback must also unwind
-        // the counters, otherwise a failed borrow burns transaction numbers.
-        const batchId = await nextCode('BRW', session);
-        const transactionIds = await nextCodes('TXN', input.items.length, session);
+        if (lendableItems.length) {
+          // Mint every code on the caller's session: a rollback must also unwind
+          // the counters, otherwise a failed borrow burns transaction numbers.
+          const batchId = await nextCode('BRW', session);
+          const transactionIds = await nextCodes('TXN', lendableItems.length, session);
+          const dueAt = expectedReturnAt!;
 
-        transactions = [];
-        for (let index = 0; index < input.items.length; index += 1) {
-          const req = input.items[index];
-          const quantity = borrowedQuantity(req.quantity, req.itemKind);
-          let catalog: any;
-          let itemCode: string;
-          let movementDelta: number;
+          transactions = [];
+          for (let index = 0; index < lendableItems.length; index += 1) {
+            const req = lendableItems[index];
+            const quantity = borrowedQuantity(req.quantity, req.itemKind);
+            let catalog: any;
+            let itemCode: string;
+            let movementDelta: number;
 
-          if (req.itemKind === 'EQUIPMENT') {
-            if (quantity !== 1) {
-              throw new ValidationError('Equipment is borrowed one item at a time');
-            }
-            catalog = await EquipmentRepository.findByEquipmentId(req.itemId, session);
-            if (!catalog) throw new NotFoundError(ErrorCodes.EQUIPMENT_NOT_FOUND, `Equipment ${req.itemId} not found`);
-            if (!catalog.active) throw new AppError(ErrorCodes.EQUIPMENT_UNAVAILABLE, `${catalog.code} is archived`, 409);
-            const claimed = await EquipmentRepository.claimUnitAvailable(req.itemId, req.unitId, session);
-            if (!claimed) {
-              throw new AppError(
-                ErrorCodes.EQUIPMENT_UNAVAILABLE,
-                `${claimedLabel(catalog, req.unitId, 'EQUIPMENT', 1)} is not available`,
-                409,
+            if (req.itemKind === 'EQUIPMENT') {
+              if (quantity !== 1) {
+                throw new ValidationError('Equipment is borrowed one item at a time');
+              }
+              catalog = await EquipmentRepository.findByEquipmentId(req.itemId, session);
+              if (!catalog) throw new NotFoundError(ErrorCodes.EQUIPMENT_NOT_FOUND, `Equipment ${req.itemId} not found`);
+              if (!catalog.active) throw new AppError(ErrorCodes.EQUIPMENT_UNAVAILABLE, `${catalog.code} is archived`, 409);
+              const claimed = await EquipmentRepository.claimUnitAvailable(req.itemId, req.unitId, session);
+              if (!claimed) {
+                throw new AppError(
+                  ErrorCodes.EQUIPMENT_UNAVAILABLE,
+                  `${claimedLabel(catalog, req.unitId, 'EQUIPMENT', 1)} is not available`,
+                  409,
+                );
+              }
+              if (claimed.unit.status === 'RETIRED') {
+                throw new AppError(ErrorCodes.BARCODE_RETIRED, `${claimed.unit.code} is retired`, 409);
+              }
+              itemCode = claimed.unit.code;
+              movementDelta = -1;
+            } else {
+              catalog = await ApparatusRepository.findByApparatusId(req.itemId, session);
+              if (!catalog) throw new NotFoundError(ErrorCodes.EQUIPMENT_NOT_FOUND, `Apparatus ${req.itemId} not found`);
+              if (!catalog.group?.openingVerifiedAt) {
+                throw new AppError(
+                  ErrorCodes.EQUIPMENT_UNAVAILABLE,
+                  `${catalog.group?.code ?? catalog.code} has not had its opening count verified`,
+                  409,
+                );
+              }
+              const claimed = await ApparatusRepository.claimGroupAvailable(
+                req.itemId,
+                req.unitId,
+                quantity,
+                session,
               );
+              if (!claimed) {
+                throw new AppError(
+                  ErrorCodes.EQUIPMENT_UNAVAILABLE,
+                  `${claimedLabel(catalog, req.unitId, 'APPARATUS', quantity)} does not have ${quantity} available`,
+                  409,
+                );
+              }
+              itemCode = claimed.group.code;
+              movementDelta = -quantity;
             }
-            if (claimed.unit.status === 'RETIRED') {
-              throw new AppError(ErrorCodes.BARCODE_RETIRED, `${claimed.unit.code} is retired`, 409);
-            }
-            itemCode = claimed.unit.code;
-            movementDelta = -1;
-          } else {
-            catalog = await ApparatusRepository.findByApparatusId(req.itemId, session);
-            if (!catalog) throw new NotFoundError(ErrorCodes.EQUIPMENT_NOT_FOUND, `Apparatus ${req.itemId} not found`);
-            if (!catalog.group?.openingVerifiedAt) {
-              throw new AppError(
-                ErrorCodes.EQUIPMENT_UNAVAILABLE,
-                `${catalog.group?.code ?? catalog.code} has not had its opening count verified`,
-                409,
-              );
-            }
-            const claimed = await ApparatusRepository.claimGroupAvailable(
-              req.itemId,
-              req.unitId,
-              quantity,
-              session,
-            );
-            if (!claimed) {
-              throw new AppError(
-                ErrorCodes.EQUIPMENT_UNAVAILABLE,
-                `${claimedLabel(catalog, req.unitId, 'APPARATUS', quantity)} does not have ${quantity} available`,
-                409,
-              );
-            }
-            itemCode = claimed.group.code;
-            movementDelta = -quantity;
-          }
 
-          const item = {
-            itemKind: req.itemKind,
-            itemId: req.itemId,
-            unitId: req.unitId,
-            code: itemCode,
-            catalogCode: catalog.code,
-            name: catalog.name,
-            quantity,
-            returnedQuantity: 0,
-            conditionBefore: req.conditionBefore || 'GOOD',
-            notes: req.notes,
-          };
-
-          await InventoryMovementModel.create(
-            [{
-              movementId: newId(),
+            const item = {
               itemKind: req.itemKind,
               itemId: req.itemId,
               unitId: req.unitId,
-              type: 'BORROW',
+              code: itemCode,
+              catalogCode: catalog.code,
+              name: catalog.name,
               quantity,
-              quantityDelta: movementDelta,
-              fromBucket: 'available',
-              toBucket: 'borrowed',
-              transactionId: transactionIds[index],
-              reason: 'Borrow',
-              performedBy: processedBy,
-              timestamp: borrowedAt,
-            }],
-            { session },
-          );
+              returnedQuantity: 0,
+              conditionBefore: req.conditionBefore || 'GOOD',
+              notes: req.notes,
+            };
 
-          const txn = await BorrowingRepository.create(
+            await InventoryMovementModel.create(
+              [{
+                movementId: newId(),
+                itemKind: req.itemKind,
+                itemId: req.itemId,
+                unitId: req.unitId,
+                type: 'BORROW',
+                quantity,
+                quantityDelta: movementDelta,
+                fromBucket: 'available',
+                toBucket: 'borrowed',
+                transactionId: transactionIds[index],
+                reason: 'Borrow',
+                performedBy: processedBy,
+                timestamp: borrowedAt,
+              }],
+              { session },
+            );
+
+            const txn = await BorrowingRepository.create(
+              {
+                transactionId: transactionIds[index],
+                batchId,
+                borrower: input.borrower,
+                item,
+                borrowedAt,
+                expectedReturnAt: dueAt,
+                status: 'ACTIVE',
+                processedBy,
+              },
+              session,
+            );
+            transactions.push(txn);
+          }
+
+          batch = await BorrowingRepository.createBatch(
             {
-              transactionId: transactionIds[index],
               batchId,
               borrower: input.borrower,
-              item,
               borrowedAt,
-              expectedReturnAt,
-              status: 'ACTIVE',
+              expectedReturnAt: dueAt,
               processedBy,
+              itemCount: transactions.length,
             },
             session,
           );
-          transactions.push(txn);
         }
 
-        batch = await BorrowingRepository.createBatch(
-          {
-            batchId,
-            borrower: input.borrower,
-            borrowedAt,
-            expectedReturnAt,
+        if (chemicalItems.length) {
+          chemicalReceipt = await recordChemicalUsage(
+            {
+              borrower: input.borrower,
+              items: chemicalItems.map((item) => ({
+                chemicalId: item.chemicalId,
+                amount: item.amount,
+              })),
+            },
             processedBy,
-            itemCount: transactions.length,
-          },
-          session,
-        );
+            session,
+          );
+        }
       });
 
-      await AuditService.record({
-        actorId: processedBy,
-        action: 'BORROW_CREATE',
-        entityType: 'borrowBatch',
-        entityId: batch.batchId,
-        newValues: { transactions: transactions.map((t) => t.transactionId) },
-        workstation,
-      });
-      return { batch, transactions };
+      if (batch) {
+        await AuditService.record({
+          actorId: processedBy,
+          action: 'BORROW_CREATE',
+          entityType: 'borrowBatch',
+          entityId: batch.batchId,
+          newValues: { transactions: transactions.map((t) => t.transactionId) },
+          workstation,
+        });
+      }
+      if (chemicalReceipt) {
+        await AuditService.record({
+          actorId: processedBy,
+          action: 'CHEMICAL_USED',
+          entityType: 'ChemicalTransaction',
+          entityId: chemicalReceipt.transactionId,
+          newValues: {
+            borrower: input.borrower.studentId,
+            lines: chemicalReceipt.lines.map((line) => ({
+              code: line.code,
+              amountMilli: line.amountMilli,
+            })),
+          },
+          workstation,
+        });
+      }
+
+      const staff = chemicalReceipt ? await UserRepository.findByPublicId(processedBy) : null;
+      return {
+        batch,
+        transactions,
+        chemicalUsage: chemicalReceipt
+          ? chemicalTransactionView(chemicalReceipt, staff?.fullName)
+          : null,
+      };
     } finally {
       await session.endSession();
     }
@@ -269,7 +336,14 @@ export const BorrowingService = {
   // rather than looking like an unknown barcode.
   async lookupReturnByCode(code: string) {
     const item = await BarcodeService.lookup(code);
-    const unitId = item.kind === 'EQUIPMENT' ? item.equipment.unitId : item.apparatus.unitId;
+    if (item.kind === 'CHEMICAL') {
+      throw new AppError(
+        ErrorCodes.INVALID_BARCODE,
+        'That is a chemical, not a borrowable item. Record usage on the Chemical Usage page.',
+        400,
+      );
+    }
+    const unitId = item.kind === 'EQUIPMENT' ? item.equipment!.unitId : item.apparatus!.unitId;
     const active = await BorrowingRepository.findActiveByUnit(unitId);
     const latest = active[0] ?? (await BorrowingRepository.findLatestByUnit(unitId));
     const view = (txn: any) => ({

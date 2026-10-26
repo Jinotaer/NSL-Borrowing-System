@@ -1096,6 +1096,37 @@ describe('Saved semester reports and exports', () => {
     expect(target!.getCell(11).value).toBeNull();
   });
 
+  test('keeps the End of Sem column but leaves it blank when asked', async () => {
+    const { year, month } = monthOf(activeStart);
+    const buf = await ReportService.monthlyItemSummaryExcel({
+      year,
+      month,
+      kind: 'APPARATUS',
+      semesterId: activeSemesterId,
+      includeEndOfSem: false,
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as any);
+    const ws = wb.worksheets[0];
+
+    expect(ws.getRow(8).getCell(9).value).toBe('Start of Sem');
+    expect(ws.getRow(8).getCell(10).value).toBe('End of Sem');
+    expect(ws.getRow(8).getCell(11).value).toBe('Remarks');
+    expect(ws.getRow(8).cellCount).toBe(11);
+
+    let target: ExcelJS.Row | null = null;
+    for (let rowNumber = 9; rowNumber <= ws.rowCount; rowNumber += 1) {
+      if (ws.getRow(rowNumber).getCell(1).value === 'CA-9001') {
+        target = ws.getRow(rowNumber);
+        break;
+      }
+    }
+    expect(target).not.toBeNull();
+    expect(target!.getCell(9).value).toBe(10);
+    expect(target!.getCell(10).value).toBeNull();
+    expect(target!.getCell(11).value).toBeNull();
+  });
+
   test('whole-semester apparatus export has a summary tab and monthly tabs', async () => {
     const buf = await ReportService.monthlyItemSummaryExcel({
       kind: 'APPARATUS',
@@ -1126,7 +1157,48 @@ describe('Saved semester reports and exports', () => {
     expect(target).not.toBeNull();
     expect(target!.getCell(3).value).toBe(10);
     expect(target!.getCell(4).value).toBe(11);
-    expect(target!.getCell(5).value).toBeTruthy();
+    // The semester start is relative to today, so the borrow can land in the
+    // first month or the next one. Assert the month columns carry both
+    // transactions instead of assuming which column that is.
+    let monthTotal = 0;
+    for (let column = 5; column <= headers.cellCount - 2; column += 1) {
+      monthTotal += Number(target!.getCell(column).value ?? 0);
+    }
+    expect(monthTotal).toBe(2);
+  });
+
+  test('keeps End of Sem in the semester summary but leaves it blank when asked', async () => {
+    const buf = await ReportService.monthlyItemSummaryExcel({
+      kind: 'APPARATUS',
+      scope: 'SEMESTER',
+      semesterId: activeSemesterId,
+      includeEndOfSem: false,
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as any);
+
+    const summary = wb.worksheets[0];
+    const headers = summary.getRow(8);
+    expect(headers.getCell(3).value).toBe('Start of Sem');
+    expect(headers.getCell(4).value).toBe('End of Sem');
+    expect(headers.getCell(5).value).toBeTruthy();
+    expect(headers.getCell(headers.cellCount).value).toBe('Remarks');
+
+    let target: ExcelJS.Row | null = null;
+    for (let rowNumber = 9; rowNumber <= summary.rowCount; rowNumber += 1) {
+      if (summary.getRow(rowNumber).getCell(1).value === 'CA-9001') {
+        target = summary.getRow(rowNumber);
+        break;
+      }
+    }
+    expect(target).not.toBeNull();
+    expect(target!.getCell(3).value).toBe(10);
+    expect(target!.getCell(4).value).toBeNull();
+    let monthTotal = 0;
+    for (let column = 5; column <= headers.cellCount - 2; column += 1) {
+      monthTotal += Number(target!.getCell(column).value ?? 0);
+    }
+    expect(monthTotal).toBe(2);
   });
 
   test('whole-semester equipment export is monthly tabs only', async () => {

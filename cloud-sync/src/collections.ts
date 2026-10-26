@@ -9,6 +9,8 @@ export const SYNC_COLLECTIONS = [
   'returnrecords',
   'inventorymovements',
   'conditionlogs',
+  'chemicals',
+  'chemicaltransactions',
 ] as const;
 
 export type SyncCollectionName = (typeof SYNC_COLLECTIONS)[number];

@@ -25,7 +25,52 @@ const item = (
   conditionBefore: 'GOOD' as const,
 });
 
+// Chemicals are consumables: one line per chemical with an amount, never a
+// returnable quantity.
+const chemical = (id = 'c1', code = 'CHM-0001') => ({
+  key: cartKey('CHEMICAL', id, id),
+  itemKind: 'CHEMICAL' as const,
+  chemicalId: id,
+  code,
+  name: 'Sodium Hydroxide',
+  unit: 'G' as const,
+  remainingAmount: 500,
+  amount: '',
+});
+
 describe('borrowing cart guards', () => {
+  test('adds a chemical line that starts with an empty amount', () => {
+    const s = useTransactionStore.getState();
+    expect(s.addItem(chemical()).ok).toBe(true);
+    expect(useTransactionStore.getState().items).toHaveLength(1);
+    expect(useTransactionStore.getState().items[0].itemKind).toBe('CHEMICAL');
+  });
+
+  test('blocks the same chemical twice and updates its amount in place', () => {
+    const s = useTransactionStore.getState();
+    s.addItem(chemical());
+    expect(useTransactionStore.getState().addItem(chemical()).ok).toBe(false);
+    const key = cartKey('CHEMICAL', 'c1', 'c1');
+    expect(useTransactionStore.getState().setAmount(key, '12.5').ok).toBe(true);
+    const [line] = useTransactionStore.getState().items;
+    expect(line.itemKind === 'CHEMICAL' && line.amount).toBe('12.5');
+    expect(useTransactionStore.getState().items).toHaveLength(1);
+  });
+
+  test('setQuantity refuses chemical lines', () => {
+    const s = useTransactionStore.getState();
+    s.addItem(chemical());
+    const key = cartKey('CHEMICAL', 'c1', 'c1');
+    expect(useTransactionStore.getState().setQuantity(key, 2).ok).toBe(false);
+  });
+
+  test('equipment and chemicals coexist in one checkout', () => {
+    const s = useTransactionStore.getState();
+    expect(s.addItem(item('EQUIPMENT', 'e1', 'u1')).ok).toBe(true);
+    expect(s.addItem(chemical()).ok).toBe(true);
+    expect(useTransactionStore.getState().items).toHaveLength(2);
+  });
+
   test('blocks the same equipment unit twice', () => {
     const s = useTransactionStore.getState();
     expect(s.addItem(item('EQUIPMENT', 'e1', 'u1')).ok).toBe(true);

@@ -81,6 +81,20 @@ export function BarcodeScanInput<T>({
 }
 
 export function BarcodeResultCard({ result }: { result: BarcodeLookup }) {
+  if (result.kind === 'CHEMICAL') {
+    const chemical = result.chemical;
+    return (
+      <div className="rounded-xl border border-neutral-200/90 bg-white flex items-center justify-between gap-4 p-4">
+        <div>
+          <p className="font-bold text-ink">{chemical?.name ?? 'Unknown chemical'}</p>
+          <p className="tnum text-xs text-slate-500">
+            Chemical · {chemical?.code ?? '—'}
+            {chemical ? ` · ${chemical.remainingAmount} ${chemical.unit === 'ML' ? 'mL' : 'g'} remaining` : ''}
+          </p>
+        </div>
+      </div>
+    );
+  }
   const item = result.kind === 'EQUIPMENT' ? result.equipment : result.apparatus;
   const kindLabel = result.kind === 'EQUIPMENT' ? 'Equipment' : 'Apparatus';
   return (

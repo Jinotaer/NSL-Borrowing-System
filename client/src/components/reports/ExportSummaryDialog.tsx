@@ -37,7 +37,7 @@ interface ExportSummaryDialogProps {
   semester: Semester;
   /** YYYY-MM currently selected on the report page. */
   initialMonthValue?: string;
-  initialKind?: 'EQUIPMENT' | 'APPARATUS';
+  initialKind?: 'EQUIPMENT' | 'APPARATUS' | 'CHEMICAL';
 }
 
 export function ExportSummaryDialog({
@@ -63,8 +63,9 @@ export function ExportSummaryDialog({
 
   const [monthValue, setMonthValue] = useState(defaultMonthValue);
   const [scope, setScope] = useState<'MONTH' | 'SEMESTER'>('MONTH');
-  const [kind, setKind] = useState<'EQUIPMENT' | 'APPARATUS'>(initialKind);
+  const [kind, setKind] = useState<'EQUIPMENT' | 'APPARATUS' | 'CHEMICAL'>(initialKind);
   const [reviewedBy, setReviewedBy] = useState('');
+  const [includeEndOfSem, setIncludeEndOfSem] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,7 +73,8 @@ export function ExportSummaryDialog({
   const reviewedById = useId();
   const selectedMonth = monthOptions.find((option) => option.value === monthValue) ?? null;
   const monthParts = parseMonthValue(monthValue);
-  const kindLabel = kind === 'EQUIPMENT' ? 'Equipment' : 'Apparatus';
+  const kindLabel =
+    kind === 'EQUIPMENT' ? 'Equipment' : kind === 'APPARATUS' ? 'Apparatus' : 'Chemical';
   const status = SEMESTER_STATUS_META[semester.status];
   const monthCount = monthOptions.length;
 
@@ -108,6 +110,7 @@ export function ExportSummaryDialog({
         kind,
         scope,
         semesterId: semester.semesterId,
+        ...(kind === 'APPARATUS' ? { includeEndOfSem } : {}),
         reviewedBy: reviewedBy.trim() || undefined,
       });
 
@@ -255,7 +258,7 @@ export function ExportSummaryDialog({
               {scope === 'SEMESTER' && (
                 <p className="rounded-lg bg-slate-50 p-2.5 text-[11px] leading-relaxed text-slate-600">
                   {kind === 'APPARATUS'
-                    ? `Adds a Semester Summary tab with Start of Sem and End of Sem, then ${monthCount} monthly tabs.`
+                    ? `Adds a Semester Summary tab with Start of Sem and End of Sem${includeEndOfSem ? '' : ' (values blank)'}, then ${monthCount} monthly tabs.`
                     : `Exports ${monthCount} monthly tabs, one per month of this semester.`}
                 </p>
               )}
@@ -268,10 +271,11 @@ export function ExportSummaryDialog({
                 <span>Item Type (Registry)</span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 {[
                   { value: 'EQUIPMENT', label: 'Equipment', desc: 'Machines & devices' },
                   { value: 'APPARATUS', label: 'Apparatus', desc: 'Tools & glassware' },
+                  { value: 'CHEMICAL', label: 'Chemicals', desc: 'Amount used (mL / g)' },
                 ].map((item) => {
                   const selected = kind === item.value;
                   return (
@@ -279,7 +283,7 @@ export function ExportSummaryDialog({
                       key={item.value}
                       type="button"
                       disabled={exporting}
-                      onClick={() => setKind(item.value as 'EQUIPMENT' | 'APPARATUS')}
+                      onClick={() => setKind(item.value as 'EQUIPMENT' | 'APPARATUS' | 'CHEMICAL')}
                       className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition-all ${
                         selected
                           ? 'border-[#0F5C6E] bg-[#0F5C6E]/5 text-slate-900 shadow-xs'
@@ -294,6 +298,24 @@ export function ExportSummaryDialog({
                   );
                 })}
               </div>
+
+              {kind === 'APPARATUS' && (
+                <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+                  <input
+                    type="checkbox"
+                    checked={includeEndOfSem}
+                    onChange={(e) => setIncludeEndOfSem(e.target.checked)}
+                    disabled={exporting}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0F5C6E] focus:ring-[#0F5C6E]"
+                  />
+                  <span className="text-[11px] leading-tight text-slate-600">
+                    <span className="block text-xs font-semibold text-slate-800">
+                      Include End of Sem balance
+                    </span>
+                    Untick to keep the column but leave its values blank.
+                  </span>
+                </label>
+              )}
             </div>
 
             {/* Signatories — printed under the exported table */}
@@ -356,8 +378,10 @@ export function ExportSummaryDialog({
               </p>
               {kind === 'APPARATUS' && (
                 <p className="text-slate-500 text-[11px] leading-relaxed">
-                  Start of Sem and End of Sem use the semester's actual dates. Only
-                  the opening and closing balances are printed.
+                  Start of Sem uses the semester's actual start date.
+                  {includeEndOfSem
+                    ? ' End of Sem prints the closing balance.'
+                    : ' End of Sem is printed with blank values.'}
                 </p>
               )}
             </div>

@@ -1,10 +1,10 @@
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 
 // UUID v4 for internal/public identifiers that staff never read aloud
 // (equipmentId, apparatusId, unitId, operationId, ...). Mongo _id stays
 // ObjectId internally. Borrowing records use readable codes instead (TXN/BRW).
-export const newId = () => uuidv4();
+export const newId = () => randomUUID();
 
 // Code series, two registries plus borrowing:
 //
@@ -15,6 +15,8 @@ export const newId = () => uuidv4();
 //   APPG-0001    apparatus CATALOG    one catalog owning one apparatus group
 //   TXN-00001    borrow TRANSACTION   one equipment unit or apparatus quantity
 //   BRW-00001    borrow BATCH         one borrow action, grouping TXNs
+//   CHM-0001     chemical             one consumable product, one barcode
+//   CHT-00001    chemical TRANSACTION one use/receive/adjust receipt
 //
 // Apparatus units use the category's two-letter prefix (BA, CA, PA, GL) and a
 // per-prefix counter, so Biology and Chemistry each start at 0001. The legacy
@@ -34,10 +36,11 @@ export const CODE_MAX_SEQ = 10 ** CODE_PAD - 1; // 9999 -> padStart would trunca
 export const BORROW_CODE_PAD = 5;
 export const BORROW_CODE_MAX_SEQ = 10 ** BORROW_CODE_PAD - 1; // 99999
 
-export type CodePrefix = 'EQ' | 'APP' | 'EQG' | 'APPG' | 'TXN' | 'BRW';
+export type CodePrefix = 'EQ' | 'APP' | 'EQG' | 'APPG' | 'TXN' | 'BRW' | 'CHM' | 'CHT';
 export type UnitCodePrefix = 'EQ' | 'APP' | 'CATEGORY';
 export type CatalogCodePrefix = 'EQG' | 'APPG';
 export type BorrowCodePrefix = 'TXN' | 'BRW';
+export type ChemicalCodePrefix = 'CHM' | 'CHT';
 
 /** Apparatus category prefixes are exactly two uppercase letters. */
 export const CATEGORY_PREFIX_RE = /^[A-Z]{2}$/;
@@ -63,11 +66,13 @@ const CODE_RE: Record<CodePrefix, RegExp> = {
   APPG: /^APPG-\d{4}$/,
   TXN: /^TXN-\d{5}$/,
   BRW: /^BRW-\d{5}$/,
+  CHM: /^CHM-\d{4}$/,
+  CHT: /^CHT-\d{5}$/,
 };
 
-// Unit codes are either the legacy APP-#### series or a two-letter category
-// prefix. Catalog codes have three/four letters, so they never match.
-const UNIT_CODE_RE = /^(APP|[A-Z]{2})-\d{4}$/;
+// Scannable codes: the legacy APP-#### series, a two-letter apparatus category
+// prefix, or a three-letter CHM chemical code. Catalog codes still never match.
+const UNIT_CODE_RE = /^(APP|[A-Z]{2}|CHM)-\d{4}$/;
 
 /** Scannable codes only: unit series, never catalog or borrowing series. */
 export function isValidCode(code: string): boolean {
@@ -81,8 +86,13 @@ export function isEquipmentUnitCode(code: string): boolean {
 /** True for category-prefixed apparatus units and the legacy APP-#### series. */
 export function isApparatusUnitCode(code: string): boolean {
   const n = code.trim().toUpperCase();
-  if (CODE_RE.EQ.test(n)) return false;
+  if (CODE_RE.EQ.test(n) || CODE_RE.CHM.test(n)) return false;
   return CODE_RE.APP.test(n) || UNIT_CODE_RE.test(n);
+}
+
+/** Chemical product codes are scannable but are not lendable registry items. */
+export function isChemicalCode(code: string): boolean {
+  return CODE_RE.CHM.test(code.trim().toUpperCase());
 }
 
 export function isValidCatalogCode(code: string): boolean {
@@ -137,10 +147,12 @@ const COUNTER_ID: Record<CodePrefix, string> = {
   APPG: 'apparatus_catalog',
   TXN: 'borrow_transaction',
   BRW: 'borrow_batch',
+  CHM: 'chemical',
+  CHT: 'chemical_transaction',
 };
 
-const isBorrowPrefix = (prefix: CodePrefix): prefix is BorrowCodePrefix =>
-  prefix === 'TXN' || prefix === 'BRW';
+const usesLongPad = (prefix: CodePrefix): prefix is BorrowCodePrefix | 'CHT' =>
+  prefix === 'TXN' || prefix === 'BRW' || prefix === 'CHT';
 
 // Atomic counter: findOneAndUpdate with upsert + $inc is a single atomic document
 // update, so concurrent creates can never mint the same sequence number. Must be
@@ -170,12 +182,12 @@ async function nextSequence(
 }
 
 export async function nextCode(prefix: CodePrefix, session?: mongoose.ClientSession): Promise<string> {
-  const borrow = isBorrowPrefix(prefix);
+  const long = usesLongPad(prefix);
   return nextSequence(
     COUNTER_ID[prefix],
     prefix,
-    borrow ? BORROW_CODE_PAD : CODE_PAD,
-    borrow ? BORROW_CODE_MAX_SEQ : CODE_MAX_SEQ,
+    long ? BORROW_CODE_PAD : CODE_PAD,
+    long ? BORROW_CODE_MAX_SEQ : CODE_MAX_SEQ,
     session,
   );
 }

@@ -7,6 +7,8 @@ import { BorrowingTransactionModel } from '../models/BorrowingTransaction';
 import { ReturnRecordModel } from '../models/ReturnRecord';
 import { InventoryMovementModel } from '../models/InventoryMovement';
 import { ConditionLogModel } from '../models/ConditionLog';
+import { ChemicalModel } from '../models/Chemical';
+import { ChemicalTransactionModel } from '../models/ChemicalTransaction';
 
 // The operational data set. Users, audit logs and settings stay local on
 // purpose: the cloud API must never be able to mint an operator account or
@@ -25,6 +27,8 @@ const MODELS: Model<any>[] = [
   ReturnRecordModel,
   InventoryMovementModel,
   ConditionLogModel,
+  ChemicalModel,
+  ChemicalTransactionModel,
 ];
 
 export const SYNC_COLLECTIONS: SyncCollection[] = MODELS.map((model) => ({

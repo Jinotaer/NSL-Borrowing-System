@@ -1,24 +1,27 @@
 import { useState, useMemo } from 'react';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Trash2, Plus, Minus, Printer, Search, ScanLine, Check, X, User, Package, Calendar,
-  CalendarRange, AlertTriangle,
+  CalendarRange, AlertTriangle, FlaskConical,
 } from 'lucide-react';
-import { borrowerSchema, type BorrowerInput } from '../../schemas';
-import { borrowingApi, inventoryItemsApi, qk, useCurrentSemester } from '../../features/queries';
+import type { BorrowerInput } from '../../schemas';
+import {
+  borrowingApi, inventoryItemsApi, qk, useChemicals, useCurrentSemester,
+} from '../../features/queries';
 import { toError } from '../../services/api/client';
-import { friendlyError, COLLEGES, YEAR_LEVELS, DEFAULT_COLLEGE } from '../../constants';
+import { friendlyError } from '../../constants';
 import { useTransactionStore, cartKey } from '../../stores/transactionStore';
 import { useUiStore } from '../../stores/uiStore';
-import type { BorrowingTransaction, InventoryItem, Semester } from '../../types';
+import type {
+  BorrowingTransaction, Chemical, ChemicalTransaction, InventoryItem, Semester,
+} from '../../types';
 import { electron } from '../../services/electron/bridge';
-import { isUnitCode } from '../../lib/scan';
+import { isChemicalCode, isUnitCode } from '../../lib/scan';
 import { semesterRangeLabel } from '../../lib/semester';
 import { cn } from '../../lib/utils';
 import { PageHeader } from '../../components/layout/shell';
+import { BorrowerForm } from '../../components/borrowing/BorrowerForm';
 import { Button, Field, TextInput, Select } from '../../components/ui/controls';
 import { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableCell } from '../../components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogBody, DialogFooter, DialogClose } from '../../components/ui/dialog';
@@ -310,7 +313,11 @@ function BorrowWizard({ semester, onClose }: { semester: Semester; onClose: () =
   const [step, setStep] = useState<Step>('borrower');
   const [borrower, setBorrower] = useState<BorrowerInput | null>(null);
   const [due, setDue] = useState('');
-  const [done, setDone] = useState<null | { batchId: string; transactions: BorrowingTransaction[] }>(null);
+  const [done, setDone] = useState<null | {
+    batchId: string | null;
+    transactions: BorrowingTransaction[];
+    chemicalUsage: ChemicalTransaction | null;
+  }>(null);
   const [savedOfflineNote, setSavedOfflineNote] = useState(false);
   const [error, setError] = useState('');
   const items = useTransactionStore((s) => s.items);
@@ -325,7 +332,14 @@ function BorrowWizard({ semester, onClose }: { semester: Semester; onClose: () =
       qc.invalidateQueries({ queryKey: ['txns'] });
       qc.invalidateQueries({ queryKey: ['inventory'] });
       qc.invalidateQueries({ queryKey: ['equipment'] });
-      setDone({ batchId: result.batch.batchId, transactions: result.transactions });
+      qc.invalidateQueries({ queryKey: qk.chemicals });
+      qc.invalidateQueries({ queryKey: qk.chemicalUsages });
+      qc.invalidateQueries({ queryKey: ['reports'] });
+      setDone({
+        batchId: result.batch?.batchId ?? null,
+        transactions: result.transactions,
+        chemicalUsage: result.chemicalUsage,
+      });
       setStep('done');
       setSavedOfflineNote(true); // local-first: cloud sync follows via queue
       clear();
@@ -350,7 +364,9 @@ function BorrowWizard({ semester, onClose }: { semester: Semester; onClose: () =
         <DialogHeader className="border-b border-neutral-100 pb-4">
           <div>
             <DialogTitle>Borrow items</DialogTitle>
-            <DialogDescription>Create a new laboratory borrowing transaction.</DialogDescription>
+            <DialogDescription>
+              Record equipment and apparatus loans, and chemical usage, in one transaction.
+            </DialogDescription>
           </div>
           <DialogClose onClose={onClose} />
         </DialogHeader>
@@ -377,12 +393,30 @@ function BorrowWizard({ semester, onClose }: { semester: Semester; onClose: () =
             <ItemsStep
               onBack={() => setStep('borrower')}
               onNext={() => {
-                if (items.length) {
-                  setError('');
-                  setStep('review');
-                } else {
+                if (!items.length) {
                   setError('Add at least one item.');
+                  return;
                 }
+                const chemical = items.find(
+                  (i) => i.itemKind === 'CHEMICAL' && !(Number(i.amount) > 0),
+                );
+                if (chemical) {
+                  setError(`Enter the amount used for ${chemical.code}.`);
+                  return;
+                }
+                const over = items.find(
+                  (i) =>
+                    i.itemKind === 'CHEMICAL' &&
+                    Number(i.amount) > i.remainingAmount,
+                );
+                if (over && over.itemKind === 'CHEMICAL') {
+                  setError(
+                    `${over.code} only has ${over.remainingAmount} ${over.unit === 'ML' ? 'mL' : 'g'} remaining.`,
+                  );
+                  return;
+                }
+                setError('');
+                setStep('review');
               }}
             />
           )}
@@ -391,45 +425,80 @@ function BorrowWizard({ semester, onClose }: { semester: Semester; onClose: () =
               busy={create.isPending}
               onBack={() => setStep('items')}
               onConfirm={() => {
-                if (!due) { setError('Set the expected return date.'); return; }
+                const hasLendable = items.some((i) => i.itemKind !== 'CHEMICAL');
+                if (hasLendable && !due) { setError('Set the expected return date.'); return; }
                 setError('');
                 create.mutate({
                   borrower,
-                  items: items.map((i) => ({
-                    itemKind: i.itemKind,
-                    itemId: i.itemId,
-                    unitId: i.unitId,
-                    conditionBefore: i.conditionBefore,
-                    notes: i.notes,
-                    quantity: i.quantity,
-                  })),
-                  expectedReturnAt: new Date(due).toISOString(),
+                  items: items.map((i) =>
+                    i.itemKind === 'CHEMICAL'
+                      ? {
+                          itemKind: 'CHEMICAL',
+                          chemicalId: i.chemicalId,
+                          amount: Number(i.amount),
+                        }
+                      : {
+                          itemKind: i.itemKind,
+                          itemId: i.itemId,
+                          unitId: i.unitId,
+                          conditionBefore: i.conditionBefore,
+                          notes: i.notes,
+                          quantity: i.quantity,
+                        },
+                  ),
+                  ...(hasLendable ? { expectedReturnAt: new Date(due).toISOString() } : {}),
                 });
               }} />
           )}
           {step === 'done' && done && (
             <div className="rounded-xl border border-neutral-200/90 bg-white p-8 text-center">
-              <h2 className="text-xl font-bold text-ink">Borrowing successful</h2>
-              <p className="tnum mt-1 font-mono text-sm text-slate-500">Batch: {done.batchId}</p>
-              <ul className="mx-auto mt-4 max-w-md space-y-1.5 text-left">
-                {done.transactions.map((t) => (
-                  <li key={t.transactionId} className="flex items-center justify-between gap-3 rounded-lg border border-neutral-100 px-3 py-2 text-xs">
-                    <span className="min-w-0 truncate">
-                      <span className="font-mono text-neutral-500 tnum">{t.item.code}</span>{' '}
-                      <span className="font-medium text-neutral-900">{t.item.name}</span>
-                    </span>
-                    <span className="shrink-0 font-mono font-semibold text-neutral-800 tnum">
-                      {t.item.quantity > 1 && <span className="mr-2 text-neutral-500">×{t.item.quantity}</span>}
-                      {t.transactionId}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <h2 className="text-xl font-bold text-ink">Transaction recorded</h2>
+              {done.batchId && (
+                <p className="tnum mt-1 font-mono text-sm text-slate-500">Batch: {done.batchId}</p>
+              )}
+              {done.transactions.length > 0 && (
+                <ul className="mx-auto mt-4 max-w-md space-y-1.5 text-left">
+                  {done.transactions.map((t) => (
+                    <li key={t.transactionId} className="flex items-center justify-between gap-3 rounded-lg border border-neutral-100 px-3 py-2 text-xs">
+                      <span className="min-w-0 truncate">
+                        <span className="font-mono text-neutral-500 tnum">{t.item.code}</span>{' '}
+                        <span className="font-medium text-neutral-900">{t.item.name}</span>
+                      </span>
+                      <span className="shrink-0 font-mono font-semibold text-neutral-800 tnum">
+                        {t.item.quantity > 1 && <span className="mr-2 text-neutral-500">×{t.item.quantity}</span>}
+                        {t.transactionId}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {done.chemicalUsage && (
+                <div className="mx-auto mt-4 max-w-md rounded-lg border border-neutral-100 px-3 py-2 text-left">
+                  <p className="font-mono text-xs text-neutral-500 tnum">
+                    Chemical receipt: {done.chemicalUsage.transactionId}
+                  </p>
+                  <ul className="mt-1 space-y-1">
+                    {done.chemicalUsage.lines.map((line) => (
+                      <li key={line.chemicalId} className="flex items-center justify-between gap-3 text-xs">
+                        <span className="min-w-0 truncate">
+                          <span className="font-mono text-neutral-500 tnum">{line.code}</span>{' '}
+                          <span className="font-medium text-neutral-900">{line.name}</span>
+                        </span>
+                        <span className="shrink-0 font-semibold text-neutral-800 tnum">
+                          {line.amount} {line.unit === 'ML' ? 'mL' : 'g'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {savedOfflineNote && <p className="mx-auto mt-3 max-w-md rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-900">Saved locally. Cloud synchronization follows automatically — this is not a failure.</p>}
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 {/* <Button variant="secondary" onClick={() => electron()?.print()}><Printer className="h-4 w-4" /> Print receipt</Button> */}
-                <Button variant="secondary" onClick={() => { setStep('borrower'); setBorrower(null); setDone(null); setDue(''); }}>New borrowing</Button>
-                <Button onClick={() => nav(`/borrow/batches/${done.batchId}`)}>View batch</Button>
+                <Button variant="secondary" onClick={() => { setStep('borrower'); setBorrower(null); setDone(null); setDue(''); }}>New transaction</Button>
+                {done.batchId && (
+                  <Button onClick={() => nav(`/borrow/batches/${done.batchId}`)}>View batch</Button>
+                )}
                 <Button variant="secondary" onClick={onClose}>Close</Button>
               </div>
             </div>
@@ -445,78 +514,11 @@ function BorrowWizard({ semester, onClose }: { semester: Semester; onClose: () =
   );
 }
 
-function BorrowerForm({ initial, onNext }: { initial: BorrowerInput | null; onNext: (b: BorrowerInput) => void }) {
-  const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm<BorrowerInput>({
-    resolver: zodResolver(borrowerSchema),
-    defaultValues: initial ?? { borrowerType: 'STUDENT', college: DEFAULT_COLLEGE },
-  });
-  const isFaculty = watch('borrowerType') === 'FACULTY';
-  return (
-    <form className="rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5 space-y-4" onSubmit={handleSubmit(onNext)} aria-label="Borrower information">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-2">
-        <Field label="Borrower type" htmlFor="b-type" error={errors.borrowerType?.message}>
-          <Select
-            id="b-type"
-            {...register('borrowerType', {
-              onChange: (e) => {
-                // Clear fields that belong to the other borrower type so a
-                // faculty record cannot keep a course/year/instructor and a
-                // student record cannot keep a department.
-                if (e.target.value === 'FACULTY') {
-                  setValue('course', '');
-                  setValue('yearLevel', '');
-                  setValue('instructor', '');
-                } else {
-                  setValue('department', '');
-                }
-              },
-            })}
-          >
-            <option value="STUDENT">Student</option>
-            <option value="FACULTY">Faculty</option>
-          </Select>
-        </Field>
-        <Field label="Full name" htmlFor="b-name" error={errors.fullName?.message}>
-          <TextInput id="b-name" {...register('fullName')} autoComplete="off" placeholder='Ex. Juan Dela Cruz'/>
-        </Field>
-        <Field label={isFaculty ? 'Employee ID number' : 'Student ID number'} htmlFor="b-student-id" error={errors.studentId?.message}>
-          <TextInput id="b-student-id" {...register('studentId')} className="tnum" autoComplete="off" placeholder='Ex. 23012345' />
-        </Field>
-        <Field label="College" htmlFor="b-college" error={errors.college?.message}>
-          <Select id="b-college" {...register('college')}>
-            {COLLEGES.map((c) => <option key={c} value={c}>{c}</option>)}
-          </Select>
-        </Field>
-        {isFaculty ? (
-          <Field label="Department" htmlFor="b-department" error={errors.department?.message}>
-            <TextInput id="b-department" {...register('department')} autoComplete="off" placeholder='Ex. Department of Physics'/>
-          </Field>
-        ) : (
-          <>
-            <Field label="Course / program" htmlFor="b-course" error={errors.course?.message}>
-              <TextInput id="b-course" {...register('course')} autoComplete="off" placeholder='Ex. BS in Physics'/>
-            </Field>
-            <Field label="Year level" htmlFor="b-year" error={errors.yearLevel?.message}>
-              <Select id="b-year" {...register('yearLevel')}>
-                <option value="">Not stated</option>
-                {YEAR_LEVELS.map((y) => <option key={y} value={y}>{y}</option>)}
-              </Select>
-            </Field>
-            <Field label="Instructor" htmlFor="b-instructor" error={errors.instructor?.message}>
-              <TextInput id="b-instructor" {...register('instructor')} autoComplete="off" placeholder='Ex.Juan Dela Cruz@'/>
-            </Field>
-          </>
-        )}
-      </div>
-      <div className="flex justify-end border-t border-neutral-100 pt-4"><Button type="submit">Continue to items</Button></div>
-    </form>
-  );
-}
-
 function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
   const items = useTransactionStore((s) => s.items);
   const addItem = useTransactionStore((s) => s.addItem);
   const setQuantity = useTransactionStore((s) => s.setQuantity);
+  const setAmount = useTransactionStore((s) => s.setAmount);
   const removeItem = useTransactionStore((s) => s.removeItem);
   const [localErr, setLocalErr] = useState('');
   const [query, setQuery] = useState('');
@@ -528,6 +530,18 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
     queryKey: ['inventory', 'items', { q: query }],
     queryFn: () => inventoryItemsApi.list({ limit: 25, ...(query ? { search: query } : {}) }),
   });
+  const chemicalCatalog = useChemicals({
+    limit: 25,
+    ...(query ? { search: query } : {}),
+  });
+  const totalLendableUnits = items.reduce(
+    (n, i) => n + (i.itemKind === 'CHEMICAL' ? 0 : i.quantity),
+    0,
+  );
+  const chemicalLineCount = items.reduce(
+    (n, i) => n + (i.itemKind === 'CHEMICAL' ? 1 : 0),
+    0,
+  );
 
   const unavailableReason = (row: InventoryItem) => {
     if (row.itemKind === 'APPARATUS' && row.openingVerified === false) {
@@ -560,7 +574,44 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
     } else {
       const line = useTransactionStore.getState().items.find((i) => i.key === cartKey(row.itemKind, row.itemId, row.unitId));
       setLocalErr('');
-      setLastAdded({ code: row.code, name: row.name, quantity: line?.quantity ?? 1 });
+      setLastAdded({
+        code: row.code,
+        name: row.name,
+        quantity: line && line.itemKind !== 'CHEMICAL' ? line.quantity : 1,
+      });
+    }
+    inputRef.current?.focus();
+  };
+
+  const handleAddChemical = (chemical: Chemical) => {
+    if (!chemical.active) {
+      setLocalErr(`${chemical.code} is archived and cannot be used.`);
+      setLastAdded(null);
+      return;
+    }
+    if (chemical.remainingAmount <= 0) {
+      setLocalErr(`${chemical.code} has no stock remaining.`);
+      setLastAdded(null);
+      return;
+    }
+    const key = cartKey('CHEMICAL', chemical.chemicalId, chemical.chemicalId);
+    const res = addItem({
+      key,
+      itemKind: 'CHEMICAL',
+      chemicalId: chemical.chemicalId,
+      code: chemical.code,
+      name: chemical.name,
+      unit: chemical.unit,
+      remainingAmount: chemical.remainingAmount,
+      amount: '',
+    });
+    if (!res.ok) {
+      setLocalErr(res.reason ?? 'Could not add chemical.');
+      setLastAdded(null);
+    } else {
+      setLocalErr('');
+      setLastAdded({ code: chemical.code, name: chemical.name, quantity: 1 });
+      setQuery('');
     }
     inputRef.current?.focus();
   };
@@ -576,6 +627,14 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
     setLocalErr('');
     try {
       const r = await inventoryItemsApi.lookupBarcode(code);
+      if (r.kind === 'CHEMICAL') {
+        if (!r.chemical) {
+          setLocalErr('That code has no matching record.');
+          return;
+        }
+        handleAddChemical(r.chemical);
+        return;
+      }
       const item = r.kind === 'EQUIPMENT' ? r.equipment : r.apparatus;
       if (!item) {
         setLocalErr('That code has no matching record.');
@@ -615,7 +674,11 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
       } else {
         const line = useTransactionStore.getState().items.find((i) => i.key === key);
         setLocalErr('');
-        setLastAdded({ code: item.code, name: item.name, quantity: line?.quantity ?? 1 });
+        setLastAdded({
+          code: item.code,
+          name: item.name,
+          quantity: line && line.itemKind !== 'CHEMICAL' ? line.quantity : 1,
+        });
         setQuery('');
       }
     } catch (e) {
@@ -644,7 +707,7 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
     <div className="space-y-4">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Unified Scan & Search card - RIGHT SIDE */}
-        <div className="lg:col-span-7 rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5 space-y-4">
+        <div className="lg:col-span-6 rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5 space-y-4">
           <div>
             <label htmlFor="item-scan-search" className="label flex items-center justify-between">
               <span className="flex items-center gap-2 font-semibold text-neutral-900">
@@ -666,7 +729,7 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
                   const next = e.target.value;
                   setQuery(next);
                   if (localErr) setLocalErr('');
-                  if (isUnitCode(next)) {
+                  if (isUnitCode(next) || isChemicalCode(next)) {
                     setQuery('');
                     scan.submit(next);
                   }
@@ -764,7 +827,7 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
                         <TableCell className="text-right">
                           {line ? (
                             <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200/60">
-                              <Check className="h-3 w-3" /> Added{line.quantity > 1 ? ` ×${line.quantity}` : ''}
+                              <Check className="h-3 w-3" /> Added{line && line.itemKind !== 'CHEMICAL' && line.quantity > 1 ? ` ×${line.quantity}` : ''}
                             </span>
                           ) : available ? (
                             <button
@@ -789,10 +852,85 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
               </Table>
             </div>
           )}
+
+          {/* Chemicals are consumables, so they use an amount instead of a
+              status/quantity. Scanning one adds a cart line awaiting mL/g. */}
+          <div className="border-t border-neutral-100 pt-4">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                <FlaskConical className="h-3.5 w-3.5" aria-hidden />
+                Chemicals (consumables)
+              </span>
+              <span className="text-xs text-neutral-400 tnum">
+                {chemicalCatalog.data?.items?.length ?? 0} chemical
+                {(chemicalCatalog.data?.items?.length ?? 0) === 1 ? '' : 's'}
+              </span>
+            </div>
+
+            {chemicalCatalog.isPending ? (
+              <p className="py-6 text-center text-sm text-neutral-400">Loading chemicals…</p>
+            ) : (chemicalCatalog.data?.items ?? []).length === 0 ? (
+              <div className="py-6 text-center text-sm text-neutral-500">
+                No matching chemicals found{query ? ` for "${query}"` : ''}.
+              </div>
+            ) : (
+              <div className="max-h-[230px] overflow-y-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Chemical</TableHead>
+                      <TableHead>Remaining</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {chemicalCatalog.data?.items.map((chemical) => {
+                      const key = cartKey('CHEMICAL', chemical.chemicalId, chemical.chemicalId);
+                      const added = items.some((i) => i.key === key);
+                      const unit = chemical.unit === 'ML' ? 'mL' : 'g';
+                      return (
+                        <TableRow key={key}>
+                          <TableCell>
+                            <p className="font-semibold text-neutral-900">{chemical.name}</p>
+                            <p className="font-mono text-xs text-neutral-500">
+                              {chemical.code}
+                              {chemical.specification ? ` · ${chemical.specification}` : ''}
+                            </p>
+                          </TableCell>
+                          <TableCell>
+                            <span className="text-xs font-medium text-neutral-700 tnum">
+                              {chemical.remainingAmount} {unit}
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {added ? (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200/60 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
+                                <Check className="h-3 w-3" /> Added
+                              </span>
+                            ) : chemical.remainingAmount > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => handleAddChemical(chemical)}
+                                className="btn-secondary inline-flex items-center gap-1 px-3 py-1 text-xs font-medium hover:border-neutral-400"
+                              >
+                                <Plus className="h-3.5 w-3.5" /> Add
+                              </button>
+                            ) : (
+                              <span className="text-xs text-neutral-400">No stock</span>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </div>
         </div>
       </div>
        {/* Current transaction card - LEFT SIDE */}
-        <div className="lg:col-span-5 rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5">
+        <div className="lg:col-span-6 rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5">
           <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
             <h3 className="font-semibold text-neutral-900 text-sm flex items-center gap-2">
               <span>Current transaction</span>
@@ -802,7 +940,8 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
             </h3>
             {items.length > 0 && (
               <span className="text-xs text-neutral-500 tnum">
-                {items.reduce((n, i) => n + i.quantity, 0)} {items.reduce((n, i) => n + i.quantity, 0) === 1 ? 'unit' : 'units'}
+                {totalLendableUnits} {totalLendableUnits === 1 ? 'unit' : 'units'}
+                {chemicalLineCount > 0 && ` · ${chemicalLineCount} chemical${chemicalLineCount === 1 ? '' : 's'}`}
               </span>
             )}
           </div>
@@ -821,7 +960,7 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
                   <TableRow>
                     <TableHead>Item</TableHead>
                     <TableHead>Code</TableHead>
-                    <TableHead className="text-center">Qty</TableHead>
+                    <TableHead className="text-center">Qty / amount used</TableHead>
                     <TableHead>Cond</TableHead>
                     <TableHead className="w-8"><span className="sr-only">Remove</span></TableHead>
                   </TableRow>
@@ -836,33 +975,65 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
                       </TableCell>
                       <TableCell className="tnum font-mono text-xs text-neutral-600">{i.code}</TableCell>
                       <TableCell className="tnum font-medium text-neutral-900 text-center text-xs sm:text-sm">
-                        {i.itemKind === 'EQUIPMENT' ? (
-                          i.quantity
+                        {i.itemKind === 'CHEMICAL' ? (
+                          <div className="flex flex-col items-center gap-0.5">
+                            <div className="inline-flex items-center overflow-hidden rounded-md border border-neutral-300 bg-white focus-within:border-lab-600 focus-within:ring-1 focus-within:ring-lab-600">
+                              <input
+                                type="number"
+                                min="0.001"
+                                step="0.001"
+                                max={i.remainingAmount}
+                                value={i.amount}
+                                onChange={(e) => setAmount(i.key, e.target.value)}
+                                aria-label={`Amount of ${i.name} used in ${i.unit === 'ML' ? 'millilitres' : 'grams'}`}
+                                placeholder="0"
+                                className="w-16 bg-white px-2 py-1 text-right text-sm tnum focus:outline-none"
+                              />
+                              <span className="border-l border-neutral-200 bg-neutral-50 px-1.5 py-1 text-[10px] font-semibold uppercase text-neutral-600">
+                                {i.unit === 'ML' ? 'mL' : 'g'}
+                              </span>
+                            </div>
+                            <span className="text-[10px] text-neutral-400 tnum">
+                              of {i.remainingAmount} {i.unit === 'ML' ? 'mL' : 'g'} available
+                            </span>
+                          </div>
+                        ) : i.itemKind === 'EQUIPMENT' ? (
+                          <span className="inline-flex min-w-8 justify-center rounded-md border border-neutral-200 bg-neutral-50 px-2 py-1 text-sm font-semibold">
+                            {i.quantity}
+                          </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1">
+                          <span className="inline-flex items-center overflow-hidden rounded-md border border-neutral-300 bg-white">
                             <button
                               type="button"
                               onClick={() => setQuantity(i.key, i.quantity - 1)}
                               disabled={i.quantity <= 1}
                               aria-label={`One fewer ${i.name}`}
-                              className="rounded border border-neutral-200 p-0.5 text-neutral-500 hover:bg-neutral-50 disabled:opacity-30"
+                              title={`One fewer ${i.name}`}
+                              className="px-1.5 py-1 text-neutral-600 hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-30"
                             >
-                              <Minus className="h-3 w-3" />
+                              <Minus className="h-3.5 w-3.5" />
                             </button>
-                            <span className="w-6 text-center">{i.quantity}</span>
+                            <span className="min-w-8 border-x border-neutral-200 bg-neutral-50 px-1.5 py-1 text-center text-sm font-semibold">
+                              {i.quantity}
+                            </span>
                             <button
                               type="button"
                               onClick={() => setQuantity(i.key, i.quantity + 1)}
                               disabled={i.quantity >= (i.maxQuantity ?? 500)}
                               aria-label={`One more ${i.name}`}
-                              className="rounded border border-neutral-200 p-0.5 text-neutral-500 hover:bg-neutral-50 disabled:opacity-30"
+                              title={`One more ${i.name}`}
+                              className="px-1.5 py-1 text-neutral-600 hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-30"
                             >
-                              <Plus className="h-3 w-3" />
+                              <Plus className="h-3.5 w-3.5" />
                             </button>
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className="text-xs text-neutral-600">{i.conditionBefore === 'GOOD' ? 'Good' : 'Fair'}</TableCell>
+                      <TableCell className="text-xs text-neutral-600">
+                        {i.itemKind === 'CHEMICAL'
+                          ? '—'
+                          : i.conditionBefore === 'GOOD' ? 'Good' : 'Fair'}
+                      </TableCell>
                       <TableCell className="text-right">
                         <button
                           type="button"
@@ -882,9 +1053,14 @@ function ItemsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void 
                 </TableBody>
                 <TableFooter>
                   <TableRow>
-                    <TableCell colSpan={2} className="font-semibold text-neutral-900 text-xs sm:text-sm">Total units</TableCell>
+                    <TableCell colSpan={2} className="font-semibold text-neutral-900 text-xs sm:text-sm">Total</TableCell>
                     <TableCell className="tnum font-semibold text-neutral-900 text-center text-xs sm:text-sm">
-                      {items.reduce((n, i) => n + i.quantity, 0)}
+                      {totalLendableUnits} unit{totalLendableUnits === 1 ? '' : 's'}
+                      {chemicalLineCount > 0 && (
+                        <span className="ml-1 font-normal text-neutral-500">
+                          + {chemicalLineCount} chem
+                        </span>
+                      )}
                     </TableCell>
                     <TableCell colSpan={2} />
                   </TableRow>
@@ -911,7 +1087,12 @@ function ReviewStep({ borrower, due, setDue, busy, onBack, onConfirm }: {
   busy: boolean; onBack: () => void; onConfirm: () => void;
 }) {
   const items = useTransactionStore((s) => s.items);
-  const totalUnits = items.reduce((n, i) => n + i.quantity, 0);
+  const totalUnits = items.reduce(
+    (n, i) => n + (i.itemKind === 'CHEMICAL' ? 0 : i.quantity),
+    0,
+  );
+  const chemicalLineCount = items.filter((i) => i.itemKind === 'CHEMICAL').length;
+  const hasLendable = items.some((i) => i.itemKind !== 'CHEMICAL');
 
   return (
     <div className="space-y-4">
@@ -980,13 +1161,14 @@ function ReviewStep({ borrower, due, setDue, busy, onBack, onConfirm }: {
         <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
           <div className="flex items-center gap-2">
             <Package className="h-4 w-4 text-neutral-500" />
-            <h4 className="text-sm font-semibold text-neutral-900">Items to borrow</h4>
+            <h4 className="text-sm font-semibold text-neutral-900">Items and chemicals</h4>
             <span className="inline-flex items-center justify-center rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-semibold text-neutral-700 tnum">
               {items.length}
             </span>
           </div>
           <span className="text-xs text-neutral-500 tnum">
-            {totalUnits} {totalUnits === 1 ? 'total unit' : 'total units'}
+            {totalUnits} unit{totalUnits === 1 ? '' : 's'}
+            {chemicalLineCount > 0 && ` · ${chemicalLineCount} chemical${chemicalLineCount === 1 ? '' : 's'}`}
           </span>
         </div>
 
@@ -996,7 +1178,7 @@ function ReviewStep({ borrower, due, setDue, busy, onBack, onConfirm }: {
               <TableRow>
                 <TableHead>Item</TableHead>
                 <TableHead>Code</TableHead>
-                <TableHead className="text-center">Qty</TableHead>
+                <TableHead className="text-center">Qty / amount</TableHead>
                 <TableHead>Condition</TableHead>
               </TableRow>
             </TableHeader>
@@ -1010,10 +1192,14 @@ function ReviewStep({ borrower, due, setDue, busy, onBack, onConfirm }: {
                     {i.code}
                   </TableCell>
                   <TableCell className="tnum text-xs text-neutral-700 text-center">
-                    {i.quantity}
+                    {i.itemKind === 'CHEMICAL'
+                      ? `${i.amount || 0} ${i.unit === 'ML' ? 'mL' : 'g'}`
+                      : i.quantity}
                   </TableCell>
                   <TableCell className="text-xs text-neutral-600">
-                    {i.conditionBefore === 'FAIR' ? 'Fair' : 'Good'}
+                    {i.itemKind === 'CHEMICAL'
+                      ? '—'
+                      : i.conditionBefore === 'FAIR' ? 'Fair' : 'Good'}
                   </TableCell>
                 </TableRow>
               ))}
@@ -1022,32 +1208,34 @@ function ReviewStep({ borrower, due, setDue, busy, onBack, onConfirm }: {
         </div>
       </div>
 
-      {/* Expected Return Schedule Card */}
-      <div className="rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5">
-        <div className="flex items-center gap-2 mb-3">
-          <Calendar className="h-4 w-4 text-neutral-500" />
-          <h4 className="text-sm font-semibold text-neutral-900">Expected return schedule</h4>
+      {/* Chemicals never come back, so only lendables need a due date. */}
+      {hasLendable && (
+        <div className="rounded-xl border border-neutral-200/90 bg-white p-4 sm:p-5">
+          <div className="flex items-center gap-2 mb-3">
+            <Calendar className="h-4 w-4 text-neutral-500" />
+            <h4 className="text-sm font-semibold text-neutral-900">Expected return schedule</h4>
+          </div>
+          <Field label="Expected return date and time" htmlFor="expected-due">
+            <TextInput
+              id="expected-due"
+              type="datetime-local"
+              value={due}
+              min={localDateTimeMin()}
+              onChange={(e) => setDue(e.target.value)}
+              required
+            />
+          </Field>
+          <p className="mt-1.5 text-xs text-neutral-500">
+            This due date and time applies to every item in the batch.
+          </p>
         </div>
-        <Field label="Expected return date and time" htmlFor="expected-due">
-          <TextInput
-            id="expected-due"
-            type="datetime-local"
-            value={due}
-            min={localDateTimeMin()}
-            onChange={(e) => setDue(e.target.value)}
-            required
-          />
-        </Field>
-        <p className="mt-1.5 text-xs text-neutral-500">
-          This due date and time applies to every item in the batch.
-        </p>
-      </div>
+      )}
 
       {/* Modal Actions */}
       <div className="flex items-center justify-between border-t border-neutral-100 pt-4">
         <Button variant="secondary" onClick={onBack}>Back</Button>
         <Button onClick={onConfirm} disabled={busy}>
-          {busy ? 'Saving borrowing transaction…' : 'Confirm borrowing'}
+          {busy ? 'Saving transaction…' : 'Confirm transaction'}
         </Button>
       </div>
     </div>

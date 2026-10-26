@@ -80,6 +80,10 @@ export const ReportController = {
       throw new ValidationError('Scope must be MONTH or SEMESTER');
     }
     const scope = scopeValue === 'SEMESTER' ? 'SEMESTER' : 'MONTH';
+    const includeEndOfSem =
+      req.query.includeEndOfSem === undefined
+        ? undefined
+        : String(req.query.includeEndOfSem).toLowerCase() !== 'false';
     const semesterId =
       typeof req.query.semesterId === 'string' ? req.query.semesterId : undefined;
     const semesterStart =
@@ -105,6 +109,7 @@ export const ReportController = {
       semesterId,
       semesterStart,
       semesterEnd,
+      includeEndOfSem,
       preparedBy: actor?.fullName,
       reviewedBy: reviewedBy || undefined,
     });

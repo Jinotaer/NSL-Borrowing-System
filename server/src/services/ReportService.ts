@@ -3,6 +3,9 @@ import { BorrowBatchModel } from '../models/BorrowBatch';
 import { EquipmentModel } from '../models/Equipment';
 import { ApparatusModel } from '../models/Apparatus';
 import { ConditionLogModel } from '../models/ConditionLog';
+import { ChemicalModel } from '../models/Chemical';
+import { ChemicalTransactionModel } from '../models/ChemicalTransaction';
+import { fromMilli } from '../utils/amounts';
 import { InventoryMovementModel } from '../models/InventoryMovement';
 import {
   bookQuantity,
@@ -404,7 +407,7 @@ export const ReportService = {
   async monthlyItemSummary(params: {
     year?: number;
     month?: number;
-    kind?: 'EQUIPMENT' | 'APPARATUS' | 'ALL';
+    kind?: 'EQUIPMENT' | 'APPARATUS' | 'CHEMICAL' | 'ALL';
     search?: string;
     /** When supplied, the month is clipped to this saved semester. */
     semesterId?: string;
@@ -443,6 +446,19 @@ export const ReportService = {
       }
       periodStart = clipped.start;
       periodEnd = clipped.end;
+    }
+
+    // Chemicals are a separate ledger with amounts instead of borrow events, so
+    // they get their own aggregation but keep the same weekly response shape.
+    if (kind === 'CHEMICAL') {
+      return this.chemicalMonthlySummary({
+        year,
+        month,
+        semester,
+        periodStart,
+        periodEnd,
+        search,
+      });
     }
 
     // 1. Fetch catalogs based on kind filter
@@ -689,6 +705,123 @@ export const ReportService = {
       items: filtered,
     };
   },
+  /**
+   * Chemical usage for the same monthly/weekly buckets as equipment. Amounts
+   * are in each item's own base unit (mL or g), so top-level totals mix units
+   * and are informational only; the UI hides them for chemicals.
+   */
+  async chemicalMonthlySummary(params: {
+    year: number;
+    month?: number;
+    semester: SemesterView | null;
+    periodStart: Date | null;
+    periodEnd: Date | null;
+    search?: string;
+  }) {
+    const yearStart = new Date(params.year, 0, 1);
+    const yearEnd = new Date(params.year + 1, 0, 1);
+
+    const [chemicals, usages] = await Promise.all([
+      ChemicalModel.find({})
+        .select('chemicalId code name form unit remainingMilli packageSizeMilli active')
+        .lean(),
+      ChemicalTransactionModel.find({
+        type: 'USE',
+        timestamp: { $gte: yearStart, $lt: yearEnd },
+      })
+        .select('timestamp lines')
+        .lean(),
+    ]);
+
+    type ChemicalStats = {
+      monthlyMilli: number[];
+      weeklyMilli: [number, number, number, number, number];
+      periodMilli: number;
+      yearMilli: number;
+    };
+    const emptyStats = (): ChemicalStats => ({
+      monthlyMilli: Array(12).fill(0),
+      weeklyMilli: [0, 0, 0, 0, 0],
+      periodMilli: 0,
+      yearMilli: 0,
+    });
+    const stats = new Map<string, ChemicalStats>();
+
+    for (const usage of usages as any[]) {
+      const at = new Date(usage.timestamp);
+      const usageMonth = at.getMonth();
+      for (const line of usage.lines ?? []) {
+        let stat = stats.get(line.chemicalId);
+        if (!stat) {
+          stat = emptyStats();
+          stats.set(line.chemicalId, stat);
+        }
+        stat.monthlyMilli[usageMonth] += line.amountMilli;
+        stat.yearMilli += line.amountMilli;
+
+        if (params.periodStart && at < params.periodStart) continue;
+        if (params.periodEnd && at > params.periodEnd) continue;
+        if (!params.periodStart && params.month && usageMonth + 1 !== params.month) continue;
+
+        stat.periodMilli += line.amountMilli;
+        const day = at.getDate();
+        const weekIdx = day <= 7 ? 0 : day <= 14 ? 1 : day <= 21 ? 2 : day <= 28 ? 3 : 4;
+        stat.weeklyMilli[weekIdx] += line.amountMilli;
+      }
+    }
+
+    const search = params.search?.trim().toLowerCase();
+    const items = (chemicals as any[])
+      .map((chemical) => {
+        const stat = stats.get(chemical.chemicalId) ?? emptyStats();
+        return { chemical, stat };
+      })
+      // Archived products still show when they were used in this period;
+      // active ones always show, even at zero, so the sheet matches the shelf.
+      .filter(({ chemical, stat }) => chemical.active || stat.periodMilli > 0)
+      .filter(
+        ({ chemical }) =>
+          !search ||
+          chemical.name.toLowerCase().includes(search) ||
+          chemical.code.toLowerCase().includes(search),
+      )
+      .map(({ chemical, stat }) => ({
+        itemKind: 'CHEMICAL' as const,
+        itemId: chemical.chemicalId,
+        code: chemical.code,
+        name: chemical.name,
+        form: chemical.form,
+        unit: chemical.unit,
+        totalUnits: fromMilli(chemical.remainingMilli),
+        timesBorrowed: fromMilli(stat.periodMilli),
+        activeCount: 0,
+        returnedCount: 0,
+        overdueCount: 0,
+        monthlyCounts: stat.monthlyMilli.map(fromMilli),
+        weeklyCounts: stat.weeklyMilli.map(fromMilli) as [number, number, number, number, number],
+        totalYearBorrows: fromMilli(stat.yearMilli),
+        // Chemicals have no per-unit rows; the empty list keeps the report item
+        // shape identical for callers that always read `units`.
+        units: [] as any[],
+      }))
+      .sort((a, b) => b.timesBorrowed - a.timesBorrowed || a.name.localeCompare(b.name));
+
+    return {
+      year: params.year,
+      month: params.month ?? null,
+      semester: params.semester,
+      periodStart: params.periodStart?.toISOString() ?? null,
+      periodEnd: params.periodEnd?.toISOString() ?? null,
+      totalItems: items.length,
+      itemsBorrowed: items.filter((item) => item.timesBorrowed > 0).length,
+      totalBorrows: items.reduce((sum, item) => sum + item.timesBorrowed, 0),
+      activeLoans: 0,
+      returnedLoans: 0,
+      overdueLoans: 0,
+      items,
+    };
+  },
+
   /**
    * Semester quantities for apparatus groups. Start and end balances are
    * replayed from the movement ledger so a past range shows the real opening
@@ -1024,19 +1157,22 @@ export const ReportService = {
   async monthlyItemSummaryExcel(params: {
     year?: number;
     month?: number;
-    kind?: 'EQUIPMENT' | 'APPARATUS' | 'ALL';
+    kind?: 'EQUIPMENT' | 'APPARATUS' | 'CHEMICAL' | 'ALL';
     /** MONTH = one month/one worksheet; SEMESTER = summary + every month. */
     scope?: 'MONTH' | 'SEMESTER';
     semesterId?: string;
     /** Legacy custom range. The saved semester is the normal path. */
     semesterStart?: string;
     semesterEnd?: string;
+    /** Apparatus only: set false to print the End of Sem column with blank values. */
+    includeEndOfSem?: boolean;
     preparedBy?: string;
     reviewedBy?: string;
   }): Promise<Buffer> {
     const scope = params.scope === 'SEMESTER' ? 'SEMESTER' : 'MONTH';
     const kind = params.kind ?? 'ALL';
     const isApparatus = kind === 'APPARATUS';
+    const includeEndOfSem = params.includeEndOfSem !== false;
     const semester = await resolveReportSemester(params);
 
     if ((scope === 'SEMESTER' || isApparatus) && !semester) {
@@ -1083,6 +1219,7 @@ export const ReportService = {
           stock,
           months,
           monthlyData,
+          includeEndOfSem,
           preparedBy: params.preparedBy,
           reviewedBy: params.reviewedBy,
         });
@@ -1093,6 +1230,7 @@ export const ReportService = {
           stock: isApparatus ? stock : null,
           kind,
           semester: activeSemester,
+          includeEndOfSem,
           preparedBy: params.preparedBy,
           reviewedBy: params.reviewedBy,
         });
@@ -1120,6 +1258,7 @@ export const ReportService = {
       stock,
       kind,
       semester,
+      includeEndOfSem,
       preparedBy: params.preparedBy,
       reviewedBy: params.reviewedBy,
     });
@@ -1181,13 +1320,17 @@ function buildMonthlyWorksheet(
   options: {
     data: any;
     stock: any | null;
-    kind: 'EQUIPMENT' | 'APPARATUS' | 'ALL';
+    kind: 'EQUIPMENT' | 'APPARATUS' | 'CHEMICAL' | 'ALL';
     semester: SemesterView | null;
+    includeEndOfSem?: boolean;
     preparedBy?: string;
     reviewedBy?: string;
   },
 ) {
   const isApparatus = options.kind === 'APPARATUS';
+  const isChemical = options.kind === 'CHEMICAL';
+  // Staff can print the closing-balance column blank when they only need usage counts.
+  const includeEndOfSem = isApparatus && options.includeEndOfSem !== false;
   const columnCount = isApparatus ? 11 : 9;
   const remarksColumn = columnCount;
   const monthName = options.data.month ? MONTH_FULL_NAMES[options.data.month - 1] : '';
@@ -1241,7 +1384,7 @@ function buildMonthlyWorksheet(
 
   writeSheetHeader(wb, ws, {
     columnCount,
-    title: 'Laboratory Usage Frequency Record',
+    title: isChemical ? 'Chemical Usage Frequency Record' : 'Laboratory Usage Frequency Record',
     subtitle: `${monthName ? 'Month' : 'Period'}: ${periodName}`,
     detailLine: isApparatus && semester ? semesterLine(semester, asOf) : undefined,
   });
@@ -1289,6 +1432,18 @@ function buildMonthlyWorksheet(
       });
       continue;
     }
+    if (isChemical) {
+      // The unit lives in the description so the nine-column layout stays
+      // identical to the equipment sheet.
+      rows.push({
+        itemId: item.itemId,
+        code: item.code,
+        name: `${item.name} (${item.unit === 'ML' ? 'mL' : 'g'})`,
+        weeklyCounts: item.weeklyCounts ?? [0, 0, 0, 0, 0],
+        timesBorrowed: item.timesBorrowed ?? 0,
+      });
+      continue;
+    }
     const units = item.units ?? [];
     if (!units.length) {
       rows.push({
@@ -1330,15 +1485,17 @@ function buildMonthlyWorksheet(
     dataRow.getCell(8).value = {
       formula: `SUM(C${currentRowIdx}:G${currentRowIdx})`,
       result: total,
+      date1904: false,
     };
     dataRow.getCell(8).alignment = { horizontal: 'center' };
 
     if (isApparatus) {
       dataRow.getCell(9).value = Number(stockRow?.startBookQuantity ?? 0);
-      dataRow.getCell(10).value = Number(stockRow?.endOfSem ?? 0);
-      for (let c = 9; c <= 10; c++) {
-        dataRow.getCell(c).alignment = { horizontal: 'center' };
+      dataRow.getCell(9).alignment = { horizontal: 'center' };
+      if (includeEndOfSem) {
+        dataRow.getCell(10).value = Number(stockRow?.endOfSem ?? 0);
       }
+      dataRow.getCell(10).alignment = { horizontal: 'center' };
     }
 
     const remarks = dataRow.getCell(remarksColumn);
@@ -1374,10 +1531,13 @@ function buildSemesterSummaryWorksheet(
     stock: any;
     months: SemesterMonth[];
     monthlyData: any[];
+    includeEndOfSem?: boolean;
     preparedBy?: string;
     reviewedBy?: string;
   },
 ) {
+  // The closing-balance column stays in place; only its values are suppressed.
+  const includeEndOfSem = options.includeEndOfSem !== false;
   const monthCount = options.months.length;
   const firstMonthColumn = 5;
   const totalColumn = firstMonthColumn + monthCount;
@@ -1445,7 +1605,9 @@ function buildSemesterSummaryWorksheet(
     dataRow.getCell(1).value = item.code;
     dataRow.getCell(2).value = item.name;
     dataRow.getCell(3).value = Number(item.startBookQuantity ?? 0);
-    dataRow.getCell(4).value = Number(item.endOfSem ?? 0);
+    if (includeEndOfSem) {
+      dataRow.getCell(4).value = Number(item.endOfSem ?? 0);
+    }
 
     let total = 0;
     for (let i = 0; i < monthCount; i++) {
@@ -1457,6 +1619,7 @@ function buildSemesterSummaryWorksheet(
     dataRow.getCell(totalColumn).value = {
       formula: `SUM(${columnLetter(firstMonthColumn)}${currentRowIdx}:${lastMonthColumn}${currentRowIdx})`,
       result: total,
+      date1904: false,
     };
 
     for (let c = 3; c <= totalColumn; c++) {

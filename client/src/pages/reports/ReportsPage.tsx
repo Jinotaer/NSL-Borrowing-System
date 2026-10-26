@@ -36,10 +36,12 @@ export function ReportsPage() {
   // only offers months the semester actually touches.
   const [selectedSemesterId, setSelectedSemesterId] = useState('');
   const [monthValue, setMonthValue] = useState('');
-  const [kind, setKind] = useState<'EQUIPMENT' | 'APPARATUS'>('EQUIPMENT');
+  const [kind, setKind] = useState<'EQUIPMENT' | 'APPARATUS' | 'CHEMICAL'>('EQUIPMENT');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [onlyBorrowed, setOnlyBorrowed] = useState(false);
+  const isChemical = kind === 'CHEMICAL';
+  const kindLabel = kind === 'EQUIPMENT' ? 'Equipment' : kind === 'APPARATUS' ? 'Apparatus' : 'Chemical';
 
   const selectedSemester = useMemo(
     () => semesters.find((semester) => semester.semesterId === selectedSemesterId) ?? null,
@@ -253,7 +255,7 @@ export function ReportsPage() {
       {/* Header */}
       <PageHeader
         title="Reports &amp; Analytics"
-        subtitle="Borrowing frequency by month of the selected semester. Opening and closing stock use the semester's real dates."
+        subtitle="Borrowing and chemical usage frequency by month of the selected semester. Opening and closing stock use the semester's real dates."
         action={
           <Button
             onClick={() => setExportModalOpen(true)}
@@ -294,7 +296,7 @@ export function ReportsPage() {
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <h2 className="text-lg font-bold text-slate-900">
-                Monthly Borrowing Frequency by Item
+                {isChemical ? 'Monthly Chemical Usage by Item' : 'Monthly Borrowing Frequency by Item'}
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
                 Period: <span className="font-semibold text-slate-800">{periodLabel}</span>
@@ -314,7 +316,7 @@ export function ReportsPage() {
               role="radiogroup"
               aria-label="Filter items by registry"
             >
-              {(['EQUIPMENT', 'APPARATUS'] as const).map((k) => (
+              {(['EQUIPMENT', 'APPARATUS', 'CHEMICAL'] as const).map((k) => (
                 <button
                   key={k}
                   type="button"
@@ -327,7 +329,7 @@ export function ReportsPage() {
                       : 'text-neutral-500 hover:text-neutral-800'
                   }`}
                 >
-                  {k === 'EQUIPMENT' ? 'Equipment' : 'Apparatus'}
+                  {k === 'EQUIPMENT' ? 'Equipment' : k === 'APPARATUS' ? 'Apparatus' : 'Chemicals'}
                 </button>
               ))}
             </div>
@@ -342,7 +344,7 @@ export function ReportsPage() {
                 <input
                   type="text"
                   aria-label="Search inventory items"
-                  placeholder="Search item name or code..."
+                  placeholder={isChemical ? 'Search chemical name or code...' : 'Search item name or code...'}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   autoComplete="off"
@@ -424,7 +426,7 @@ export function ReportsPage() {
                 onChange={(e) => setOnlyBorrowed(e.target.checked)}
                 className="rounded border-slate-300 text-[#0F5C6E] focus:ring-[#0F5C6E]"
               />
-              <span>Only show borrowed items</span>
+              <span>Only show {isChemical ? 'used' : 'borrowed'} items</span>
             </label>
           </div>
         </div>
@@ -521,14 +523,14 @@ export function ReportsPage() {
                   </th>
 
                   <th scope="col" aria-sort={ariaSort('totalUnits')} className="px-2 py-4 text-right">
-                    {sortButton('totalUnits', 'Units', 'right')}
+                    {sortButton('totalUnits', isChemical ? 'Remaining' : 'Units', 'right')}
                   </th>
 
                   <th
                     scope="col"
                     aria-sort={ariaSort('w1')}
                     className="px-2 py-4 text-center"
-                    title="Week 1: Days 1-7. Number of borrow transactions."
+                    title={isChemical ? `Week 1: Days 1-7. Amount used in each chemical\u2019s unit.` : `Week 1: Days 1-7. Number of borrow transactions.`}
                   >
                     {sortButton('w1', 'W1', 'center')}
                   </th>
@@ -537,7 +539,7 @@ export function ReportsPage() {
                     scope="col"
                     aria-sort={ariaSort('w2')}
                     className="px-2 py-4 text-center"
-                    title="Week 2: Days 8-14. Number of borrow transactions."
+                    title={isChemical ? `Week 2: Days 8-14. Amount used in each chemical\u2019s unit.` : `Week 2: Days 8-14. Number of borrow transactions.`}
                   >
                     {sortButton('w2', 'W2', 'center')}
                   </th>
@@ -546,7 +548,7 @@ export function ReportsPage() {
                     scope="col"
                     aria-sort={ariaSort('w3')}
                     className="px-2 py-4 text-center"
-                    title="Week 3: Days 15-21. Number of borrow transactions."
+                    title={isChemical ? `Week 3: Days 15-21. Amount used in each chemical\u2019s unit.` : `Week 3: Days 15-21. Number of borrow transactions.`}
                   >
                     {sortButton('w3', 'W3', 'center')}
                   </th>
@@ -555,7 +557,7 @@ export function ReportsPage() {
                     scope="col"
                     aria-sort={ariaSort('w4')}
                     className="px-2 py-4 text-center"
-                    title="Week 4: Days 22-28. Number of borrow transactions."
+                    title={isChemical ? `Week 4: Days 22-28. Amount used in each chemical\u2019s unit.` : `Week 4: Days 22-28. Number of borrow transactions.`}
                   >
                     {sortButton('w4', 'W4', 'center')}
                   </th>
@@ -564,7 +566,7 @@ export function ReportsPage() {
                     scope="col"
                     aria-sort={ariaSort('w5')}
                     className="px-2 py-4 text-center"
-                    title="Week 5: Days 29-end. Number of borrow transactions."
+                    title={isChemical ? `Week 5: Days 29-end. Amount used in each chemical\u2019s unit.` : `Week 5: Days 29-end. Number of borrow transactions.`}
                   >
                     {sortButton('w5', 'W5', 'center')}
                   </th>
@@ -573,9 +575,11 @@ export function ReportsPage() {
                     scope="col"
                     aria-sort={ariaSort('timesBorrowed')}
                     className="py-4 pl-3 pr-5 text-center"
-                    title="Number of borrow transactions. For apparatus, one borrow of multiple pieces counts once."
+                    title={isChemical
+                      ? 'Amount used in the selected month, in each chemical’s own unit.'
+                      : 'Number of borrow transactions. For apparatus, one borrow of multiple pieces counts once.'}
                   >
-                    {sortButton('timesBorrowed', 'Times Borrowed', 'center')}
+                    {sortButton('timesBorrowed', isChemical ? 'Total Used' : 'Times Borrowed', 'center')}
                   </th>
                 </tr>
               </thead>
@@ -586,7 +590,7 @@ export function ReportsPage() {
                       {/* Code */}
                       <td className="whitespace-nowrap py-4 pl-5 pr-3 font-mono text-xs font-semibold text-slate-800 tnum">
                         <Link
-                          to={`/inventory?search=${encodeURIComponent(item.code)}`}
+                          to={`/inventory?kind=${item.itemKind}&search=${encodeURIComponent(item.code)}`}
                           className="hover:text-[#0F5C6E] hover:underline"
                           title="View catalog in Inventory"
                         >
@@ -605,16 +609,18 @@ export function ReportsPage() {
                           className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                             item.itemKind === 'EQUIPMENT'
                               ? 'bg-blue-50 text-blue-700 border border-blue-200/80'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                              : item.itemKind === 'APPARATUS'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                                : 'bg-amber-50 text-amber-700 border border-amber-200/80'
                           }`}
                         >
-                          {item.itemKind === 'EQUIPMENT' ? 'Equipment' : 'Apparatus'}
+                          {item.itemKind === 'EQUIPMENT' ? 'Equipment' : item.itemKind === 'APPARATUS' ? 'Apparatus' : 'Chemical'}
                         </span>
                       </td>
 
                       {/* Total Units */}
                       <td className="whitespace-nowrap px-2 py-4 text-right font-mono text-xs text-slate-600 tnum">
-                        {item.totalUnits}
+                        {item.totalUnits}{isChemical && item.unit ? ` ${item.unit === 'ML' ? 'mL' : 'g'}` : ''}
                       </td>
 
                       {/* Week 1 */}
@@ -665,14 +671,14 @@ export function ReportsPage() {
                       {/* Borrow transactions; apparatus pieces are not multiplied. */}
                       <td className="whitespace-nowrap py-4 pl-3 pr-5 text-center">
                         <span
-                          title="Number of borrow transactions"
+                          title={isChemical ? 'Amount used in the selected month' : 'Number of borrow transactions'}
                           className={`inline-flex min-w-8 items-center justify-center rounded-full px-2.5 py-1 text-xs font-bold tnum ${
                             item.timesBorrowed > 0
                               ? 'bg-[#0F5C6E]/10 text-[#0F5C6E]'
                               : 'bg-slate-100 text-slate-400'
                           }`}
                         >
-                          {item.timesBorrowed}
+                          {item.timesBorrowed}{isChemical && item.unit ? ` ${item.unit === 'ML' ? 'mL' : 'g'}` : ''}
                         </span>
                       </td>
 

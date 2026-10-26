@@ -11,6 +11,7 @@ import { BorrowDetailPage } from '../pages/borrowing/BorrowDetailPage';
 import { BatchDetailPage } from '../pages/borrowing/BatchDetailPage';
 import { ReturnsPage } from '../pages/returns/ReturnsPage';
 import { InventoryPage } from '../pages/inventory/InventoryPage';
+import { ChemicalUsagePage } from '../pages/chemicals/ChemicalUsagePage';
 import { ReportsPage } from '../pages/reports/ReportsPage';
 import { SemestersPage } from '../pages/semesters/SemestersPage';
 import { AuditPage } from '../pages/audit/AuditPage';
@@ -78,6 +79,8 @@ export const router = createBrowserRouter([
               { path: '/borrow/:transactionId', element: <BorrowDetailPage /> },
               { path: '/returns', element: <ReturnsPage /> },
               { path: '/returns/:transactionId', element: <ReturnsPage /> },
+              // Consumables: one-way usage, no due date or return step.
+              { path: '/chemical-usage', element: <ChemicalUsagePage /> },
               // Single inventory view over both registries, with a registry filter.
               { path: '/inventory', element: <InventoryPage /> },
               { path: '/semesters', element: <SemestersPage /> },

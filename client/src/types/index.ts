@@ -244,11 +244,64 @@ export interface ScannedApparatus extends ScannedCommon {
 }
 
 export interface BarcodeLookup {
-  kind: ItemKind;
+  kind: ItemKind | 'CHEMICAL';
   equipment: ScannedEquipment | null;
   apparatus: ScannedApparatus | null;
+  chemical: Chemical | null;
   borrowable: boolean;
   retired: boolean;
+}
+
+/** A consumable chemical: one pooled stock balance, no return lifecycle. */
+export type ChemicalForm = 'LIQUID' | 'POWDER';
+export type ChemicalUnit = 'ML' | 'G';
+
+export interface Chemical {
+  chemicalId: string;
+  /** CHM-#### — one barcode per chemical, scanned at usage time. */
+  code: string;
+  name: string;
+  specification?: string;
+  form: ChemicalForm;
+  unit: ChemicalUnit;
+  /** Bottle, pack, jar, sachet... */
+  packageLabel: string;
+  /** mL or g in one package. */
+  packageSize: number;
+  /** mL or g currently on hand. */
+  remainingAmount: number;
+  approximatePackages: number;
+  location?: string;
+  notes?: string;
+  active: boolean;
+  archivedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChemicalTxnLine {
+  chemicalId: string;
+  code: string;
+  name: string;
+  form: ChemicalForm;
+  unit: ChemicalUnit;
+  amount: number;
+  direction: 'IN' | 'OUT';
+  balanceBefore: number;
+  balanceAfter: number;
+}
+
+export interface ChemicalTransaction {
+  transactionId: string;
+  type: 'USE' | 'RECEIVE' | 'ADJUST';
+  borrower?: Borrower;
+  purpose?: string;
+  reason?: string;
+  notes?: string;
+  lines: ChemicalTxnLine[];
+  processedBy: string;
+  processedByName?: string | null;
+  timestamp: string;
 }
 
 export interface ReturnTransactionView {

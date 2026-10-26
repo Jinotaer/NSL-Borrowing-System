@@ -136,9 +136,9 @@ export function ReturnsPage() {
     // scanned item visible so staff can confirm they scanned the right label.
     setTxnId('');
     setScanItem(result.item);
-    const status = result.item.kind === 'EQUIPMENT'
-      ? result.item.equipment?.status
-      : result.item.apparatus?.status;
+    const status = result.item.kind === 'APPARATUS'
+      ? result.item.apparatus?.status
+      : result.item.equipment?.status;
     setScanMessage(status === 'BORROWED'
       ? 'Inventory says this item is borrowed, but no borrow record was found. Check the item history before returning it.'
       : 'No borrow record found. This item is not currently borrowed.');

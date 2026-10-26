@@ -121,10 +121,10 @@ export const updateRegistryItemSchema = z.object({
 // Unit codes only in practice — catalog codes pass this regex on purpose so
 // BarcodeService can reject them with an explanation ("that is a batch, scan the
 // item") rather than a bare format error. The two-letter alternative admits
-// category-prefixed apparatus codes (BA-0001); APP is the legacy series.
-// Genuine garbage is still refused.
+// category-prefixed apparatus codes (BA-0001); APP is the legacy series and CHM
+// the chemical series. Genuine garbage is still refused.
 export const barcodeLookupSchema = z.object({
   params: z.object({
-    code: z.string().regex(/^(APP|[A-Z]{2}|APPG|EQG)-\d{4}$/, 'Invalid barcode format'),
+    code: z.string().regex(/^(APP|[A-Z]{2}|CHM|APPG|EQG)-\d{4}$/, 'Invalid barcode format'),
   }),
 });
