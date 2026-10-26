@@ -235,8 +235,8 @@ describe('Weekly Borrowing Report & BukSU Excel Layout', () => {
     await wb.xlsx.load(buf as any);
     const ws = wb.worksheets[0];
 
-    // Data rows end at row 9, then one spacer row, then the two-column
-    // sign-off block: Prepared by on the left, Reviewed by on the right.
+    // Data rows end at row 9, then one spacer row, then the sign-off block:
+    // each label sits on the same line as its name.
     const signRow = ws.getRow(ws.rowCount);
     expect(signRow.getCell(1).value).toBe('Prepared by:');
     expect(signRow.getCell(2).value).toBe('Reports Admin');
@@ -1094,6 +1094,44 @@ describe('Saved semester reports and exports', () => {
     expect(target!.getCell(9).value).toBe(10);
     expect(target!.getCell(10).value).toBe(11);
     expect(target!.getCell(11).value).toBeNull();
+  });
+
+  test('places the BSU seal left and the NSL seal right in the header', async () => {
+    const { year, month } = monthOf(activeStart);
+    const buf = await ReportService.monthlyItemSummaryExcel({
+      year,
+      month,
+      kind: 'EQUIPMENT',
+      semesterId: activeSemesterId,
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf as any);
+    const ws = wb.worksheets[0];
+    const images = ws.getImages() as Array<{
+      range: {
+        tl: { col: number; nativeCol: number; nativeColOff: number };
+        ext?: { width: number; height: number };
+      };
+    }>;
+
+    expect(images).toHaveLength(2);
+    const [left, right] = images;
+    expect(left.range.tl.nativeCol).toBe(0);
+    expect(left.range.ext).toMatchObject({ width: 75, height: 75 });
+    // Equipment sheet ends at column I (index 8); the NSL seal is offset into
+    // the wide Remarks column so it sits at the right edge, not over column H.
+    expect(right.range.tl.nativeCol).toBe(8);
+    expect(right.range.tl.nativeColOff).toBeGreaterThan(0);
+    expect(right.range.ext).toMatchObject({ width: 75, height: 75 });
+
+    // Letterhead and title span the full table and stay centred no matter how
+    // many columns the report has.
+    for (const address of ['A1', 'A2', 'A3', 'A5']) {
+      const cell = ws.getCell(address);
+      expect(cell.isMerged).toBe(true);
+      expect(cell.alignment?.horizontal).toBe('center');
+    }
+    expect(ws.getCell('I1').isMerged).toBe(true);
   });
 
   test('keeps the End of Sem column but leaves it blank when asked', async () => {

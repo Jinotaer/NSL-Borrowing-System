@@ -124,20 +124,20 @@ function writeSheetHeader(
 ) {
   const lastColumn = columnLetter(options.columnCount);
 
-  ws.mergeCells(`C1:${lastColumn}1`);
-  const row1 = ws.getCell('C1');
+  ws.mergeCells(`A1:${lastColumn}1`);
+  const row1 = ws.getCell('A1');
   row1.value = 'BUKIDNON STATE UNIVERSITY';
   row1.font = { name: 'Arial', size: 13, bold: true, color: { argb: 'FF000000' } };
   row1.alignment = { horizontal: 'center', vertical: 'middle' };
 
-  ws.mergeCells(`C2:${lastColumn}2`);
-  const row2 = ws.getCell('C2');
+  ws.mergeCells(`A2:${lastColumn}2`);
+  const row2 = ws.getCell('A2');
   row2.value = 'Malaybalay City, Bukidnon 8700';
   row2.font = { name: 'Arial', size: 10, color: { argb: 'FF000000' } };
   row2.alignment = { horizontal: 'center', vertical: 'middle' };
 
-  ws.mergeCells(`C3:${lastColumn}3`);
-  const row3 = ws.getCell('C3');
+  ws.mergeCells(`A3:${lastColumn}3`);
+  const row3 = ws.getCell('A3');
   row3.value = 'Tel (088) 813-5661 to 5663; Telefax (088) 813-2717, www.buksu.edu.ph';
   row3.font = { name: 'Arial', size: 9, color: { argb: 'FF000000' } };
   row3.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -183,8 +183,10 @@ function writeSheetHeader(
     });
   }
   if (ids.rightId !== undefined) {
+    // The last column is the wide Remarks column, so offset into it to centre
+    // the seal instead of leaving it hugging the left edge of the cell.
     ws.addImage(ids.rightId, {
-      tl: { col: Math.max(0.15, options.columnCount - 1.8), row: 0.15 },
+      tl: { col: options.columnCount - 0.45, row: 0.15 },
       ext: { width: 75, height: 75 },
     });
   }
