@@ -233,6 +233,7 @@ export interface MonthlyItemReportItem {
   itemId: string;
   code: string;
   name: string;
+  category?: string;
   /** Chemicals only: the amount unit, so columns can be labelled. */
   unit?: ChemicalUnit;
   form?: ChemicalForm;

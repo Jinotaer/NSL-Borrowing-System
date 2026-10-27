@@ -1,5 +1,6 @@
 {
   "name": "labtrack-client",
+  "desktopName": "nsl-borrowing-system.desktop",
   "private": true,
   "version": "1.1.0",
   "description": "NSL Borrowing System desktop client - React + Vite + Electron renderer (API-only, never touches MongoDB)",
@@ -11,7 +12,11 @@
     "preview": "vite preview",
     "test": "vitest run",
     "electron:dev": "cross-env LABTRACK_DEV=1 electron electron/main.cjs",
-    "electron:pack": "npm --prefix ../server run build && node scripts/copy-server-dist.cjs && vite build && electron-builder",
+    "electron:build": "npm --prefix ../server run build && node scripts/copy-server-dist.cjs && vite build",
+    "electron:pack": "npm run electron:build && electron-builder",
+    "electron:pack:linux": "npm run electron:build && electron-builder --linux",
+    "electron:pack:win": "npm run electron:build && electron-builder --win",
+    "electron:pack:all": "npm run electron:build && electron-builder --linux --win",
     "electron:rebuild": "electron-builder install-app-deps",
     "boneyard": "boneyard-js build"
   },

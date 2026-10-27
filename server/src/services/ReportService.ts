@@ -588,6 +588,7 @@ export const ReportService = {
       itemId: string;
       code: string;
       name: string;
+      category?: string;
       totalUnits: number;
       timesBorrowed: number;
       activeCount: number;
