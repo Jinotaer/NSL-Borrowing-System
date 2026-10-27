@@ -660,6 +660,7 @@ export const ReportService = {
         itemId: a.apparatusId,
         code: group?.code ?? a.code,
         name: a.name,
+        category: a.category ?? '',
         totalUnits: totalQuantity(groupQuantities),
         timesBorrowed: stat.timesBorrowedInPeriod,
         activeCount: stat.activeCount,
@@ -1429,6 +1430,7 @@ function buildMonthlyWorksheet(
         itemId: item.itemId,
         code: item.code,
         name: item.name,
+        category: item.category ?? '',
         weeklyCounts: item.weeklyCounts ?? [0, 0, 0, 0, 0],
         timesBorrowed: item.timesBorrowed ?? 0,
       });
@@ -1468,8 +1470,50 @@ function buildMonthlyWorksheet(
     }
   }
 
+  // For apparatus, group rows by category with bold header rows.
+  // Sort by category (alphabetical), then by code within each category.
+  if (isApparatus && rows.length > 0) {
+    rows.sort((a, b) =>
+      (a.category || '').localeCompare(b.category || '') || a.code.localeCompare(b.code),
+    );
+  }
+
   let currentRowIdx = 9;
+  let lastCategory: string | null = null;
   for (const item of rows) {
+    // Insert a category header row before the first item in each category group.
+    if (isApparatus && item.category && item.category !== lastCategory) {
+      lastCategory = item.category;
+      const catRow = ws.getRow(currentRowIdx);
+      catRow.getCell(1).value = item.category.toUpperCase();
+      catRow.getCell(1).font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF000000' } };
+      catRow.getCell(1).alignment = { horizontal: 'left', vertical: 'middle' };
+      // Fill the week number placeholders in the category header so it mirrors
+      // the reference layout (1, 2, 3, 4, 5 under Week 1–5).
+      for (let i = 0; i < 5; i++) {
+        catRow.getCell(3 + i).value = i + 1;
+        catRow.getCell(3 + i).alignment = { horizontal: 'center' };
+        catRow.getCell(3 + i).font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF000000' } };
+      }
+      if (isApparatus) {
+        catRow.getCell(9).value = 'Actual Quantity';
+        catRow.getCell(9).alignment = { horizontal: 'center' };
+        catRow.getCell(9).font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FF000000' } };
+        catRow.getCell(10).value = 'Actual Quantity';
+        catRow.getCell(10).alignment = { horizontal: 'center' };
+        catRow.getCell(10).font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FF000000' } };
+      }
+      for (let c = 1; c <= columnCount; c++) {
+        catRow.getCell(c).border = {
+          top: { style: 'thin', color: { argb: 'FF333333' } },
+          left: { style: 'thin', color: { argb: 'FF333333' } },
+          bottom: { style: 'thin', color: { argb: 'FF333333' } },
+          right: { style: 'thin', color: { argb: 'FF333333' } },
+        };
+      }
+      currentRowIdx++;
+    }
+
     const stockRow = stockByItem.get(item.itemId);
     const dataRow = ws.getRow(currentRowIdx);
     const weeklyCounts = Array.isArray(item.weeklyCounts) ? item.weeklyCounts : [];
