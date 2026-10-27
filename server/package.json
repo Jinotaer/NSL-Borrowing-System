@@ -1,6 +1,6 @@
 {
   "name": "labtrack-server",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "LabTrack — University Laboratory Equipment Borrowing Management Backend (offline-first, Express + Mongoose)",
   "main": "dist/server.js",
   "files": [

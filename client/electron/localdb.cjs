@@ -8,11 +8,21 @@
 const { spawn } = require('child_process');
 const fs = require('fs');
 const net = require('net');
+const os = require('os');
 const path = require('path');
 const { MongoClient } = require('mongodb');
 
 const READY_TIMEOUT_MS = 45_000;
 const PRIMARY_TIMEOUT_MS = 45_000;
+
+// MongoDB otherwise reserves half of RAM for its cache. The operational data is
+// small, and the lab PCs are older, so leave memory for Windows and Electron.
+function wiredTigerCacheSizeGB() {
+  const totalGb = os.totalmem() / 1024 ** 3;
+  if (totalGb < 6) return '0.25'; // MongoDB's minimum
+  if (totalGb < 12) return '0.5';
+  return '1';
+}
 
 function resolveMongodPath({ resourcesPath, appPath, isPackaged }) {
   if (process.env.LABTRACK_MONGOD_PATH) return process.env.LABTRACK_MONGOD_PATH;
@@ -91,6 +101,8 @@ async function startLocalMongod({ app, dataRoot, resourcesPath, appPath, isPacka
       '127.0.0.1',
       '--replSet',
       'rs0',
+      '--wiredTigerCacheSizeGB',
+      wiredTigerCacheSizeGB(),
       '--logpath',
       logPath,
       '--logappend',
@@ -298,6 +310,26 @@ function isPortFree(port) {
   });
 }
 
+// Used before an update backup. A forced installer close can leave the bundled
+// mongod running; copying its files while it writes would produce a corrupt
+// snapshot. Only the app's own recorded port is touched.
+async function stopLeftoverMongod(dataRoot) {
+  const stored = readJson(path.join(dataRoot, 'mongod-port.json'));
+  if (!stored || !Number.isInteger(stored.port)) return false;
+  if (!(await canPing(stored.port))) return false;
+
+  await shutdownMongo(stored.port);
+
+  const deadline = Date.now() + 8_000;
+  while (!(await isPortFree(stored.port))) {
+    if (Date.now() > deadline) {
+      throw new Error(`The local MongoDB on port ${stored.port} did not stop in time.`);
+    }
+    await delay(250);
+  }
+  return true;
+}
+
 function readJson(file) {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -318,4 +350,4 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-module.exports = { startLocalMongod, resolveMongodPath };
+module.exports = { startLocalMongod, resolveMongodPath, stopLeftoverMongod };

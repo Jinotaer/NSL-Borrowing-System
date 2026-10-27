@@ -1,7 +1,10 @@
 import type { Server } from 'http';
+import mongoose from 'mongoose';
 import { buildApp } from './app';
 import { connectLocalMongo, disconnectMongo } from './config/database';
 import { env } from './config/env';
+import { migrations } from './migrations';
+import { runMigrations } from './migrations/runner';
 import { ApparatusCategoryService } from './services/ApparatusCategoryService';
 import { configureSync, getSyncConfig, startSyncScheduler, stopSyncScheduler } from './sync/engine';
 import { syncConfigFromEnv } from './sync/config';
@@ -33,6 +36,12 @@ export async function startServer(options: StartServerOptions = {}): Promise<Run
   const mongoUri = options.mongoUri ?? env.LOCAL_MONGODB_URI;
 
   await connectLocalMongo(mongoUri);
+
+  const db = mongoose.connection.db;
+  if (!db) throw new Error('MongoDB connected without a database handle');
+  const schemaVersion = await runMigrations(db, migrations);
+  logger.info({ schemaVersion }, 'Local database schema ready');
+
   await ensureSyncMetadata();
 
   const categories = await ApparatusCategoryService.ensureSeeded();

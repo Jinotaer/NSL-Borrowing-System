@@ -8,8 +8,9 @@ const {
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { startLocalMongod } = require('./localdb.cjs');
+const { startLocalMongod, stopLeftoverMongod } = require('./localdb.cjs');
 const { startBackend } = require('./backend.cjs');
+const { snapshotBeforeUpgrade, writeMarker } = require('./updateGuard.cjs');
 const {
   getCloudSettings, getCloudSummary, saveCloudSettings, clearCloudToken,
 } = require('./settings.cjs');
@@ -61,9 +62,34 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
   boot().catch((error) => {
-    dialog.showErrorBox(`${APP_NAME} could not start`, error && error.stack ? error.stack : String(error));
+    dialog.showErrorBox(`${APP_NAME} could not start`, startupErrorMessage(error));
     app.quit();
   });
+}
+
+function startupErrorMessage(error) {
+  if (error && error.code === 'SCHEMA_TOO_NEW') {
+    return (
+      `${error.message}\n\n` +
+      `This copy of ${APP_NAME} is older than the records on this PC. ` +
+      `Install the newer version again. Do not delete the data folder.`
+    );
+  }
+
+  if (error && error.code === 'MIGRATION_FAILED') {
+    return (
+      `The update could not prepare your data.\n\n` +
+      `Nothing was deleted. ` +
+      (error.backupDir ? `A safety copy from before the update is here:\n${error.backupDir}\n\n` : '') +
+      `Try starting the app again. If this message returns, restore the safety copy before opening an older version.`
+    );
+  }
+
+  if (error && error.code === 'BACKUP_FAILED') {
+    return `${error.message}\n\nNo changes were made to your existing records.`;
+  }
+
+  return error && error.stack ? error.stack : String(error);
 }
 
 async function boot() {
@@ -94,43 +120,67 @@ async function boot() {
 
 async function startProductionServices() {
   const userData = app.getPath('userData');
-  localDb = await startLocalMongod({
-    dataRoot: userData,
-    resourcesPath: process.resourcesPath,
-    appPath: app.getAppPath(),
-    isPackaged: app.isPackaged,
-  });
+  let backupDir = null;
 
-  if (typeof localDb.onExit === 'function') {
-    localDb.onExit((code) => {
-      if (shuttingDown) return;
-      dialog.showErrorBox(
-        'Local database stopped',
-        `The ${APP_NAME} local database exited unexpectedly (code ${code}). Your data is still on disk. Restart ${APP_NAME} to recover.`,
-      );
-      void cleanup().finally(() => app.quit());
-    });
-  }
-
-  let cloud = { url: '', token: '', enabled: false };
   try {
-    cloud = getCloudSettings(userData);
-  } catch (error) {
-    startupWarning = error.message;
-    cloud = { url: '', token: '', enabled: false };
-  }
+    // First launch of a new version: copy the stopped database before mongod
+    // opens it. Normal launches return null immediately.
+    backupDir = await snapshotBeforeUpgrade({
+      userData,
+      appVersion: app.getVersion(),
+      stopMongod: () => stopLeftoverMongod(userData),
+    });
 
-  backend = await startBackend({
-    mongoUri: localDb.uri,
-    sync: {
-      enabled: cloud.enabled,
-      url: cloud.url,
-      token: cloud.token,
-      intervalMs: 60_000,
-      batchSize: 500,
-    },
-  });
-  apiBase = backend.apiBase;
+    localDb = await startLocalMongod({
+      dataRoot: userData,
+      resourcesPath: process.resourcesPath,
+      appPath: app.getAppPath(),
+      isPackaged: app.isPackaged,
+    });
+
+    if (typeof localDb.onExit === 'function') {
+      localDb.onExit((code) => {
+        if (shuttingDown) return;
+        dialog.showErrorBox(
+          'Local database stopped',
+          `The ${APP_NAME} local database exited unexpectedly (code ${code}). Your data is still on disk. Restart ${APP_NAME} to recover.`,
+        );
+        void cleanup().finally(() => app.quit());
+      });
+    }
+
+    let cloud = { url: '', token: '', enabled: false };
+    try {
+      cloud = getCloudSettings(userData);
+    } catch (error) {
+      startupWarning = error.message;
+      cloud = { url: '', token: '', enabled: false };
+    }
+
+    backend = await startBackend({
+      mongoUri: localDb.uri,
+      sync: {
+        enabled: cloud.enabled,
+        url: cloud.url,
+        token: cloud.token,
+        intervalMs: 60_000,
+        batchSize: 500,
+      },
+    });
+    apiBase = backend.apiBase;
+
+    // The server connected and finished any pending data migrations. Only now
+    // may this version be recorded; a failed start leaves the old marker so the
+    // next launch retries with the same pre-upgrade copy.
+    try {
+      writeMarker(userData, app.getVersion());
+    } catch (error) {
+      console.warn('Could not record the app version; the next launch will reuse the existing backup:', error.message);
+    }
+  } catch (error) {
+    if (error && typeof error === 'object') error.backupDir = backupDir;
+    throw error;
+  }
 }
 
 function createWindow() {

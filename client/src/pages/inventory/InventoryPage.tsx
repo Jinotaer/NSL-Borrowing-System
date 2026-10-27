@@ -28,7 +28,7 @@ import {
 } from '../../components/registry/types';
 import type { Apparatus, Chemical, InventoryItem, RegistryUnit } from '../../types';
 
-const PAGE_SIZES = [10, 25, 50];
+const PAGE_SIZES = [10, 25, 50, 100];
 
 // Equipment and Apparatus are peers with different vocabularies, so the page
 // works inside one registry at a time: the segmented switch is the context, and

@@ -4,4 +4,4 @@ export type BorrowSortField = 'borrower' | 'idNumber' | 'college' | 'transaction
 export type BorrowSortOrder = 'asc' | 'desc';
 export type BorrowScope = 'ALL' | 'ACTIVE' | 'OVERDUE' | 'RETURNED';
 
-export const PAGE_SIZES = [10, 25, 50];
+export const PAGE_SIZES = [10, 25, 50, 100];

@@ -198,7 +198,7 @@ export function ChemicalUsagePage() {
           pageSize={pageSize}
           onPageChange={setPage}
           onPageSizeChange={(n) => { setPageSize(n); setPage(1); }}
-          pageSizeOptions={[10, 25, 50]}
+          pageSizeOptions={[10, 25, 50, 100]}
         />
       </div>
     </div>

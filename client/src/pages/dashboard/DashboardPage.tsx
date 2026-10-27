@@ -809,7 +809,7 @@ export function DashboardPage() {
             setPageSize(sz);
             setPage(1);
           }}
-          pageSizeOptions={[10, 25, 50]}
+          pageSizeOptions={[10, 25, 50, 100]}
         />
       </div>
     </div>
