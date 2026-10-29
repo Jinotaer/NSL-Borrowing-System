@@ -24,6 +24,9 @@ export interface UpdateRegistryItemInput {
   categoryId?: string;
   otherCategory?: string;
   otherCategoryPrefix?: string;
+  supplier?: string;
+  dateIn?: string;
+  unitLabel?: string;
 }
 
 export interface RegistryItemResult {
@@ -208,6 +211,12 @@ export const RegistryItemService = {
       ? await resolveTargetCategory(input, source, sourceKind, actorId)
       : null;
 
+    const equipmentCategory = targetKind === 'EQUIPMENT' && input.categoryId
+      ? (input.categoryId === 'OTHER' && input.otherCategory
+          ? await ApparatusCategoryService.resolveOrCreate(input.otherCategory, actorId, input.otherCategoryPrefix)
+          : await ApparatusCategoryService.resolve(input.categoryId))
+      : null;
+
     const session = await mongoose.startSession();
     try {
       let result: RegistryItemResult | undefined;
@@ -234,7 +243,13 @@ export const RegistryItemService = {
             const updated = await EquipmentRepository.updateUnit(
               itemId,
               unitId,
-              { name, serialNumber: serial },
+              {
+                name,
+                serialNumber: serial,
+                ...(equipmentCategory ? { categoryId: equipmentCategory.categoryId, category: equipmentCategory.name } : {}),
+                ...(input.supplier !== undefined ? { supplier: input.supplier.trim() || undefined } : {}),
+                ...(input.dateIn !== undefined ? { dateIn: input.dateIn.trim() || undefined } : {}),
+              },
               session,
             );
             const updatedUnit = updated?.units.find((u: any) => u.unitId === unitId);
@@ -262,6 +277,9 @@ export const RegistryItemService = {
                 name,
                 categoryId: category!.categoryId,
                 category: category!.name,
+                ...(input.unitLabel !== undefined ? { unitLabel: input.unitLabel.trim() || 'pieces' } : {}),
+                ...(input.supplier !== undefined ? { supplier: input.supplier.trim() || undefined } : {}),
+                ...(input.dateIn !== undefined ? { dateIn: input.dateIn.trim() || undefined } : {}),
               },
               session,
             );

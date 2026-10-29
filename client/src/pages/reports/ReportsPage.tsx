@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
-  Search, X, ChevronDown, ChevronUp, FileSpreadsheet, RotateCcw, AlertTriangle,
+  Search, X, ChevronDown, ChevronUp, FileSpreadsheet, FileText, RotateCcw, AlertTriangle,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { reportApi, qk, useCurrentSemester, useSemesters } from '../../features/queries';
@@ -11,6 +11,7 @@ import { Button } from '../../components/ui/controls';
 import { TableSkeleton, EmptyState, ErrorBanner } from '../../components/ui/states';
 import { Pagination } from '../../components/ui/Pagination';
 import { ExportSummaryDialog } from '../../components/reports/ExportSummaryDialog';
+import { ExportInventoryDialog } from '../../components/reports/ExportInventoryDialog';
 import { parseMonthValue, semesterMonthOptions, semesterRangeLabel } from '../../lib/semester';
 import { friendlyError } from '../../constants';
 import { toError } from '../../services/api/client';
@@ -74,6 +75,7 @@ export function ReportsPage() {
 
   // Export Dialog State
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [inventoryPdfOpen, setInventoryPdfOpen] = useState(false);
 
   // If the selected semester/month becomes invalid (deleted, upcoming, or
   // switched), close the export dialog instead of letting it reappear later.
@@ -257,15 +259,25 @@ export function ReportsPage() {
         title="Reports &amp; Analytics"
         subtitle="Borrowing and chemical usage frequency by month of the selected semester. Opening and closing stock use the semester's real dates."
         action={
-          <Button
-            onClick={() => setExportModalOpen(true)}
-            disabled={!hasReport}
-            className="bg-[#0F5C6E] text-white hover:bg-[#0D4F5E]"
-            title={hasReport ? 'Export this summary' : 'Select a semester and month first'}
-          >
-            <FileSpreadsheet className="h-4 w-4" />
-            <span>Export Summary</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => setInventoryPdfOpen(true)}
+              className="inline-flex items-center gap-1.5"
+            >
+              <FileText className="h-4 w-4" />
+              <span>Export Inventory PDF</span>
+            </Button>
+            <Button
+              onClick={() => setExportModalOpen(true)}
+              disabled={!hasReport}
+              className="bg-[#0F5C6E] text-white hover:bg-[#0D4F5E]"
+              title={hasReport ? 'Export this summary' : 'Select a semester and month first'}
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              <span>Export Summary</span>
+            </Button>
+          </div>
         }
       />
 
@@ -709,6 +721,14 @@ export function ReportsPage() {
           onClose={() => setExportModalOpen(false)}
           semester={selectedSemester}
           initialMonthValue={monthValue}
+          initialKind={kind}
+        />
+      )}
+
+      {inventoryPdfOpen && (
+        <ExportInventoryDialog
+          open={inventoryPdfOpen}
+          onClose={() => setInventoryPdfOpen(false)}
           initialKind={kind}
         />
       )}

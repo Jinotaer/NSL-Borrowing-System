@@ -17,12 +17,17 @@ export type CatalogInput = {
   name: string;
   description?: string;
   notes?: string;
+  supplier?: string;
+  dateIn?: string;
 };
 
 // Equipment is registered per physical item, so the catalog and its first unit
 // are created in the same request. Apparatus registers its one group and opening
 // count in one request, then staff verify the count before it can be borrowed.
 export type EquipmentCatalogInput = CatalogInput & {
+  categoryId?: string;
+  otherCategory?: string;
+  otherCategoryPrefix?: string;
   initialUnit?: { serialNumber?: string; condition?: string };
 };
 
@@ -30,6 +35,7 @@ export type ApparatusCatalogInput = CatalogInput & {
   categoryId: string;
   otherCategory?: string;
   otherCategoryPrefix?: string;
+  unitLabel?: string;
   initialQuantity: number;
   condition?: string;
 };
@@ -53,6 +59,9 @@ export type UpdateRegistryItemInput = {
   categoryId?: string;
   otherCategory?: string;
   otherCategoryPrefix?: string;
+  supplier?: string;
+  dateIn?: string;
+  unitLabel?: string;
 };
 
 export type UpdateRegistryItemResult = {
@@ -127,6 +136,10 @@ export type ChemicalInput = {
   packageLabel: string;
   packageSize: number;
   packageCount: number;
+  casNumber?: string;
+  supplier?: string;
+  dateIn?: string;
+  expirationDate?: string;
   location?: string;
   notes?: string;
 };
@@ -319,6 +332,17 @@ export const reportApi = {
     apiClient
       .get('/reports/monthly-items/excel', { params, responseType: 'blob' })
       .then((r) => new Blob([r.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })),
+  // The three official BukSU inventory forms are rendered to PDF server-side.
+  downloadInventoryPdf: (params: {
+    kind: 'CHEMICAL' | 'APPARATUS' | 'EQUIPMENT';
+    roomNo?: string;
+    inspectionDate?: string;
+    preparedBy?: string;
+    approvedBy?: string;
+  }) =>
+    apiClient
+      .get('/reports/inventory/pdf', { params, responseType: 'blob' })
+      .then((r) => new Blob([r.data], { type: 'application/pdf' })),
   // Excel is generated server-side from stored records; renderer just downloads the blob.
   downloadHistory: () =>
     apiClient

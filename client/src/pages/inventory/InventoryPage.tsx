@@ -13,6 +13,7 @@ import { NewEquipmentDialog } from '../../components/registry/NewEquipmentDialog
 import { NewApparatusDialog } from '../../components/registry/NewApparatusDialog';
 import { AddUnitsDialog } from '../../components/registry/AddUnitsDialog';
 import { EditItemDialog } from '../../components/registry/EditItemDialog';
+import { EquipmentDetailsDialog } from '../../components/registry/EquipmentDetailsDialog';
 import { VerifyOpeningDialog } from '../../components/registry/VerifyOpeningDialog';
 import { ChemicalsTable } from '../../components/chemicals/ChemicalsTable';
 import {
@@ -81,6 +82,7 @@ export function InventoryPage() {
     name: string;
   } | null>(null);
   const [editTarget, setEditTarget] = useState<InventoryItem | null>(null);
+  const [detailsTarget, setDetailsTarget] = useState<InventoryItem | null>(null);
   const [verifyTarget, setVerifyTarget] = useState<{ itemId: string; code: string; name: string; pendingQuantity: number } | null>(null);
   const [addChemicalOpen, setAddChemicalOpen] = useState(false);
   const [editChemical, setEditChemical] = useState<Chemical | null>(null);
@@ -307,23 +309,25 @@ export function InventoryPage() {
         title={meta.label}
         subtitle={meta.definition}
         action={
-          isChemical ? (
-            <Button
-              onClick={() => setAddChemicalOpen(true)}
-              className="inline-flex items-center gap-1.5"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Add chemical</span>
-            </Button>
-          ) : (
-            <Button
-              onClick={() => setAddKind(kind)}
-              className="inline-flex items-center gap-1.5"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Add {meta.label.toLowerCase()}</span>
-            </Button>
-          )
+          <div className="flex flex-wrap items-center gap-2">
+            {isChemical ? (
+              <Button
+                onClick={() => setAddChemicalOpen(true)}
+                className="inline-flex items-center gap-1.5"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Add chemical</span>
+              </Button>
+            ) : (
+              <Button
+                onClick={() => setAddKind(kind)}
+                className="inline-flex items-center gap-1.5"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Add {meta.label.toLowerCase()}</span>
+              </Button>
+            )}
+          </div>
         }
       />
 
@@ -554,6 +558,7 @@ export function InventoryPage() {
               })
             }
             onEdit={setEditTarget}
+            onEditDetails={setDetailsTarget}
             onVerify={(row) =>
               setVerifyTarget({
                 itemId: row.itemId,
@@ -628,6 +633,17 @@ export function InventoryPage() {
                 serialNumber: result.serialNumber,
               }]);
             }
+          }}
+        />
+      )}
+
+      {detailsTarget && (
+        <EquipmentDetailsDialog
+          item={detailsTarget}
+          onClose={() => setDetailsTarget(null)}
+          onDone={() => {
+            setDetailsTarget(null);
+            list.refetch();
           }}
         />
       )}

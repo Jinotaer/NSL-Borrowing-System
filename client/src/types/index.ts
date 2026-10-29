@@ -109,9 +109,11 @@ export interface AuthUser { id: string; fullName: string; idNumber: string; emai
 
 // Laboratory EQUIPMENT CATALOG — a named batch of instruments and machines
 // (microscope, centrifuge, micropipette, analytical balance). Catalog code is
-// EQG-####; each item in `units` has its own EQ-#### and barcode label. No category.
+// EQG-####; each item in `units` has its own EQ-#### and barcode label. Category
+// is optional and shares the apparatus vocabulary.
 export interface Equipment {
   equipmentId: string; code: string; name: string; description?: string; notes?: string;
+  categoryId?: string; category?: string; supplier?: string; dateIn?: string;
   units: RegistryUnit[];
   active: boolean; archivedAt?: string; createdAt: string;
 }
@@ -127,6 +129,7 @@ export interface Apparatus {
   category: string;
   trackingMethod: TrackingType;
   name: string; description?: string; notes?: string;
+  unitLabel?: string; supplier?: string; dateIn?: string;
   group: ApparatusGroup;
   createdAt: string;
 }
@@ -152,6 +155,9 @@ export interface InventoryItem {
   name: string;
   category?: string;
   categoryId?: string;
+  unitLabel?: string;
+  supplier?: string;
+  dateIn?: string;
   trackingMethod?: TrackingType;
   description?: string;
   notes?: string;
@@ -271,6 +277,10 @@ export interface Chemical {
   /** mL or g currently on hand. */
   remainingAmount: number;
   approximatePackages: number;
+  casNumber?: string;
+  supplier?: string;
+  dateIn?: string;
+  expirationDate?: string;
   location?: string;
   notes?: string;
   active: boolean;

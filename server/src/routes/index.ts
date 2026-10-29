@@ -119,6 +119,7 @@ router.patch('/apparatus-categories/:id/deactivate', requireRole('ADMIN'), Appar
 
 // Reports (role-scoped: staff see operational, admin see all incl. audit)
 router.get('/reports/summary', requireRole('STAFF', 'ADMIN'), ReportController.summary);
+router.get('/reports/inventory/pdf', requireRole('STAFF', 'ADMIN'), ReportController.inventoryPdf);
 router.get('/reports/most-borrowed', requireRole('STAFF', 'ADMIN'), ReportController.mostBorrowed);
 router.get('/reports/overdue', requireRole('STAFF', 'ADMIN'), ReportController.overdue);
 router.get('/reports/monthly-items', requireRole('STAFF', 'ADMIN'), ReportController.monthlyItems);

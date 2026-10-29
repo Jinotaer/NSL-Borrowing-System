@@ -6,6 +6,7 @@ import { newId, nextCode, nextCodes } from '../utils/ids';
 import { isDuplicateKeyError, normalizeEquipmentSerial } from '../utils/registryRules';
 import { Condition } from '../types/domain';
 import { AuditService } from './AuditService';
+import { ApparatusCategoryService } from './ApparatusCategoryService';
 
 // Registering a catalog is cheap and routine; the batch cap only exists so one
 // mis-typed number cannot start a 10,000-element transaction.
@@ -13,6 +14,11 @@ const MAX_UNITS_PER_ADD = 500;
 
 export interface CreateEquipmentInput {
   name: string;
+  categoryId?: string;
+  otherCategory?: string;
+  otherCategoryPrefix?: string;
+  supplier?: string;
+  dateIn?: string;
   description?: string;
   notes?: string;
   /** First physical item, created atomically with the catalog. Serial is optional. */
@@ -35,6 +41,17 @@ export interface AddUnitsInput {
 // Equipment form always sends `initialUnit`, so registration stays one step.
 export const EquipmentService = {
   async create(input: CreateEquipmentInput, actorId: string) {
+    let category: { categoryId: string; name: string } | null = null;
+    if (input.categoryId) {
+      category = input.categoryId === 'OTHER' && input.otherCategory
+        ? await ApparatusCategoryService.resolveOrCreate(
+            input.otherCategory,
+            actorId,
+            input.otherCategoryPrefix,
+          )
+        : await ApparatusCategoryService.resolve(input.categoryId);
+    }
+
     const initialSerial = input.initialUnit
       ? normalizeEquipmentSerial(input.initialUnit.serialNumber)
       : undefined;
@@ -75,6 +92,10 @@ export const EquipmentService = {
               equipmentId,
               code,
               name: input.name,
+              categoryId: category?.categoryId,
+              category: category?.name,
+              supplier: input.supplier?.trim() || undefined,
+              dateIn: input.dateIn?.trim() || undefined,
               description: input.description,
               notes: input.notes,
               units,

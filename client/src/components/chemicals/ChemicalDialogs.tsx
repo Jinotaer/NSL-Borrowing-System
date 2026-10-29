@@ -12,6 +12,11 @@ import type { Chemical, ChemicalForm } from '../../types';
 
 const unitFor = (form: ChemicalForm) => (form === 'LIQUID' ? 'mL' : 'g');
 
+const OTHER_LABEL = 'Other…';
+const PACKAGE_PRESETS = ['Bottle', 'Set'];
+const initialPackageChoice = (label: string) =>
+  PACKAGE_PRESETS.includes(label) ? label : OTHER_LABEL;
+
 function errorText(e: unknown) {
   const n = toError(e);
   return friendlyError(n.code, n.message);
@@ -37,7 +42,12 @@ export function NewChemicalDialog({
   const [form, setForm] = useState<ChemicalForm>('LIQUID');
   const [name, setName] = useState('');
   const [specification, setSpecification] = useState('');
-  const [packageLabel, setPackageLabel] = useState('Bottle');
+  const [packageChoice, setPackageChoice] = useState('Bottle');
+  const [customPackageLabel, setCustomPackageLabel] = useState('');
+  const [casNumber, setCasNumber] = useState('');
+  const [supplier, setSupplier] = useState('');
+  const [dateIn, setDateIn] = useState('');
+  const [expirationDate, setExpirationDate] = useState('');
   const [packageSize, setPackageSize] = useState('500');
   const [packageCount, setPackageCount] = useState('1');
   const [busy, setBusy] = useState(false);
@@ -47,8 +57,9 @@ export function NewChemicalDialog({
     e.preventDefault();
     const size = Number(packageSize);
     const count = Number(packageCount);
+    const packageLabel = packageChoice === OTHER_LABEL ? customPackageLabel.trim() : packageChoice;
     if (!name.trim()) { setError('Name is required.'); return; }
-    if (!packageLabel.trim()) { setError('Package label is required.'); return; }
+    if (!packageLabel) { setError('Package label is required.'); return; }
     if (!(size > 0)) { setError('Amount per package must be greater than zero.'); return; }
     if (!Number.isInteger(count) || count < 1) { setError('Number of packages must be a whole number.'); return; }
     setBusy(true);
@@ -58,9 +69,13 @@ export function NewChemicalDialog({
         name: name.trim(),
         specification: specification.trim() || undefined,
         form,
-        packageLabel: packageLabel.trim(),
+        packageLabel,
         packageSize: size,
         packageCount: count,
+        casNumber: casNumber.trim() || undefined,
+        supplier: supplier.trim() || undefined,
+        dateIn: dateIn || undefined,
+        expirationDate: expirationDate || undefined,
       });
       invalidate();
       push({ kind: 'success', title: `${chemical.code} registered.`, body: `${chemical.remainingAmount} ${unitFor(form)} on hand.` });
@@ -96,13 +111,41 @@ export function NewChemicalDialog({
                   </Select>
                 </Field>
                 <Field label={`Package label`} hint="Bottle, pack, jar, sachet...">
-                  <TextInput value={packageLabel} onChange={(e) => setPackageLabel(e.target.value)} />
+                  <Select value={packageChoice} onChange={(e) => setPackageChoice(e.target.value)}>
+                    {PACKAGE_PRESETS.map((label) => (
+                      <option key={label} value={label}>{label}</option>
+                    ))}
+                    <option value={OTHER_LABEL}>{OTHER_LABEL}</option>
+                  </Select>
                 </Field>
+                {packageChoice === OTHER_LABEL && (
+                  <Field label="Custom package label">
+                    <TextInput
+                      value={customPackageLabel}
+                      onChange={(e) => setCustomPackageLabel(e.target.value)}
+                      placeholder="e.g. Sachet"
+                    />
+                  </Field>
+                )}
                 <Field label={`${unitFor(form)} per package`}>
                   <TextInput type="number" min="0.001" step="any" value={packageSize} onChange={(e) => setPackageSize(e.target.value)} className="tnum" />
                 </Field>
                 <Field label="Number of packages">
                   <TextInput type="number" min="1" step="1" value={packageCount} onChange={(e) => setPackageCount(e.target.value)} className="tnum" />
+                </Field>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="CAS No. (optional)">
+                  <TextInput value={casNumber} onChange={(e) => setCasNumber(e.target.value)} placeholder="e.g. 7647-01-0" />
+                </Field>
+                <Field label="Supplier (optional)">
+                  <TextInput value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Supplier name" />
+                </Field>
+                <Field label="Date in (optional)">
+                  <TextInput type="date" value={dateIn} onChange={(e) => setDateIn(e.target.value)} />
+                </Field>
+                <Field label="Expiration date (optional)">
+                  <TextInput type="date" value={expirationDate} onChange={(e) => setExpirationDate(e.target.value)} />
                 </Field>
               </div>
               {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-800">{error}</p>}
@@ -131,7 +174,14 @@ export function EditChemicalDialog({
   const invalidate = useInvalidateChemicals();
   const [name, setName] = useState(chemical.name);
   const [specification, setSpecification] = useState(chemical.specification ?? '');
-  const [packageLabel, setPackageLabel] = useState(chemical.packageLabel);
+  const [packageChoice, setPackageChoice] = useState(initialPackageChoice(chemical.packageLabel));
+  const [customPackageLabel, setCustomPackageLabel] = useState(
+    PACKAGE_PRESETS.includes(chemical.packageLabel) ? '' : chemical.packageLabel,
+  );
+  const [casNumber, setCasNumber] = useState(chemical.casNumber ?? '');
+  const [supplier, setSupplier] = useState(chemical.supplier ?? '');
+  const [dateIn, setDateIn] = useState(chemical.dateIn ?? '');
+  const [expirationDate, setExpirationDate] = useState(chemical.expirationDate ?? '');
   const [packageSize, setPackageSize] = useState(String(chemical.packageSize));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -139,7 +189,9 @@ export function EditChemicalDialog({
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const size = Number(packageSize);
+    const packageLabel = packageChoice === OTHER_LABEL ? customPackageLabel.trim() : packageChoice;
     if (!name.trim()) { setError('Name is required.'); return; }
+    if (!packageLabel) { setError('Package label is required.'); return; }
     if (!(size > 0)) { setError('Amount per package must be greater than zero.'); return; }
     setBusy(true);
     setError('');
@@ -147,8 +199,12 @@ export function EditChemicalDialog({
       const updated = await chemicalApi.update(chemical.chemicalId, {
         name: name.trim(),
         specification: specification.trim() || undefined,
-        packageLabel: packageLabel.trim(),
+        packageLabel,
         packageSize: size,
+        casNumber: casNumber.trim(),
+        supplier: supplier.trim(),
+        dateIn,
+        expirationDate,
       });
       invalidate();
       push({ kind: 'success', title: `${updated.code} updated.` });
@@ -178,10 +234,38 @@ export function EditChemicalDialog({
               </Field>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Package label">
-                  <TextInput value={packageLabel} onChange={(e) => setPackageLabel(e.target.value)} />
+                  <Select value={packageChoice} onChange={(e) => setPackageChoice(e.target.value)}>
+                    {PACKAGE_PRESETS.map((label) => (
+                      <option key={label} value={label}>{label}</option>
+                    ))}
+                    <option value={OTHER_LABEL}>{OTHER_LABEL}</option>
+                  </Select>
                 </Field>
+                {packageChoice === OTHER_LABEL && (
+                  <Field label="Custom package label">
+                    <TextInput
+                      value={customPackageLabel}
+                      onChange={(e) => setCustomPackageLabel(e.target.value)}
+                      placeholder="e.g. Sachet"
+                    />
+                  </Field>
+                )}
                 <Field label={`${chemical.unit === 'ML' ? 'mL' : 'g'} per package`}>
                   <TextInput type="number" min="0.001" step="any" value={packageSize} onChange={(e) => setPackageSize(e.target.value)} className="tnum" />
+                </Field>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="CAS No. (optional)">
+                  <TextInput value={casNumber} onChange={(e) => setCasNumber(e.target.value)} placeholder="e.g. 7647-01-0" />
+                </Field>
+                <Field label="Supplier (optional)">
+                  <TextInput value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Supplier name" />
+                </Field>
+                <Field label="Date in (optional)">
+                  <TextInput type="date" value={dateIn} onChange={(e) => setDateIn(e.target.value)} />
+                </Field>
+                <Field label="Expiration date (optional)">
+                  <TextInput type="date" value={expirationDate} onChange={(e) => setExpirationDate(e.target.value)} />
                 </Field>
               </div>
               {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-800">{error}</p>}

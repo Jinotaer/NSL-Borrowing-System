@@ -14,6 +14,11 @@ const catalogFields = {
 export const createEquipmentSchema = z.object({
   body: z.object({
     ...catalogFields,
+    categoryId: z.string().trim().optional(),
+    otherCategory: z.string().max(100).optional(),
+    otherCategoryPrefix: z.string().trim().regex(/^[A-Za-z]{2}$/, 'Use two letters').optional(),
+    supplier: z.string().trim().max(200).optional(),
+    dateIn: z.string().trim().max(100).optional(),
     // The Register Equipment form names the catalog and mints its first physical
     // item in one request, because equipment is registered individually. The
     // serial is optional; when supplied it must be unique. `initialUnit` itself is
@@ -39,6 +44,9 @@ export const createApparatusSchema = z.object({
     // Optional two-letter prefix for a newly created custom category. The
     // service derives one when it is omitted.
     otherCategoryPrefix: z.string().trim().regex(/^[A-Za-z]{2}$/, 'Use two letters').optional(),
+    unitLabel: z.string().trim().max(50).optional(),
+    supplier: z.string().trim().max(200).optional(),
+    dateIn: z.string().trim().max(100).optional(),
     // The physical count at registration. It remains pending until staff verify
     // the opening count; the single group barcode is minted immediately.
     initialQuantity: z.number().int().min(1).max(500).optional(),
@@ -103,6 +111,9 @@ export const updateRegistryItemSchema = z.object({
     categoryId: z.string().trim().max(100).optional(),
     otherCategory: z.string().trim().max(100).optional(),
     otherCategoryPrefix: z.string().trim().regex(/^[A-Za-z]{2}$/, 'Use two letters').optional(),
+    supplier: z.string().trim().max(200).optional(),
+    dateIn: z.string().trim().max(100).optional(),
+    unitLabel: z.string().trim().max(50).optional(),
   }).superRefine((body, ctx) => {
     if (
       body.targetKind === 'APPARATUS' &&

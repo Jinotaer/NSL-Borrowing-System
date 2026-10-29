@@ -7,6 +7,7 @@ import { SemesterService } from '../services/SemesterService';
 import { AuditService } from '../services/AuditService';
 import { SyncService } from '../services/SyncService';
 import { SettingsService } from '../services/SettingsService';
+import { generateInventoryPdf, isInventoryKind } from '../reports/inventoryPdf';
 import { created, ok } from '../utils/response';
 import { asyncHandler } from '../middleware/errorHandler.middleware';
 import { ValidationError } from '../errors/AppError';
@@ -136,6 +137,24 @@ export const ReportController = {
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="labtrack-borrowing-history.xlsx"');
     res.send(buf);
+  }),
+  inventoryPdf: asyncHandler(async (req: Request, res: Response) => {
+    const kind = String(req.query.kind ?? '').trim().toUpperCase();
+    if (!isInventoryKind(kind)) {
+      throw new ValidationError('Kind must be CHEMICAL, APPARATUS or EQUIPMENT');
+    }
+    const roomNo =
+      typeof req.query.roomNo === 'string' ? req.query.roomNo.trim().slice(0, 120) : undefined;
+    const inspectionDate =
+      typeof req.query.inspectionDate === 'string'
+        ? req.query.inspectionDate.trim().slice(0, 80)
+        : undefined;
+
+    const { buffer, filename } = await generateInventoryPdf({ kind, roomNo, inspectionDate });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buffer);
   }),
 };
 

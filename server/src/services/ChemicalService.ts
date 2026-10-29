@@ -22,6 +22,10 @@ export interface ChemicalInput {
   packageLabel: string;
   packageSize: number;
   packageCount: number;
+  casNumber?: string;
+  supplier?: string;
+  dateIn?: string;
+  expirationDate?: string;
   location?: string;
   notes?: string;
 }
@@ -31,6 +35,10 @@ export interface ChemicalUpdateInput {
   specification?: string;
   packageLabel?: string;
   packageSize?: number;
+  casNumber?: string;
+  supplier?: string;
+  dateIn?: string;
+  expirationDate?: string;
   location?: string;
   notes?: string;
 }
@@ -66,6 +74,10 @@ export function chemicalView(doc: ChemicalDoc) {
     packageLabel: doc.packageLabel,
     packageSize: fromMilli(doc.packageSizeMilli),
     remainingAmount: fromMilli(doc.remainingMilli),
+    casNumber: doc.casNumber,
+    supplier: doc.supplier,
+    dateIn: doc.dateIn,
+    expirationDate: doc.expirationDate,
     approximatePackages:
       doc.packageSizeMilli > 0
         ? Math.round((doc.remainingMilli / doc.packageSizeMilli) * 1000) / 1000
@@ -268,6 +280,10 @@ export const ChemicalService = {
             packageLabel: input.packageLabel.trim(),
             packageSizeMilli,
             remainingMilli: totalMilli,
+            casNumber: input.casNumber?.trim() || undefined,
+            supplier: input.supplier?.trim() || undefined,
+            dateIn: input.dateIn?.trim() || undefined,
+            expirationDate: input.expirationDate?.trim() || undefined,
             location: input.location?.trim() || undefined,
             notes: input.notes?.trim() || undefined,
             active: true,
@@ -321,6 +337,10 @@ export const ChemicalService = {
     if (input.specification !== undefined) patch.specification = input.specification.trim() || undefined;
     if (input.packageLabel !== undefined) patch.packageLabel = input.packageLabel.trim();
     if (input.packageSize !== undefined) patch.packageSizeMilli = amountMilli(input.packageSize, 'Amount per package');
+    if (input.casNumber !== undefined) patch.casNumber = input.casNumber.trim() || undefined;
+    if (input.supplier !== undefined) patch.supplier = input.supplier.trim() || undefined;
+    if (input.dateIn !== undefined) patch.dateIn = input.dateIn.trim() || undefined;
+    if (input.expirationDate !== undefined) patch.expirationDate = input.expirationDate.trim() || undefined;
     if (input.location !== undefined) patch.location = input.location.trim() || undefined;
     if (input.notes !== undefined) patch.notes = input.notes.trim() || undefined;
 

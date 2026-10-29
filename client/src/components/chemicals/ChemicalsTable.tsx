@@ -133,6 +133,12 @@ export function ChemicalsTable({
               Package
             </th>
             <th scope="col" className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">
+              Supplier
+            </th>
+            <th scope="col" className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">
+              Date In
+            </th>
+            <th scope="col" className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">
               Remaining
             </th>
             <th scope="col" className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -184,6 +190,18 @@ export function ChemicalsTable({
                   </span>
                   <span className="block text-[10px] font-medium uppercase tracking-wide text-slate-500">
                     {chemical.packageSize} {unitLabel(chemical)} each
+                  </span>
+                </td>
+
+                <td className="whitespace-nowrap py-4.5 px-4">
+                  <span className="block max-w-[150px] truncate text-xs text-slate-700" title={chemical.supplier || undefined}>
+                    {chemical.supplier || <span className="text-slate-400">—</span>}
+                  </span>
+                </td>
+
+                <td className="whitespace-nowrap py-4.5 px-4">
+                  <span className="text-xs text-slate-700">
+                    {chemical.dateIn || <span className="text-slate-400">—</span>}
                   </span>
                 </td>
 

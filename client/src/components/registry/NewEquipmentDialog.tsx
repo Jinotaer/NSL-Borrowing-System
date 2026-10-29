@@ -1,17 +1,19 @@
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { equipmentSchema } from '../../schemas';
-import { equipmentApi } from '../../features/queries';
+import { equipmentApi, useApparatusCategories } from '../../features/queries';
 import { toError } from '../../services/api/client';
 import { friendlyError } from '../../constants';
 import { useUiStore } from '../../stores/uiStore';
-import { Field, TextInput, TextArea, Button } from '../ui/controls';
+import { Field, TextInput, TextArea, Select, Button } from '../ui/controls';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
   DialogBody, DialogFooter, DialogClose,
 } from '../ui/dialog';
 import type { RegistryUnit } from '../../types';
 import type { EqForm } from './types';
+
+const OTHER = 'OTHER';
 
 export function NewEquipmentDialog({
   onClose,
@@ -21,14 +23,21 @@ export function NewEquipmentDialog({
   onDone: (result: { itemId: string; code: string; name: string; units: RegistryUnit[] }) => void;
 }) {
   const push = useUiStore((s) => s.push);
+  const categories = useApparatusCategories();
 
   const {
-    register, handleSubmit,
+    register, handleSubmit, watch,
     formState: { errors, isSubmitting },
   } = useForm<EqForm>({
     resolver: zodResolver(equipmentSchema),
-    defaultValues: { name: '', description: '', serialNumber: '' },
+    defaultValues: {
+      name: '', description: '', serialNumber: '',
+      categoryId: '', otherCategory: '', supplier: '', dateIn: '',
+    },
   });
+
+  const categoryId = watch('categoryId');
+  const options = categories.data ?? [];
 
   const onSubmit = async (v: EqForm) => {
     try {
@@ -38,6 +47,16 @@ export function NewEquipmentDialog({
       const catalog = await equipmentApi.create({
         name: v.name,
         description: v.description || undefined,
+        ...(v.categoryId
+          ? {
+              categoryId: v.categoryId,
+              ...(v.categoryId === OTHER
+                ? { otherCategory: v.otherCategory?.trim() }
+                : {}),
+            }
+          : {}),
+        supplier: v.supplier?.trim() || undefined,
+        dateIn: v.dateIn || undefined,
         initialUnit: { serialNumber: v.serialNumber?.trim() || undefined },
       });
       push({ kind: 'success', title: `${catalog.code} registered.` });
@@ -79,6 +98,43 @@ export function NewEquipmentDialog({
                   className="font-mono"
                 />
               </Field>
+
+              <Field
+                label="Category (Optional)"
+                error={errors.otherCategory?.message}
+                hint="Equipment categories share the apparatus vocabulary."
+              >
+                <Select {...register('categoryId')} disabled={categories.isPending}>
+                  <option value="">
+                    {categories.isPending ? 'Loading categories…' : 'Choose a category…'}
+                  </option>
+                  {options.map((c) => (
+                    <option key={c.categoryId} value={c.categoryId}>
+                      {c.name}{c.codePrefix ? ` (${c.codePrefix})` : ''}
+                    </option>
+                  ))}
+                  <option value={OTHER}>Other…</option>
+                </Select>
+              </Field>
+
+              {categoryId === OTHER && (
+                <Field label="New Category Name" error={errors.otherCategory?.message}>
+                  <TextInput
+                    {...register('otherCategory')}
+                    placeholder="Category name"
+                    autoComplete="off"
+                  />
+                </Field>
+              )}
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Supplier (optional)">
+                  <TextInput {...register('supplier')} placeholder="Old supplies/stocks" />
+                </Field>
+                <Field label="Date in (optional)">
+                  <TextInput type="date" {...register('dateIn')} />
+                </Field>
+              </div>
 
               <Field
                 label="Description (Optional)"

@@ -19,6 +19,9 @@ export interface CreateApparatusInput {
   otherCategory?: string;
   /** Optional two-letter barcode prefix for a newly created custom category. */
   otherCategoryPrefix?: string;
+  unitLabel?: string;
+  supplier?: string;
+  dateIn?: string;
   description?: string;
   notes?: string;
   /** Opening physical count. It stays pending until staff verify the count. */
@@ -105,6 +108,9 @@ export const ApparatusService = {
             category: category.name,
             trackingMethod: 'QUANTITY',
             name: input.name,
+            unitLabel: input.unitLabel?.trim() || 'pieces',
+            supplier: input.supplier?.trim() || undefined,
+            dateIn: input.dateIn?.trim() || undefined,
             description: input.description,
             notes: input.notes,
             group: {

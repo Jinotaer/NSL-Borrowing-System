@@ -19,6 +19,10 @@ export interface ChemicalDoc extends Document, SyncMetaFields {
   packageLabel: string; // Bottle, pack, jar, sachet...
   packageSizeMilli: number; // thousandths of mL/g per package
   remainingMilli: number; // thousandths currently on hand
+  casNumber?: string;
+  supplier?: string;
+  dateIn?: string;
+  expirationDate?: string;
   location?: string;
   notes?: string;
   active: boolean;
@@ -38,6 +42,10 @@ const chemicalSchema = new Schema<ChemicalDoc>(
     packageLabel: { type: String, required: true, trim: true },
     packageSizeMilli: { type: Number, required: true, min: 1 },
     remainingMilli: { type: Number, required: true, min: 0, default: 0 },
+    casNumber: { type: String, trim: true },
+    supplier: { type: String, trim: true },
+    dateIn: { type: String, trim: true },
+    expirationDate: { type: String, trim: true },
     location: { type: String, trim: true },
     notes: { type: String, trim: true },
     active: { type: Boolean, default: true, index: true },

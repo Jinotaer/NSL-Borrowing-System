@@ -97,6 +97,19 @@ const catalogFields = {
 export const equipmentSchema = z.object({
   ...catalogFields,
   serialNumber: z.string().trim().max(100, 'Maximum 100 characters').optional(),
+  // Equipment categories are optional and share the apparatus vocabulary.
+  categoryId: z.string().trim().max(100).optional(),
+  otherCategory: z.string().trim().max(100, 'Maximum 100 characters').optional(),
+  supplier: z.string().trim().max(200, 'Maximum 200 characters').optional(),
+  dateIn: z.string().trim().max(100, 'Maximum 100 characters').optional(),
+}).superRefine((v, ctx) => {
+  if (v.categoryId === 'OTHER' && !v.otherCategory?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['otherCategory'],
+      message: 'Name the category you are adding',
+    });
+  }
 });
 
 // Correcting one physical item, including moving it to the peer registry. The
@@ -113,6 +126,9 @@ export const editItemSchema = z.object({
   // OTHER. Validate it only in that branch so a stale value cannot block a
   // same-registry edit after switching back to an existing category.
   otherCategoryPrefix: z.string().trim().optional(),
+  supplier: z.string().trim().max(200, 'Maximum 200 characters').optional(),
+  dateIn: z.string().trim().max(100, 'Maximum 100 characters').optional(),
+  unitLabel: z.string().trim().max(50, 'Maximum 50 characters').optional(),
 }).superRefine((v, ctx) => {
   if (v.registry === 'APPARATUS' && !v.categoryId?.trim()) {
     ctx.addIssue({
@@ -121,7 +137,7 @@ export const editItemSchema = z.object({
       message: 'Choose a category',
     });
   }
-  if (v.registry === 'APPARATUS' && v.categoryId === 'OTHER' && !v.otherCategory?.trim()) {
+  if (v.categoryId === 'OTHER' && !v.otherCategory?.trim()) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['otherCategory'],
@@ -129,7 +145,6 @@ export const editItemSchema = z.object({
     });
   }
   if (
-    v.registry === 'APPARATUS' &&
     v.categoryId === 'OTHER' &&
     v.otherCategoryPrefix &&
     !/^[A-Za-z]{2}$/.test(v.otherCategoryPrefix)
@@ -150,6 +165,8 @@ export const apparatusSchema = z.object({
   ...catalogFields,
   initialQuantity: z.number().int().min(1, 'Enter at least 1').max(500, 'Maximum 500 at a time'),
   condition: z.enum(['GOOD', 'FAIR', 'DAMAGED', 'MISSING']).default('GOOD'),
+  supplier: z.string().trim().max(200, 'Maximum 200 characters').optional(),
+  dateIn: z.string().trim().max(100, 'Maximum 100 characters').optional(),
   // categoryId is deliberately absent: the picker owns it, including the
   // "Other" sentinel that needs a companion text box. The server validates it.
 });

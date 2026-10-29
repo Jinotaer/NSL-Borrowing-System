@@ -43,6 +43,11 @@ export const EquipmentController = {
     const eq = await EquipmentService.create(
       {
         name: req.body.name,
+        categoryId: req.body.categoryId,
+        otherCategory: req.body.otherCategory,
+        otherCategoryPrefix: req.body.otherCategoryPrefix,
+        supplier: req.body.supplier,
+        dateIn: req.body.dateIn,
         description: req.body.description,
         notes: req.body.notes,
         initialUnit: req.body.initialUnit,

@@ -6,6 +6,10 @@ export interface EquipmentDoc extends Document, SyncMetaFields {
   equipmentId: string; // UUID
   code: string; 
   name: string;
+  categoryId?: string;
+  category?: string;
+  supplier?: string;
+  dateIn?: string;
   description?: string;
   notes?: string;
   units: RegistryUnit[];
@@ -20,6 +24,10 @@ const equipmentSchema = new Schema<EquipmentDoc>(
     equipmentId: { type: String, required: true, unique: true },
     code: { type: String, required: true, unique: true, uppercase: true, trim: true },
     name: { type: String, required: true, trim: true },
+    categoryId: { type: String, index: true },
+    category: { type: String, trim: true, maxlength: 100 },
+    supplier: { type: String, trim: true },
+    dateIn: { type: String, trim: true },
     description: String,
     notes: String,
     units: { type: [registryUnitSchema], default: [] },

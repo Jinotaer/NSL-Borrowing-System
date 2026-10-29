@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Printer, Plus, Pencil, MoreVertical, ChevronDown, ChevronUp, BadgeCheck } from 'lucide-react';
+import { Printer, Plus, Pencil, MoreVertical, ChevronDown, ChevronUp, BadgeCheck, SlidersHorizontal } from 'lucide-react';
 import { REGISTRY_META, statusCount, statusTitle, type RegistryKind, type SortField, type SortOrder } from './types';
 import { StatusPill } from './StatusPill';
 import type { InventoryItem } from '../../types';
@@ -18,6 +18,7 @@ interface Props {
   onToggleAll: () => void;
   onAddItems: (row: InventoryItem) => void;
   onEdit: (row: InventoryItem) => void;
+  onEditDetails: (row: InventoryItem) => void;
   onVerify: (row: InventoryItem) => void;
 }
 
@@ -25,7 +26,7 @@ interface Props {
 // with quantities shown only for counted stock and the registry badge kept explicit.
 export function InventoryItemsTable({
   rows, kind, sortField, sortOrder, onSort, onPrint, selectedCodes,
-  onToggleRow, onToggleAll, onAddItems, onEdit, onVerify,
+  onToggleRow, onToggleAll, onAddItems, onEdit, onEditDetails, onVerify,
 }: Props) {
   const isApparatus = kind === 'APPARATUS';
   const allSelected = rows.length > 0 && rows.every((row) => selectedCodes.has(row.code));
@@ -144,6 +145,14 @@ export function InventoryItemsTable({
             </th>
 
             <th scope="col" className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">
+              <span>Supplier</span>
+            </th>
+
+            <th scope="col" className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">
+              <span>Date In</span>
+            </th>
+
+            <th scope="col" className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">
               <span>Status</span>
             </th>
 
@@ -219,6 +228,18 @@ export function InventoryItemsTable({
                       {r.category || <span className="text-slate-500">—</span>}
                     </span>
                   )}
+                </td>
+
+                <td className="whitespace-nowrap py-4.5 px-4">
+                  <span className="block max-w-[150px] truncate text-xs text-slate-700" title={r.supplier || undefined}>
+                    {r.supplier || <span className="text-slate-400">—</span>}
+                  </span>
+                </td>
+
+                <td className="whitespace-nowrap py-4.5 px-4">
+                  <span className="text-xs text-slate-700">
+                    {r.dateIn || <span className="text-slate-400">—</span>}
+                  </span>
                 </td>
 
                 <td className="whitespace-nowrap py-4.5 px-4">
@@ -299,6 +320,20 @@ export function InventoryItemsTable({
               <Printer className="h-4 w-4 text-slate-500" aria-hidden />
               <span>Print barcode label</span>
             </button>
+            {menuRow.itemKind === 'EQUIPMENT' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = menuRow;
+                  closeMenu(true);
+                  onEditDetails(target);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
+              >
+                <SlidersHorizontal className="h-4 w-4 text-slate-500" aria-hidden />
+                <span>Category, supplier &amp; date in</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

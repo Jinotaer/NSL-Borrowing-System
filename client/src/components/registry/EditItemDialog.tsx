@@ -17,6 +17,10 @@ import type { UpdateRegistryItemResult } from '../../services/api/endpoints';
 import { REGISTRY_META } from './types';
 
 const OTHER = 'OTHER';
+const OTHER_LABEL = 'Other…';
+const UNIT_PRESETS = ['pieces', 'sets', 'boxes'];
+const initialUnitChoice = (label: string) =>
+  UNIT_PRESETS.includes(label) ? label : OTHER_LABEL;
 
 /**
  * Correct one physical item. The Registry field is editable: committing a
@@ -37,6 +41,10 @@ export function EditItemDialog({
   const update = useUpdateRegistryItem();
   const categories = useApparatusCategories(true);
   const [error, setError] = useState('');
+  const [unitChoice, setUnitChoice] = useState(initialUnitChoice(item.unitLabel ?? 'pieces'));
+  const [customUnitLabel, setCustomUnitLabel] = useState(
+    UNIT_PRESETS.includes(item.unitLabel ?? 'pieces') ? '' : item.unitLabel ?? '',
+  );
 
   const {
     register,
@@ -52,6 +60,8 @@ export function EditItemDialog({
       categoryId: item.categoryId ?? '',
       otherCategory: '',
       otherCategoryPrefix: '',
+      supplier: item.supplier ?? '',
+      dateIn: item.dateIn ?? '',
     },
   });
 
@@ -95,6 +105,7 @@ export function EditItemDialog({
 
   const onSubmit = async (v: EditItemInput) => {
     setError('');
+    const unitLabel = unitChoice === OTHER_LABEL ? customUnitLabel.trim() : unitChoice;
     try {
       const result = await update.mutateAsync({
         itemKind: item.itemKind,
@@ -104,7 +115,9 @@ export function EditItemDialog({
         targetKind: v.registry as ItemKind,
         ...(v.registry === 'EQUIPMENT'
           ? { serialNumber: v.serialNumber?.trim() }
-          : {
+          : { unitLabel: unitLabel || undefined }),
+        ...(v.categoryId
+          ? {
               categoryId: v.categoryId,
               ...(v.categoryId === OTHER
                 ? {
@@ -114,7 +127,10 @@ export function EditItemDialog({
                       : {}),
                   }
                 : {}),
-            }),
+            }
+          : {}),
+        supplier: v.supplier?.trim() ?? '',
+        dateIn: v.dateIn ?? '',
       });
       push({
         kind: 'success',
@@ -184,20 +200,70 @@ export function EditItemDialog({
               </Field>
 
               {isEquipment ? (
-                <Field
-                  label="Serial Number / Item Number (Optional)"
-                  error={errors.serialNumber?.message}
-                  hint="Must be unique when provided."
-                  htmlFor="edit-item-serial"
-                >
-                  <TextInput
-                    id="edit-item-serial"
-                    {...register('serialNumber')}
-                    placeholder="e.g. SN-2026-0142"
-                    autoComplete="off"
-                    className="tnum font-mono"
-                  />
-                </Field>
+                <>
+                  <Field
+                    label="Serial Number / Item Number (Optional)"
+                    error={errors.serialNumber?.message}
+                    hint="Must be unique when provided."
+                    htmlFor="edit-item-serial"
+                  >
+                    <TextInput
+                      id="edit-item-serial"
+                      {...register('serialNumber')}
+                      placeholder="e.g. SN-2026-0142"
+                      autoComplete="off"
+                      className="tnum font-mono"
+                    />
+                  </Field>
+
+                  <Field
+                    label="Category (Optional)"
+                    error={errors.otherCategory?.message}
+                    hint="Equipment categories share the apparatus vocabulary."
+                    htmlFor="edit-item-category"
+                  >
+                    <Select
+                      id="edit-item-category"
+                      {...register('categoryId')}
+                      disabled={categories.isPending}
+                    >
+                      <option value="">
+                        {categories.isPending ? 'Loading categories…' : 'No category'}
+                      </option>
+                      {currentCategoryMissing && item.categoryId && (
+                        <option value={item.categoryId}>
+                          {item.category ?? 'Current category'} (current)
+                        </option>
+                      )}
+                      {categoryOptions.map((c) => (
+                        <option key={c.categoryId} value={c.categoryId}>
+                          {c.active ? c.name : `${c.name} (retired)`}
+                          {c.codePrefix ? ` (${c.codePrefix})` : ''}
+                        </option>
+                      ))}
+                      <option value={OTHER}>Other…</option>
+                    </Select>
+                  </Field>
+
+                  {categoryId === OTHER && (
+                    <Field label="New Category Name" error={errors.otherCategory?.message}>
+                      <TextInput
+                        {...register('otherCategory')}
+                        placeholder="Category name"
+                        autoComplete="off"
+                      />
+                    </Field>
+                  )}
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Supplier (optional)">
+                      <TextInput {...register('supplier')} placeholder="Old supplies/stocks" />
+                    </Field>
+                    <Field label="Date in (optional)">
+                      <TextInput type="date" {...register('dateIn')} />
+                    </Field>
+                  </div>
+                </>
               ) : (
                 <>
                   <Field
@@ -260,6 +326,32 @@ export function EditItemDialog({
                       </Field>
                     </>
                   )}
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Unit label">
+                      <Select value={unitChoice} onChange={(e) => setUnitChoice(e.target.value)}>
+                        {UNIT_PRESETS.map((label) => (
+                          <option key={label} value={label}>{label}</option>
+                        ))}
+                        <option value={OTHER_LABEL}>{OTHER_LABEL}</option>
+                      </Select>
+                    </Field>
+                    {unitChoice === OTHER_LABEL && (
+                      <Field label="Custom unit label">
+                        <TextInput
+                          value={customUnitLabel}
+                          onChange={(e) => setCustomUnitLabel(e.target.value)}
+                          placeholder="e.g. packs"
+                        />
+                      </Field>
+                    )}
+                    <Field label="Supplier (optional)">
+                      <TextInput {...register('supplier')} placeholder="Old supplies/stocks" />
+                    </Field>
+                    <Field label="Date in (optional)">
+                      <TextInput type="date" {...register('dateIn')} />
+                    </Field>
+                  </div>
                 </>
               )}
 

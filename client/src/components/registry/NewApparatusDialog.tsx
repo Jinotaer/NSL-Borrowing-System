@@ -16,6 +16,8 @@ import type { Apparatus } from '../../types';
 import type { ApparatusForm } from './types';
 
 const OTHER = 'OTHER';
+const OTHER_LABEL = 'Other…';
+const UNIT_PRESETS = ['pieces', 'sets', 'boxes'];
 
 export function NewApparatusDialog({
   onClose,
@@ -35,6 +37,10 @@ export function NewApparatusDialog({
   const [categoryId, setCategoryId] = useState('');
   const [otherCategory, setOtherCategory] = useState('');
   const [otherCategoryPrefix, setOtherCategoryPrefix] = useState('');
+  const [unitChoice, setUnitChoice] = useState('pieces');
+  const [customUnitLabel, setCustomUnitLabel] = useState('');
+  const [supplier, setSupplier] = useState('');
+  const [dateIn, setDateIn] = useState('');
 
   const {
     register, handleSubmit,
@@ -49,12 +55,16 @@ export function NewApparatusDialog({
   const categoriesFailed = categories.isError;
 
   const onSubmit = async (v: ApparatusForm) => {
+    const unitLabel = unitChoice === OTHER_LABEL ? customUnitLabel.trim() : unitChoice;
     try {
       const catalog: Apparatus = await apparatusApi.create({
         name: v.name,
         categoryId,
         initialQuantity: v.initialQuantity,
         condition: v.condition,
+        unitLabel: unitLabel || undefined,
+        supplier: supplier.trim() || undefined,
+        dateIn: dateIn || undefined,
         ...(categoryId === OTHER
           ? {
               otherCategory: otherCategory.trim(),
@@ -174,6 +184,35 @@ export function NewApparatusDialog({
                   {...register('initialQuantity', { valueAsNumber: true })}
                   className="tnum"
                 />
+              </Field>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-4">
+                  <Field label="Unit label" hint="Printed beside the quantity on inventory forms.">
+                    <Select value={unitChoice} onChange={(e) => setUnitChoice(e.target.value)}>
+                      {UNIT_PRESETS.map((label) => (
+                        <option key={label} value={label}>{label}</option>
+                      ))}
+                      <option value={OTHER_LABEL}>{OTHER_LABEL}</option>
+                    </Select>
+                  </Field>
+                  {unitChoice === OTHER_LABEL && (
+                    <Field label="Custom unit label">
+                      <TextInput
+                        value={customUnitLabel}
+                        onChange={(e) => setCustomUnitLabel(e.target.value)}
+                        placeholder="e.g. packs"
+                      />
+                    </Field>
+                  )}
+                </div>
+                <Field label="Date in (optional)">
+                  <TextInput type="date" value={dateIn} onChange={(e) => setDateIn(e.target.value)} />
+                </Field>
+              </div>
+
+              <Field label="Supplier (optional)">
+                <TextInput value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Old supplies/stocks" />
               </Field>
 
               <Field

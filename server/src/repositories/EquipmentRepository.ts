@@ -143,10 +143,23 @@ export const EquipmentRepository = {
   updateUnit(
     equipmentId: string,
     unitId: string,
-    fields: { name: string; serialNumber?: string },
+    fields: {
+      name: string;
+      serialNumber?: string;
+      categoryId?: string;
+      category?: string;
+      supplier?: string;
+      dateIn?: string;
+    },
     session?: ClientSession,
   ) {
-    const update: Record<string, unknown> = { $set: { name: fields.name } };
+    const setFields: Record<string, unknown> = { name: fields.name };
+    if (fields.categoryId !== undefined) setFields.categoryId = fields.categoryId;
+    if (fields.category !== undefined) setFields.category = fields.category;
+    if (fields.supplier !== undefined) setFields.supplier = fields.supplier;
+    if (fields.dateIn !== undefined) setFields.dateIn = fields.dateIn;
+
+    const update: Record<string, unknown> = { $set: setFields };
     if (fields.serialNumber) {
       (update.$set as Record<string, unknown>)['units.$.serialNumber'] = fields.serialNumber;
     } else {
