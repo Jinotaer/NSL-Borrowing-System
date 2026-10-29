@@ -257,7 +257,7 @@ export function ReportsPage() {
       {/* Header */}
       <PageHeader
         title="Reports &amp; Analytics"
-        subtitle="Borrowing and chemical usage frequency by month of the selected semester. Opening and closing stock use the semester's real dates."
+        subtitle="Monthly borrowing and usage summaries."
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Button
