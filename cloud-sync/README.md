@@ -55,6 +55,10 @@ Invoke-RestMethod http://127.0.0.1:5100/health
 npm run enroll -- --device-id LAB-DESKTOP-01 --name "Front desk"
 ```
 
+Add `--backup` to also grant the one-way backup scope. That device can push
+`users` and `auditlogs` to `/api/backup`, but never pull them back. Password
+hashes are stripped server-side.
+
 The command prints the device token once. Put it in:
 
 - **Packaged desktop:** Sync Center → Cloud target. The token is encrypted with

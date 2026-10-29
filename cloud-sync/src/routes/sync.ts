@@ -6,29 +6,15 @@ import { config } from '../config';
 import { getDb } from '../db';
 import { ApiError } from '../errors';
 import { isSyncCollection } from '../collections';
+import { lwwPipeline, parse, parseDoc, pushSchema } from '../payload';
 
 export const syncRouter = Router();
-
-const pushSchema = z.object({
-  collection: z.string().min(1).max(80),
-  payload: z.string().min(2).max(8 * 1024 * 1024),
-});
 
 const pullSchema = z.object({
   collection: z.string().min(1).max(80),
   cursor: z.string().max(4096).nullable().optional(),
   limit: z.number().int().min(1).max(config.SYNC_MAX_BATCH).optional(),
 });
-
-const docSchema = z
-  .object({
-    _id: z.string().min(1).max(200),
-    updatedAt: z.number().int().positive(),
-    deleted: z.boolean(),
-  })
-  .passthrough();
-
-type WireDoc = z.infer<typeof docSchema>;
 
 syncRouter.post('/push', async (req, res, next) => {
   try {
@@ -125,53 +111,6 @@ syncRouter.post('/pull', async (req, res, next) => {
     next(error);
   }
 });
-
-function parse<T>(schema: z.ZodType<T>, value: unknown): T {
-  const result = schema.safeParse(value);
-  if (!result.success) {
-    throw new ApiError(400, 'INVALID_REQUEST', result.error.issues.map((issue) => issue.message).join('; '));
-  }
-  return result.data;
-}
-
-function parseDoc(value: unknown): WireDoc {
-  const result = docSchema.safeParse(value);
-  if (!result.success) {
-    throw new ApiError(400, 'INVALID_DOCUMENT', result.error.issues.map((issue) => issue.message).join('; '));
-  }
-  const doc = { ...(result.data as Record<string, unknown>) };
-  delete doc.serverUpdatedAt;
-  delete doc.dirty;
-  delete doc.syncId;
-  return doc as WireDoc;
-}
-
-/**
- * Last-write-wins update as a single aggregation pipeline. `$literal` is
- * essential: a domain field could legitimately begin with `$`, and without it
- * Mongo would interpret it as an aggregation expression. `$$NOW` gives every
- * accepted write a server clock value, independent of the device's clock.
- */
-function lwwPipeline(doc: WireDoc): Document[] {
-  return [
-    { $set: { __sync_incoming: { $literal: doc } } },
-    {
-      $replaceWith: {
-        $cond: [
-          {
-            $or: [
-              { $eq: [{ $type: '$updatedAt' }, 'missing'] },
-              { $lt: ['$updatedAt', doc.updatedAt] },
-            ],
-          },
-          { $mergeObjects: ['$__sync_incoming', { serverUpdatedAt: '$$NOW' }] },
-          '$$ROOT',
-        ],
-      },
-    },
-    { $unset: '__sync_incoming' },
-  ];
-}
 
 function decodeCursor(value: string | null): { serverUpdatedAt: Date; _id: string } | null {
   if (!value) return null;

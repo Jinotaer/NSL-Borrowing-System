@@ -1,5 +1,6 @@
 import { Schema, model, Document } from 'mongoose';
 import { Role } from '../types/domain';
+import { syncMetadataPlugin } from '../sync/metadata';
 
 export interface UserDoc extends Document {
   publicId: string; // UUID exposed to API (never leak ObjectId semantics)
@@ -32,6 +33,8 @@ const userSchema = new Schema<UserDoc>(
 
 /** Canonical form for lookups: the schema uppercases on write, so queries must match. */
 export const normalizeIdNumber = (idNumber: string) => idNumber.trim().toUpperCase();
+
+userSchema.plugin(syncMetadataPlugin);
 
 // unique:true on idNumber above already creates the unique index — do not add another.
 export const UserModel = model<UserDoc>('User', userSchema);

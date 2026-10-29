@@ -5,12 +5,14 @@ import { closeDatabase, connectDatabase } from '../db';
 
 // Usage:
 //   npm run enroll -- --device-id LAB-DESKTOP-01 --name "Front desk"
+//   npm run enroll -- --device-id LAB-DESKTOP-01 --name "Front desk" --backup
 //   npm run enroll -- --revoke --device-id LAB-DESKTOP-01
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const deviceId = valueOf(args, '--device-id') || process.env.SYNC_DEVICE_ID || 'LAB-DESKTOP-01';
   const name = valueOf(args, '--name') || process.env.SYNC_DEVICE_NAME || 'LabTrack desktop';
   const revoke = args.includes('--revoke');
+  const backup = args.includes('--backup');
 
   const db = await connectDatabase();
 
@@ -31,7 +33,7 @@ async function main(): Promise<void> {
   }
 
   const token = jwt.sign(
-    { scope: 'sync', name },
+    { scope: backup ? ['sync', 'backup'] : 'sync', name },
     config.SYNC_JWT_SECRET,
     {
       subject: deviceId,

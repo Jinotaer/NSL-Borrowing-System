@@ -335,6 +335,7 @@ export type SyncPhase =
   | 'CONNECTING'
   | 'PUSHING'
   | 'PULLING'
+  | 'BACKING_UP'
   | 'DONE'
   | 'ERROR'
   | 'DISABLED'

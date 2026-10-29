@@ -9,5 +9,6 @@ export function syncConfigFromEnv(): SyncConfig {
     intervalMs: Math.max(5_000, (env.SYNC_INTERVAL_SECONDS || 60) * 1000),
     batchSize: Math.min(500, Math.max(1, env.SYNC_BATCH_SIZE || 500)),
     requestTimeoutMs: Math.max(1_000, env.SYNC_REQUEST_TIMEOUT_MS || 20_000),
+    backupEnabled: env.SYNC_BACKUP_ENABLED,
   };
 }

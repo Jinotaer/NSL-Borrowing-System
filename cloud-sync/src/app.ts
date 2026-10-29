@@ -3,9 +3,10 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
 import { config } from './config';
-import { requireDevice } from './auth';
+import { requireDevice, requireScope } from './auth';
 import { ApiError } from './errors';
 import { syncRouter } from './routes/sync';
+import { backupRouter } from './routes/backup';
 
 export function buildCloudApp() {
   const app = express();
@@ -29,7 +30,8 @@ export function buildCloudApp() {
     res.json({ ok: true, service: 'labtrack-cloud-sync', time: new Date().toISOString() });
   });
 
-  app.use('/api/sync', limiter, requireDevice, syncRouter);
+  app.use('/api/sync', limiter, requireDevice, requireScope('sync'), syncRouter);
+  app.use('/api/backup', limiter, requireDevice, requireScope('backup'), backupRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } });

@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import { newId } from '../utils/ids';
 import { logger } from '../utils/logger';
 import { CloudSyncClient, CloudSyncError } from './cloudClient';
-import { SYNC_COLLECTIONS, type SyncCollection } from './collections';
+import { ALL_COLLECTIONS, BACKUP_COLLECTIONS, SYNC_COLLECTIONS, type SyncCollection } from './collections';
 import { onLocalWrite } from './signal';
 import type {
   PullResult,
@@ -37,6 +37,7 @@ let config: SyncConfig = {
   intervalMs: 60_000,
   batchSize: 500,
   requestTimeoutMs: 20_000,
+  backupEnabled: false,
 };
 
 let state: PersistedState = {
@@ -139,6 +140,12 @@ export async function syncNow(reason: 'manual' | 'scheduled' | 'local-write' | '
     await persistState();
     await pullAll(client);
 
+    if (config.backupEnabled) {
+      state.phase = 'BACKING_UP';
+      await persistState();
+      await pushBackup(client, reason);
+    }
+
     state.phase = 'DONE';
     state.online = true;
     state.lastSync = Date.now();
@@ -196,13 +203,31 @@ export function stopSyncScheduler(): void {
 }
 
 async function pushAll(client: CloudSyncClient, reason: string): Promise<void> {
-  for (const entry of SYNC_COLLECTIONS) {
-    await pushCollection(client, entry, reason);
+  await pushCollections(client, SYNC_COLLECTIONS, reason, false);
+}
+
+async function pushBackup(client: CloudSyncClient, reason: string): Promise<void> {
+  await pushCollections(client, BACKUP_COLLECTIONS, reason, true);
+}
+
+async function pushCollections(
+  client: CloudSyncClient,
+  collections: SyncCollection[],
+  reason: string,
+  backup: boolean,
+): Promise<void> {
+  for (const entry of collections) {
+    await pushCollection(client, entry, reason, backup);
   }
   state.lastPushAt = Date.now();
 }
 
-async function pushCollection(client: CloudSyncClient, entry: SyncCollection, reason: string): Promise<void> {
+async function pushCollection(
+  client: CloudSyncClient,
+  entry: SyncCollection,
+  reason: string,
+  backup: boolean,
+): Promise<void> {
   const db = requireDb();
   const collection = db.collection(entry.name);
 
@@ -229,8 +254,8 @@ async function pushCollection(client: CloudSyncClient, entry: SyncCollection, re
       continue;
     }
 
-    const wireDocs = docs.map((doc) => toWire(doc));
-    const result = await client.push(entry.name, wireDocs);
+    const wireDocs = docs.map((doc) => toWire(doc, backup && entry.name === 'users'));
+    const result = backup ? await client.backupPush(entry.name, wireDocs) : await client.push(entry.name, wireDocs);
 
     const accepted = new Set(result.accepted);
     const stale = new Set(result.stale);
@@ -365,7 +390,7 @@ async function applyRemoteDocs(entry: SyncCollection, docs: WireDocument[]): Pro
   await collection.bulkWrite(operations, { ordered: false });
 }
 
-function toWire(doc: Record<string, unknown>): WireDocument {
+function toWire(doc: Record<string, unknown>, stripPasswordHash = false): WireDocument {
   const wire: Record<string, unknown> = { ...doc };
   delete wire._id;
   delete wire.syncId;
@@ -374,6 +399,7 @@ function toWire(doc: Record<string, unknown>): WireDocument {
   delete wire.deleted;
   delete wire.__v;
   delete wire.serverUpdatedAt;
+  if (stripPasswordHash) delete wire.passwordHash;
 
   return {
     ...wire,
@@ -410,10 +436,11 @@ function toLocal(
 }
 
 async function countPending(): Promise<SyncCollectionCount[]> {
+  const collections = config.backupEnabled ? ALL_COLLECTIONS : SYNC_COLLECTIONS;
   const db = mongoose.connection.db;
-  if (!db) return SYNC_COLLECTIONS.map((entry) => ({ collection: entry.name, pending: 0 }));
+  if (!db) return collections.map((entry) => ({ collection: entry.name, pending: 0 }));
   return Promise.all(
-    SYNC_COLLECTIONS.map(async (entry) => ({
+    collections.map(async (entry) => ({
       collection: entry.name,
       pending: await db.collection(entry.name).countDocuments({ dirty: true }),
     })),

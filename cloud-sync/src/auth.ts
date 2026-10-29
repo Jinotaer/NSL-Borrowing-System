@@ -6,14 +6,17 @@ import { ApiError } from './errors';
 
 declare module 'express-serve-static-core' {
   interface Request {
-    device?: { deviceId: string; name?: string };
+    device?: { deviceId: string; name?: string; scopes: string[] };
   }
 }
 
 interface DeviceClaims extends jwt.JwtPayload {
-  scope?: string;
+  scope?: string | string[];
   name?: string;
 }
+
+type Scope = 'sync' | 'backup';
+const VALID_SCOPES = new Set<Scope>(['sync', 'backup']);
 
 // Tokens are HS256 JWTs signed by the enrollment CLI. A valid signature is not
 // enough: the device row must still exist and be active, so revoking a lost
@@ -31,7 +34,9 @@ export async function requireDevice(req: Request, _res: Response, next: NextFunc
       throw new ApiError(401, 'AUTH_INVALID', 'Device token is invalid or expired');
     }
 
-    if (typeof claims.sub !== 'string' || claims.scope !== 'sync') {
+    const scopes = (Array.isArray(claims.scope) ? claims.scope : [claims.scope])
+      .filter((scope): scope is Scope => typeof scope === 'string' && VALID_SCOPES.has(scope as Scope));
+    if (typeof claims.sub !== 'string' || scopes.length === 0) {
       throw new ApiError(401, 'AUTH_INVALID', 'Device token has the wrong scope');
     }
 
@@ -40,9 +45,25 @@ export async function requireDevice(req: Request, _res: Response, next: NextFunc
       throw new ApiError(401, 'DEVICE_REVOKED', 'This device is not enrolled or has been revoked');
     }
 
-    req.device = { deviceId: claims.sub, name: typeof claims.name === 'string' ? claims.name : undefined };
+    req.device = {
+      deviceId: claims.sub,
+      name: typeof claims.name === 'string' ? claims.name : undefined,
+      scopes,
+    };
     next();
   } catch (error) {
     next(error);
   }
+}
+
+// Sync and backup are separate permissions: an operational data token must not
+// be able to write account or audit rows.
+export function requireScope(scope: Scope) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.device?.scopes.includes(scope)) {
+      next(new ApiError(403, 'SCOPE_REQUIRED', `This device token cannot access ${scope} endpoints`));
+      return;
+    }
+    next();
+  };
 }

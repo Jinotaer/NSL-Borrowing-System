@@ -1,4 +1,5 @@
 import { Schema, model, Document } from 'mongoose';
+import { syncMetadataPlugin } from '../sync/metadata';
 
 export interface AuditLogDoc extends Document {
   auditId: string;
@@ -31,5 +32,7 @@ const schema = new Schema<AuditLogDoc>(
 
 schema.index({ timestamp: -1 });
 schema.index({ action: 1, timestamp: -1 });
+
+schema.plugin(syncMetadataPlugin);
 
 export const AuditLogModel = model<AuditLogDoc>('AuditLog', schema);

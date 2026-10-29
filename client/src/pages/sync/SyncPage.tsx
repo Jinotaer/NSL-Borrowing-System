@@ -200,7 +200,7 @@ export function SyncPage() {
       <section className="card overflow-hidden" aria-label="Pending changes by collection">
         <div className="border-b border-slate-100 px-5 py-4">
           <h2 className="font-bold">Local outbox</h2>
-          <p className="text-sm text-slate-500">Each collection is pushed independently. A failure leaves the flag intact for the next attempt.</p>
+          <p className="text-sm text-slate-500">Each collection is pushed independently. Users and audit logs are one-way backups; password hashes never leave this device.</p>
         </div>
         {queue.length === 0 ? (
           <div className="flex items-center gap-2 px-5 py-8 text-sm text-slate-600">
@@ -349,6 +349,7 @@ function phaseText(phase: string): string {
     case 'CONNECTING': return 'Checking connection';
     case 'PUSHING': return 'Pushing local changes';
     case 'PULLING': return 'Pulling remote changes';
+    case 'BACKING_UP': return 'Backing up users and audit logs';
     case 'DONE': return 'Last cycle complete';
     case 'ERROR': return 'Needs attention';
     case 'DISABLED': return 'Paused';

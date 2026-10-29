@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { newId } from '../utils/ids';
 import { logger } from '../utils/logger';
-import { SYNC_COLLECTIONS } from './collections';
+import { ALL_COLLECTIONS } from './collections';
 
 // Runs before the scheduler starts. Existing installations predate the sync
 // fields, so every document is walked once, given a stable UUID and marked dirty
@@ -14,7 +14,7 @@ export async function ensureSyncMetadata(): Promise<{ backfilled: number }> {
 
   let backfilled = 0;
 
-  for (const entry of SYNC_COLLECTIONS) {
+  for (const entry of ALL_COLLECTIONS) {
     const collection = db.collection(entry.name);
 
     await collection.createIndex(

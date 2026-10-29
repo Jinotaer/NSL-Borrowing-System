@@ -19,6 +19,7 @@ export const env = {
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '8h',
   BCRYPT_ROUNDS: parseInt(process.env.BCRYPT_ROUNDS || '12', 10),
   SYNC_ENABLED: (process.env.SYNC_ENABLED || 'true') === 'true',
+  SYNC_BACKUP_ENABLED: (process.env.SYNC_BACKUP_ENABLED || 'false') === 'true',
   SYNC_INTERVAL_SECONDS: parseInt(process.env.SYNC_INTERVAL_SECONDS || '60', 10),
   SYNC_BATCH_SIZE: parseInt(process.env.SYNC_BATCH_SIZE || '500', 10),
   SYNC_REQUEST_TIMEOUT_MS: parseInt(process.env.SYNC_REQUEST_TIMEOUT_MS || '20000', 10),

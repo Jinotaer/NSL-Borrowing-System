@@ -42,7 +42,15 @@ export class CloudSyncClient {
   }
 
   async push(collection: string, docs: WireDocument[]): Promise<PushResult> {
-    const response = await this.request('/api/sync/push', {
+    return this.pushTo('/api/sync/push', collection, docs);
+  }
+
+  async backupPush(collection: string, docs: WireDocument[]): Promise<PushResult> {
+    return this.pushTo('/api/backup/push', collection, docs);
+  }
+
+  private async pushTo(path: string, collection: string, docs: WireDocument[]): Promise<PushResult> {
+    const response = await this.request(path, {
       collection,
       payload: EJSON.stringify(docs),
     });

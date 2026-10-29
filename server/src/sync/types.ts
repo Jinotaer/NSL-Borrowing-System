@@ -29,6 +29,8 @@ export interface SyncConfig {
   intervalMs: number;
   batchSize: number;
   requestTimeoutMs: number;
+  /** Push users + audit logs one-way to /api/backup. Never pulls them back. */
+  backupEnabled: boolean;
 }
 
 export interface SyncCollectionCount {
@@ -54,6 +56,7 @@ export interface SyncStatus {
     | 'CONNECTING'
     | 'PUSHING'
     | 'PULLING'
+    | 'BACKING_UP'
     | 'DONE'
     | 'ERROR'
     | 'DISABLED'
