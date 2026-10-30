@@ -6,6 +6,7 @@ import { AppError, ConflictError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
 import { AuditService } from './AuditService';
 import { newId } from '../utils/ids';
+import { UserPosition } from '../types/domain';
 
 function isDuplicateKeyError(e: unknown): boolean {
   return typeof e === 'object' && e !== null && (e as { code?: number }).code === 11000;
@@ -22,7 +23,7 @@ export const AuthService = {
   // The sentinel document makes two concurrent first-run submissions race-safe
   // (the loser gets a duplicate-key error, not a second admin). On an existing
   // database with users but no admin, seed-admin remains the recovery path.
-  async setup(input: { fullName: string; idNumber: string; email: string; password: string }) {
+  async setup(input: { fullName: string; idNumber: string; email: string; password: string; position?: UserPosition }) {
     if (await UserRepository.count() > 0) {
       throw new AppError(ErrorCodes.SETUP_ALREADY_COMPLETED, 'Setup has already been completed', 409);
     }
@@ -47,6 +48,7 @@ export const AuthService = {
           email: input.email.toLowerCase().trim(),
           passwordHash,
           role: 'ADMIN',
+          position: input.position,
           active: true,
         } as any, session);
       });
@@ -73,7 +75,7 @@ export const AuthService = {
       token,
       user: {
         id: created.publicId, fullName: created.fullName, idNumber: created.idNumber,
-        email: created.email, role: created.role,
+        email: created.email, role: created.role, position: created.position,
       },
     };
   },
@@ -116,11 +118,11 @@ export const AuthService = {
     });
     return {
       token,
-      user: { id: user.publicId, fullName: user.fullName, idNumber: user.idNumber, email: user.email, role: user.role },
+      user: { id: user.publicId, fullName: user.fullName, idNumber: user.idNumber, email: user.email, role: user.role, position: user.position },
     };
   },
 
-  async register(input: { fullName: string; idNumber: string; email: string; password: string }) {
+  async register(input: { fullName: string; idNumber: string; email: string; password: string; position?: UserPosition }) {
     // Before the first-run setup, the only account that may exist is the
     // initial ADMIN. Otherwise an unauthenticated caller could race the setup
     // screen, create a STAFF account first, and permanently block bootstrap.
@@ -142,6 +144,7 @@ export const AuthService = {
       email,
       passwordHash: await hashPassword(input.password),
       role: 'STAFF', // Self-registration can never mint an admin.
+      position: input.position,
       active: true,
     } as any);
 
@@ -152,7 +155,7 @@ export const AuthService = {
     });
     return {
       token,
-      user: { id: user.publicId, fullName: user.fullName, idNumber: user.idNumber, email: user.email, role: user.role },
+      user: { id: user.publicId, fullName: user.fullName, idNumber: user.idNumber, email: user.email, role: user.role, position: user.position },
     };
   },
 
@@ -189,7 +192,7 @@ export const AuthService = {
     if (!user) throw new AppError(ErrorCodes.AUTH_TOKEN_INVALID, 'User no longer exists', 401);
     return {
       id: user.publicId, fullName: user.fullName, idNumber: user.idNumber,
-      email: user.email, role: user.role,
+      email: user.email, role: user.role, position: user.position,
     };
   },
 };

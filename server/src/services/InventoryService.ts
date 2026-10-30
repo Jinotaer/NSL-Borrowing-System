@@ -82,7 +82,6 @@ export const InventoryService = {
         supplier: doc.supplier,
         dateIn: doc.dateIn,
         description: doc.description,
-        notes: unit.notes ?? doc.notes,
         serialNumber: unit.serialNumber,
         status: unit.status,
         condition: unit.condition,
@@ -116,7 +115,6 @@ export const InventoryService = {
           doc.name,
           doc.category,
           doc.description,
-          group.notes,
         )
       ) {
         return [];
@@ -136,7 +134,6 @@ export const InventoryService = {
         supplier: doc.supplier,
         dateIn: doc.dateIn,
         description: doc.description,
-        notes: group.notes ?? doc.notes,
         status,
         condition: quantities.damaged > 0 ? 'DAMAGED' : 'GOOD',
         quantity: totalQuantity(quantities),

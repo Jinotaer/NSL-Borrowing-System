@@ -152,7 +152,7 @@ export function ExportInventoryDialog({
                 />
               </Field>
 
-              <Field label="Approved by (optional)" hint="Department Chair or Dean">
+              <Field label="Approved by (optional)" hint="Lab-in-charge">
                 <TextInput
                   value={approvedBy}
                   onChange={(e) => setApprovedBy(e.target.value)}

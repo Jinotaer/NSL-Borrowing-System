@@ -1,5 +1,5 @@
 import { Schema, model, Document } from 'mongoose';
-import { Role } from '../types/domain';
+import { Role, USER_POSITIONS, UserPosition } from '../types/domain';
 import { syncMetadataPlugin } from '../sync/metadata';
 
 export interface UserDoc extends Document {
@@ -9,6 +9,8 @@ export interface UserDoc extends Document {
   email?: string;
   passwordHash: string;
   role: Role;
+  /** Plantilla position; optional so accounts created before this field stay valid. */
+  position?: UserPosition;
   active: boolean;
   lastLoginAt?: Date;
   createdAt: Date;
@@ -25,6 +27,7 @@ const userSchema = new Schema<UserDoc>(
     email: { type: String, unique: true, sparse: true, lowercase: true, trim: true },
     passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: ['ADMIN', 'STAFF'], required: true },
+    position: { type: String, enum: [...USER_POSITIONS] },
     active: { type: Boolean, default: true, index: true },
     lastLoginAt: Date,
   },

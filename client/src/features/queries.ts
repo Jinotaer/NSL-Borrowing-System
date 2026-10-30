@@ -99,7 +99,6 @@ export function useAddUnits() {
       count: number;
       serials?: (string | undefined)[];
       condition?: string;
-      notes?: string;
     }): Promise<RegistryUnit[] | Apparatus> =>
       itemKind === 'EQUIPMENT'
         ? equipmentApi.addUnits(itemId, body)

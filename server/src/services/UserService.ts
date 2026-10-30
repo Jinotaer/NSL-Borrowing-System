@@ -3,11 +3,11 @@ import { hashPassword } from '../auth/password';
 import { AppError, ConflictError, NotFoundError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
 import { newId } from '../utils/ids';
-import { Role } from '../types/domain';
+import { Role, UserPosition } from '../types/domain';
 import { normalizeIdNumber } from '../models/User';
 
 export const UserService = {
-  async createStaff(input: { fullName: string; idNumber: string; email: string; password: string; role: Role }, actorId: string) {
+  async createStaff(input: { fullName: string; idNumber: string; email: string; password: string; role: Role; position?: UserPosition }, actorId: string) {
     const existing = await UserRepository.findByIdNumber(input.idNumber);
     if (existing) throw new ConflictError(ErrorCodes.CONFLICT, 'ID number already exists');
     const emailTaken = await UserRepository.findByEmail(input.email);
@@ -20,6 +20,7 @@ export const UserService = {
       email: input.email.toLowerCase().trim(),
       passwordHash,
       role: input.role,
+      position: input.position,
       active: true,
     } as any);
     const { AuditService } = await import('./AuditService');
@@ -30,10 +31,13 @@ export const UserService = {
     const [items, total] = await Promise.all([UserRepository.list(page, limit), UserRepository.count()]);
     return { items: items.map(sanitize), total };
   },
-  async updateStaff(publicId: string, patch: { fullName?: string; email?: string; role?: Role; idNumber?: string }, actorId: string) {
+  async updateStaff(publicId: string, patch: { fullName?: string; email?: string; role?: Role; idNumber?: string; position?: UserPosition }, actorId: string) {
     const target = await UserRepository.findByPublicId(publicId);
     if (!target) throw new NotFoundError(ErrorCodes.NOT_FOUND, 'User not found');
-    const update: Partial<{ fullName: string; email: string; role: Role; idNumber: string }> = {};
+    const update: Partial<{ fullName: string; email: string; role: Role; idNumber: string; position: UserPosition }> = {};
+    if (patch.position !== undefined) {
+      update.position = patch.position;
+    }
     if (patch.fullName !== undefined) {
       const fullName = patch.fullName.trim();
       if (fullName.length < 2) {
@@ -119,5 +123,5 @@ export const UserService = {
 };
 
 function sanitize(u: any) {
-  return { id: u.publicId, fullName: u.fullName, idNumber: u.idNumber, email: u.email, role: u.role, active: u.active, lastLoginAt: u.lastLoginAt, createdAt: u.createdAt };
+  return { id: u.publicId, fullName: u.fullName, idNumber: u.idNumber, email: u.email, role: u.role, position: u.position, active: u.active, lastLoginAt: u.lastLoginAt, createdAt: u.createdAt };
 }

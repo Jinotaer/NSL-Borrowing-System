@@ -12,6 +12,7 @@ import {
   DialogBody, DialogFooter, DialogClose,
 } from '../ui/dialog';
 import type { StaffForm } from './types';
+import { USER_POSITIONS } from '../../types';
 
 export function NewStaffDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const push = useUiStore((s) => s.push);
@@ -28,7 +29,7 @@ export function NewStaffDialog({ onClose, onDone }: { onClose: () => void; onDon
 
   const onSubmit = async (v: StaffForm) => {
     try {
-      await userApi.create(v);
+      await userApi.create({ ...v, position: v.position || undefined });
       push({ kind: 'success', title: 'Staff account created.' });
       onDone();
     } catch (e) {
@@ -87,6 +88,15 @@ export function NewStaffDialog({ onClose, onDone }: { onClose: () => void; onDon
                 <Select {...register('role')}>
                   <option value="STAFF">Laboratory Staff</option>
                   <option value="ADMIN">Admin</option>
+                </Select>
+              </Field>
+
+              <Field label="Position" error={errors.position?.message}>
+                <Select {...register('position')}>
+                  <option value="">Select position</option>
+                  {USER_POSITIONS.map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
                 </Select>
               </Field>
             </div>

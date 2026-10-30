@@ -27,7 +27,6 @@ export interface ChemicalInput {
   dateIn?: string;
   expirationDate?: string;
   location?: string;
-  notes?: string;
 }
 
 export interface ChemicalUpdateInput {
@@ -40,7 +39,6 @@ export interface ChemicalUpdateInput {
   dateIn?: string;
   expirationDate?: string;
   location?: string;
-  notes?: string;
 }
 
 export interface ChemicalUsageInput {
@@ -83,7 +81,6 @@ export function chemicalView(doc: ChemicalDoc) {
         ? Math.round((doc.remainingMilli / doc.packageSizeMilli) * 1000) / 1000
         : 0,
     location: doc.location,
-    notes: doc.notes,
     active: doc.active,
     archivedAt: doc.archivedAt,
     createdAt: doc.createdAt,
@@ -285,7 +282,6 @@ export const ChemicalService = {
             dateIn: input.dateIn?.trim() || undefined,
             expirationDate: input.expirationDate?.trim() || undefined,
             location: input.location?.trim() || undefined,
-            notes: input.notes?.trim() || undefined,
             active: true,
           },
           session,
@@ -342,7 +338,6 @@ export const ChemicalService = {
     if (input.dateIn !== undefined) patch.dateIn = input.dateIn.trim() || undefined;
     if (input.expirationDate !== undefined) patch.expirationDate = input.expirationDate.trim() || undefined;
     if (input.location !== undefined) patch.location = input.location.trim() || undefined;
-    if (input.notes !== undefined) patch.notes = input.notes.trim() || undefined;
 
     const updated = await ChemicalRepository.update(chemicalId, patch);
     if (!updated) throw new NotFoundError(ErrorCodes.CHEMICAL_NOT_FOUND, 'Chemical not found');

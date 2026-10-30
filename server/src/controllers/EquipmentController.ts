@@ -49,7 +49,6 @@ export const EquipmentController = {
         supplier: req.body.supplier,
         dateIn: req.body.dateIn,
         description: req.body.description,
-        notes: req.body.notes,
         initialUnit: req.body.initialUnit,
       },
       req.user!.userId,
@@ -66,7 +65,6 @@ export const EquipmentController = {
         count: req.body.count,
         serials: req.body.serials,
         condition: req.body.condition,
-        notes: req.body.notes,
       },
       req.user!.userId,
     );

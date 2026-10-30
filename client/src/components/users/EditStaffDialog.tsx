@@ -11,6 +11,7 @@ import {
   DialogTitle, DialogDescription,
   DialogBody, DialogFooter, DialogClose,
 } from '../ui/dialog';
+import { USER_POSITIONS } from '../../types';
 
 export function EditStaffDialog({ user, readOnlyRole = false, onClose, onDone }: { user: any; readOnlyRole?: boolean; onClose: () => void; onDone: () => void }) {
   const push = useUiStore((s) => s.push);
@@ -25,12 +26,13 @@ export function EditStaffDialog({ user, readOnlyRole = false, onClose, onDone }:
       idNumber: user.idNumber ?? '',
       email: user.email ?? '',
       role: user.role ?? 'STAFF',
+      position: user.position ?? '',
     },
   });
 
   const onSubmit = async (v: UpdateStaffInput) => {
     try {
-      await userApi.update(user.id, v);
+      await userApi.update(user.id, { ...v, position: v.position || undefined });
       push({ kind: 'success', title: 'Account updated.' });
       onDone();
     } catch (e) {
@@ -90,6 +92,14 @@ export function EditStaffDialog({ user, readOnlyRole = false, onClose, onDone }:
                     <option value="ADMIN">Admin</option>
                   </Select>
                 )}
+              </Field>
+              <Field label="Position" error={errors.position?.message}>
+                <Select {...register('position')}>
+                  {!user.position && <option value="">Select position</option>}
+                  {USER_POSITIONS.map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </Select>
               </Field>
             </div>
           </DialogBody>

@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { USER_POSITIONS } from '../types/domain';
+
+const positionSchema = z.enum(USER_POSITIONS);
 
 export const loginSchema = z.object({
   body: z.object({
@@ -21,6 +24,7 @@ export const createUserSchema = z.object({
     email: z.string().email('Enter a valid email address').max(128),
     password: z.string().min(8).max(128),
     role: z.enum(['ADMIN', 'STAFF']),
+    position: positionSchema.optional(),
   }),
 });
 
@@ -32,6 +36,7 @@ export const registerSchema = z.object({
     idNumber: z.string().trim().min(2).max(32).regex(/^[a-z0-9-]+$/i, 'Letters, numbers, and dashes only'),
     email: z.string().email('Enter a valid email address').max(128),
     password: z.string().min(8).max(128),
+    position: positionSchema.optional(),
   }),
 });
 
@@ -47,6 +52,7 @@ export const updateUserSchema = z.object({
     idNumber: z.string().trim().min(2).max(32).regex(/^[a-z0-9-]+$/i, 'Letters, numbers, and dashes only').optional(),
     email: z.string().email().optional(),
     role: z.enum(['ADMIN', 'STAFF']).optional(),
+    position: positionSchema.optional(),
     active: z.boolean().optional(),
   }),
 });

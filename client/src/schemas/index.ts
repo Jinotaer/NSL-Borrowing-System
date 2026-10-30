@@ -16,6 +16,7 @@ export const registerSchema = z.object({
     .regex(/^[a-z0-9-]+$/i, 'Letters, numbers, and dashes only'),
   email: z.string().email('Enter a valid email address'),
   password: z.string().min(8, 'Minimum 8 characters'),
+  position: z.string().optional(),
   confirmPassword: z.string().min(8, 'Confirm your password'),
 }).refine((v) => v.password === v.confirmPassword, {
   message: 'Passwords do not match',
@@ -87,7 +88,6 @@ export const returnItemSchema = z.object({
 const catalogFields = {
   name: z.string().min(2, 'Name is required'),
   description: z.string().max(1000).optional(),
-  notes: z.string().max(500).optional(),
 };
 
 // Laboratory equipment: instruments and machines (EQG-#### → EQ-####).
@@ -179,7 +179,6 @@ export const apparatusSchema = z.object({
 export const addUnitsSchema = z.object({
   count: z.number().int().min(1, 'Enter at least 1').max(500, 'Maximum 500 at a time'),
   condition: z.enum(['GOOD', 'FAIR', 'DAMAGED', 'MISSING']).default('GOOD'),
-  notes: z.string().max(500).optional(),
 });
 export type AddUnitsInput = z.infer<typeof addUnitsSchema>;
 
@@ -189,6 +188,7 @@ export const staffSchema = z.object({
   email: z.string().email('Enter a valid email address'),
   password: z.string().min(8, 'Minimum 8 characters'),
   role: z.enum(['ADMIN', 'STAFF']),
+  position: z.string().optional(),
 });
 
 // Mirrors server updateUserSchema body. The ID number is the login identity and can be changed by an admin.
@@ -198,6 +198,7 @@ export const updateStaffSchema = z.object({
     .regex(/^[a-z0-9-]+$/i, 'Letters, numbers, and dashes only').optional(),
   email: z.string().email('Enter a valid email address').max(128).optional(),
   role: z.enum(['ADMIN', 'STAFF']).optional(),
+  position: z.string().optional(),
 });
 export type UpdateStaffInput = z.infer<typeof updateStaffSchema>;
 

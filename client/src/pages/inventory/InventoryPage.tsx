@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Search, X, RotateCcw, Filter, Check, Printer } from 'lucide-react';
+import { Plus, Search, X, RotateCcw, Filter, Check, Printer, Upload } from 'lucide-react';
 import { useChemicals, useInventoryItems, chemicalApi } from '../../features/queries';
 import { useUiStore } from '../../stores/uiStore';
 import { PageHeader } from '../../components/layout/shell';
@@ -14,6 +14,7 @@ import { NewApparatusDialog } from '../../components/registry/NewApparatusDialog
 import { AddUnitsDialog } from '../../components/registry/AddUnitsDialog';
 import { EditItemDialog } from '../../components/registry/EditItemDialog';
 import { EquipmentDetailsDialog } from '../../components/registry/EquipmentDetailsDialog';
+import { ImportInventoryDialog } from '../../components/registry/ImportInventoryDialog';
 import { VerifyOpeningDialog } from '../../components/registry/VerifyOpeningDialog';
 import { ChemicalsTable } from '../../components/chemicals/ChemicalsTable';
 import {
@@ -90,6 +91,7 @@ export function InventoryPage() {
   const [adjustChemical, setAdjustChemical] = useState<Chemical | null>(null);
   const [archiveChemical, setArchiveChemical] = useState<Chemical | null>(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   const statusMenuRef = useRef<HTMLDivElement>(null);
   const statusButtonRef = useRef<HTMLButtonElement>(null);
@@ -310,6 +312,14 @@ export function InventoryPage() {
         subtitle={meta.definition}
         action={
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => setImportOpen(true)}
+              className="inline-flex items-center gap-1.5"
+            >
+              <Upload className="h-4 w-4" aria-hidden />
+              <span>Import</span>
+            </Button>
             {isChemical ? (
               <Button
                 onClick={() => setAddChemicalOpen(true)}
@@ -644,6 +654,19 @@ export function InventoryPage() {
           onDone={() => {
             setDetailsTarget(null);
             list.refetch();
+          }}
+        />
+      )}
+
+      {importOpen && (
+        <ImportInventoryDialog
+          kind={kind}
+          onClose={() => setImportOpen(false)}
+          onImported={() => {
+            setSelectedCodes(new Set());
+            setPage(1);
+            if (kind === 'CHEMICAL') chemicalList.refetch();
+            else list.refetch();
           }}
         />
       )}

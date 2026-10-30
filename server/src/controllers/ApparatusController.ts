@@ -64,7 +64,6 @@ export const ApparatusController = {
         supplier: req.body.supplier,
         dateIn: req.body.dateIn,
         description: req.body.description,
-        notes: req.body.notes,
         initialQuantity: req.body.initialQuantity,
         condition: req.body.condition,
       },
@@ -80,7 +79,6 @@ export const ApparatusController = {
       {
         count: req.body.count,
         condition: req.body.condition,
-        notes: req.body.notes,
       },
       req.user!.userId,
     );

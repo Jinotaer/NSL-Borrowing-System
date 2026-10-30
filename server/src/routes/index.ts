@@ -4,6 +4,7 @@ import { BorrowingController } from '../controllers/BorrowingController';
 import { EquipmentController } from '../controllers/EquipmentController';
 import { ApparatusController, ApparatusCategoryController, InventoryItemsController } from '../controllers/ApparatusController';
 import { ChemicalController } from '../controllers/ChemicalController';
+import { InventoryImportController } from '../controllers/InventoryImportController';
 import {
   UserController, InventoryController, ReportController, SemesterController,
   AuditController, SyncController, SettingsController,
@@ -18,6 +19,7 @@ import { createBorrowingSchema, createReturnSchema } from '../validators/borrowi
 import {
   createChemicalSchema, updateChemicalSchema, receiveChemicalSchema, adjustChemicalSchema, useChemicalSchema,
 } from '../validators/chemical.validator';
+import { inventoryImportSchema } from '../validators/import.validator';
 import { createSemesterSchema, updateSemesterSchema } from '../validators/semester.validator';
 
 export const router = Router();
@@ -78,6 +80,12 @@ router.patch(
 // Barcode lookup resolves either prefix; the label PNG encodes the item's own code.
 router.get('/inventory/barcode/:code', requireRole('STAFF', 'ADMIN'), validate(barcodeLookupSchema), InventoryItemsController.lookup);
 router.get('/inventory/barcode/:code/label', requireRole('STAFF', 'ADMIN'), InventoryItemsController.label);
+// Bulk registration from an Excel/CSV file. Preview never writes; commit runs
+// the same row parser first, then calls the normal create services so codes,
+// audit records, sync and apparatus verification behave exactly like the forms.
+router.get('/inventory/import/template', requireRole('STAFF', 'ADMIN'), InventoryImportController.template);
+router.post('/inventory/import/preview', requireRole('STAFF', 'ADMIN'), validate(inventoryImportSchema), InventoryImportController.preview);
+router.post('/inventory/import/commit', requireRole('STAFF', 'ADMIN'), validate(inventoryImportSchema), InventoryImportController.commit);
 router.get('/inventory/overview', requireRole('STAFF', 'ADMIN'), InventoryController.overview);
 router.get('/inventory/:id/movements', requireRole('STAFF', 'ADMIN'), InventoryController.movements);
 

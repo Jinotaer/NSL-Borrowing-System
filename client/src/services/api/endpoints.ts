@@ -16,7 +16,6 @@ export interface Page<T> {
 export type CatalogInput = {
   name: string;
   description?: string;
-  notes?: string;
   supplier?: string;
   dateIn?: string;
 };
@@ -46,7 +45,6 @@ export type AddUnitsInput = {
   count: number;
   serials?: (string | undefined)[];
   condition?: string;
-  notes?: string;
 };
 
 // Correcting one physical item. `targetKind` is the selected Registry: when it
@@ -128,6 +126,60 @@ export const inventoryItemsApi = {
   },
 };
 
+export type InventoryImportKind = 'EQUIPMENT' | 'APPARATUS' | 'CHEMICAL';
+
+export interface InventoryImportFileInput {
+  kind: InventoryImportKind;
+  fileName: string;
+  /** Base64 workbook bytes; the Electron bridge cannot send a binary body. */
+  data: string;
+  sheetName?: string;
+}
+
+export interface InventoryImportPreviewRow {
+  rowNumber: number;
+  name: string;
+  category: string;
+  quantity: string;
+  supplier: string;
+  dateIn: string;
+  errors: string[];
+}
+
+export interface InventoryImportPreview {
+  sheetName: string;
+  sheetNames: string[];
+  headers: Record<string, string>;
+  ignoredHeaders: string[];
+  rows: InventoryImportPreviewRow[];
+  readyCount: number;
+  errorCount: number;
+}
+
+export interface InventoryImportResult {
+  created: number;
+  pendingVerification: number;
+  failed: { rowNumber: number; name: string; message: string }[];
+}
+
+export const inventoryImportApi = {
+  preview: (body: InventoryImportFileInput) =>
+    unwrap<InventoryImportPreview>(
+      apiClient.post('/inventory/import/preview', body, { timeout: 120_000 }),
+    ),
+  commit: (body: InventoryImportFileInput) =>
+    unwrap<InventoryImportResult>(
+      apiClient.post('/inventory/import/commit', body, { timeout: 120_000 }),
+    ),
+  templateBlobUrl: async (kind: InventoryImportKind): Promise<string> => {
+    const res = await apiClient.get('/inventory/import/template', {
+      params: { kind },
+      responseType: 'blob',
+    });
+    return URL.createObjectURL(res.data as Blob);
+  },
+};
+
 // Consumables: one pooled stock balance per chemical, one barcode, no returns.
 export type ChemicalInput = {
   name: string;
@@ -141,7 +193,6 @@ export type ChemicalInput = {
   dateIn?: string;
   expirationDate?: string;
   location?: string;
-  notes?: string;
 };
 
 export type ChemicalUsageInput = {

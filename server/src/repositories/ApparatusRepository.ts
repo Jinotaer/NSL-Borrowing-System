@@ -128,12 +128,10 @@ export const ApparatusRepository = {
     apparatusId: string,
     quantity: number,
     bucket: QuantityBucket,
-    notes: string | undefined,
     session?: ClientSession,
   ) {
     const $inc: Record<string, number> = { [`${Q}.${bucket}`]: quantity };
     const $set: Record<string, unknown> = { 'group.updatedAt': new Date() };
-    if (notes) $set['group.notes'] = notes;
     return ApparatusModel.findOneAndUpdate({ apparatusId }, { $inc, $set }, { new: true })
       .session(session || null)
       .exec();

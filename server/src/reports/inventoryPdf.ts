@@ -362,7 +362,7 @@ function drawSignatureBlock(
   if (approvedBy) {
     page.text(rightX + colWidth / 2, nameY, approvedBy, { font: 'bold', size: 8.5, align: 'center' });
   }
-  page.text(rightX + colWidth / 2, subY, '(Signature over Printed Name)', { font: 'serifItalic', size: 7, align: 'center' });
+  page.text(rightX + colWidth / 2, subY, 'Lab-in-charge', { font: 'serifItalic', size: 7, align: 'center' });
 
   return 55;
 }

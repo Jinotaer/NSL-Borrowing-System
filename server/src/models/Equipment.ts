@@ -11,7 +11,6 @@ export interface EquipmentDoc extends Document, SyncMetaFields {
   supplier?: string;
   dateIn?: string;
   description?: string;
-  notes?: string;
   units: RegistryUnit[];
   active: boolean;
   archivedAt?: Date;
@@ -29,7 +28,6 @@ const equipmentSchema = new Schema<EquipmentDoc>(
     supplier: { type: String, trim: true },
     dateIn: { type: String, trim: true },
     description: String,
-    notes: String,
     units: { type: [registryUnitSchema], default: [] },
     active: { type: Boolean, default: true, index: true },
     archivedAt: Date,

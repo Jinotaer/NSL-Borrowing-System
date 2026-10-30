@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { AuthUser } from '../types';
+import type { AuthUser, UserPosition } from '../types';
 import { authApi } from '../services/api/endpoints';
 import { TOKEN_STORAGE_KEY } from '../services/api/client';
 
@@ -8,8 +8,8 @@ interface AuthState {
   token: string | null;
   user: AuthUser | null;
   login: (email: string, password: string) => Promise<void>;
-  register: (input: { fullName: string; idNumber: string; email: string; password: string }) => Promise<void>;
-  setup: (input: { fullName: string; idNumber: string; email: string; password: string }) => Promise<void>;
+  register: (input: { fullName: string; idNumber: string; email: string; password: string; position?: UserPosition }) => Promise<void>;
+  setup: (input: { fullName: string; idNumber: string; email: string; password: string; position?: UserPosition }) => Promise<void>;
   setUser: (user: AuthUser) => void;
   logout: () => Promise<void>;
   clearSession: () => void;

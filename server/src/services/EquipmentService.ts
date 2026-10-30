@@ -20,7 +20,6 @@ export interface CreateEquipmentInput {
   supplier?: string;
   dateIn?: string;
   description?: string;
-  notes?: string;
   /** First physical item, created atomically with the catalog. Serial is optional. */
   initialUnit?: { serialNumber?: string; condition?: Condition };
 }
@@ -29,7 +28,6 @@ export interface AddUnitsInput {
   count: number;
   serials?: (string | undefined)[];
   condition?: Condition;
-  notes?: string;
 }
 
 // EQUIPMENT catalogs only: instruments and machines (microscope, centrifuge,
@@ -97,7 +95,6 @@ export const EquipmentService = {
               supplier: input.supplier?.trim() || undefined,
               dateIn: input.dateIn?.trim() || undefined,
               description: input.description,
-              notes: input.notes,
               units,
               active: true,
             },
@@ -185,7 +182,6 @@ export const EquipmentService = {
             ...(serials[i] ? { serialNumber: serials[i] } : {}),
             status: 'AVAILABLE',
             condition: input.condition || 'GOOD',
-            notes: input.notes,
             createdAt: now,
           }));
           const updated = await EquipmentRepository.pushUnits(equipmentId, units, session);

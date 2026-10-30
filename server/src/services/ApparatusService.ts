@@ -23,7 +23,6 @@ export interface CreateApparatusInput {
   supplier?: string;
   dateIn?: string;
   description?: string;
-  notes?: string;
   /** Opening physical count. It stays pending until staff verify the count. */
   initialQuantity?: number;
   /** Opening condition; DAMAGED/MISSING stock is recorded in that bucket. */
@@ -33,7 +32,6 @@ export interface CreateApparatusInput {
 export interface AddApparatusUnitsInput {
   count: number;
   condition?: Condition;
-  notes?: string;
 }
 
 function assertQuantity(value: unknown, label = 'Quantity'): number {
@@ -112,7 +110,6 @@ export const ApparatusService = {
             supplier: input.supplier?.trim() || undefined,
             dateIn: input.dateIn?.trim() || undefined,
             description: input.description,
-            notes: input.notes,
             group: {
               groupId,
               code: groupCode,
@@ -179,7 +176,6 @@ export const ApparatusService = {
           apparatusId,
           count,
           bucket,
-          input.notes,
           session,
         );
         if (!updated) throw new NotFoundError(ErrorCodes.EQUIPMENT_NOT_FOUND, 'Apparatus not found');

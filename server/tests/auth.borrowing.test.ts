@@ -103,13 +103,14 @@ describe('auth', () => {
   test('public registration creates an active STAFF account and ignores a supplied role', async () => {
     const r = await request(app).post('/api/auth/register').send({
       fullName: 'Self Registered', idNumber: 'SELF1', email: 'self1@labtrack.local',
-      password: 'password123', role: 'ADMIN',
+      password: 'password123', role: 'ADMIN', position: 'Administrative Aide IV',
     });
     expect(r.status).toBe(201);
     expect(r.body.data.token).toBeDefined();
-    expect(r.body.data.user).toMatchObject({ idNumber: 'SELF1', role: 'STAFF' });
+    expect(r.body.data.user).toMatchObject({ idNumber: 'SELF1', role: 'STAFF', position: 'Administrative Aide IV' });
     const user = await UserModel.findOne({ idNumber: 'SELF1' });
     expect(user?.role).toBe('STAFF');
+    expect(user?.position).toBe('Administrative Aide IV');
     expect(user?.active).toBe(true);
   });
 

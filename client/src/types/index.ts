@@ -1,6 +1,17 @@
 // Mirror of backend contracts (server/src/types/domain.ts + response envelope).
 // Frontend types follow the API; backend validation stays authoritative.
 export type Role = 'ADMIN' | 'STAFF';
+
+/** Mirror of server USER_POSITIONS; the server validates the value. */
+export const USER_POSITIONS = [
+  'Administrative Aide I',
+  'Administrative Aide II',
+  'Administrative Aide III',
+  'Administrative Aide IV',
+  'Administrative Aide V',
+  'Administrative Aide VI',
+] as const;
+export type UserPosition = (typeof USER_POSITIONS)[number];
 export type UnitStatus =
   | 'AVAILABLE'
   | 'BORROWED'
@@ -74,7 +85,6 @@ export interface ApparatusGroup {
     endQuantity: number;
     capturedAt: string;
   }[];
-  notes?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -86,7 +96,6 @@ export interface RegistryUnit {
   serialNumber?: string;
   status: UnitStatus;
   condition: Condition;
-  notes?: string;
   createdAt: string;
 }
 
@@ -105,14 +114,14 @@ export interface ApiOk<T> { success: true; data: T; message?: string }
 export interface ApiPage<T> { success: true; data: T[]; pagination: { page: number; limit: number; total: number; pages: number } }
 export interface ApiErr { success: false; error: { code: string; message: string; details?: unknown } }
 
-export interface AuthUser { id: string; fullName: string; idNumber: string; email?: string; role: Role }
+export interface AuthUser { id: string; fullName: string; idNumber: string; email?: string; role: Role; position?: UserPosition }
 
 // Laboratory EQUIPMENT CATALOG — a named batch of instruments and machines
 // (microscope, centrifuge, micropipette, analytical balance). Catalog code is
 // EQG-####; each item in `units` has its own EQ-#### and barcode label. Category
 // is optional and shares the apparatus vocabulary.
 export interface Equipment {
-  equipmentId: string; code: string; name: string; description?: string; notes?: string;
+  equipmentId: string; code: string; name: string; description?: string;
   categoryId?: string; category?: string; supplier?: string; dateIn?: string;
   units: RegistryUnit[];
   active: boolean; archivedAt?: string; createdAt: string;
@@ -128,7 +137,7 @@ export interface Apparatus {
   /** Name snapshot of categoryId, so listing and searching stay one query. */
   category: string;
   trackingMethod: TrackingType;
-  name: string; description?: string; notes?: string;
+  name: string; description?: string;
   unitLabel?: string; supplier?: string; dateIn?: string;
   group: ApparatusGroup;
   createdAt: string;
@@ -160,7 +169,6 @@ export interface InventoryItem {
   dateIn?: string;
   trackingMethod?: TrackingType;
   description?: string;
-  notes?: string;
   serialNumber?: string;
   status: CatalogStatus;
   condition: Condition;
@@ -282,7 +290,6 @@ export interface Chemical {
   dateIn?: string;
   expirationDate?: string;
   location?: string;
-  notes?: string;
   active: boolean;
   archivedAt?: string;
   createdAt: string;

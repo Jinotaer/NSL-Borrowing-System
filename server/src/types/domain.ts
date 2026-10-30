@@ -1,6 +1,17 @@
 // Shared domain literals — single source of truth for statuses across models/services.
 export type Role = 'ADMIN' | 'STAFF';
 
+/** Plantilla positions a staff account can hold. */
+export const USER_POSITIONS = [
+  'Administrative Aide I',
+  'Administrative Aide II',
+  'Administrative Aide III',
+  'Administrative Aide IV',
+  'Administrative Aide V',
+  'Administrative Aide VI',
+] as const;
+export type UserPosition = (typeof USER_POSITIONS)[number];
+
 /**
  * How a registry line is tracked. INDIVIDUAL keeps one coded unit per physical
  * piece (equipment). QUANTITY keeps one group barcode and a stock balance

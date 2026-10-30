@@ -8,7 +8,6 @@ import { z } from 'zod';
 const catalogFields = {
   name: z.string().min(2).max(150),
   description: z.string().max(1000).optional(),
-  notes: z.string().max(500).optional(),
 };
 
 export const createEquipmentSchema = z.object({
@@ -78,7 +77,6 @@ export const addUnitsSchema = z.object({
     count: z.number().int().min(1).max(500),
     serials: z.array(z.string().max(100).optional()).optional(),
     condition: z.enum(['GOOD', 'FAIR', 'DAMAGED', 'MISSING']).optional(),
-    notes: z.string().max(500).optional(),
   }),
 });
 

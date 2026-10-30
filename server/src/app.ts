@@ -24,7 +24,9 @@ export function buildApp(options: BuildAppOptions = {}) {
   // Locked-down CORS: lab frontend + Electron origins only. No wildcard.
   app.use(cors({ origin: [...env.FRONTEND_ORIGIN, 'app://labtrack'], credentials: true }));
   app.use(compression());
-  app.use(express.json({ limit: '1mb' }));
+  // Inventory imports post a base64 workbook (the Electron bridge can only send
+  // JSON/text bodies). The import service still caps the decoded file at 5 MB.
+  app.use(express.json({ limit: '12mb' }));
   app.use(morgan('combined'));
 
   if (options.desktopSecret) {

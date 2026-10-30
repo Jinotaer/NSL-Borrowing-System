@@ -21,7 +21,8 @@ const APP_NAME = 'NSL Borrowing System';
 // and every packaged asset URL.
 const APP_SCHEME = 'app';
 const APP_HOST = 'labtrack';
-const MAX_BODY_BYTES = 2 * 1024 * 1024;
+// A base64 inventory workbook is larger than a normal JSON request.
+const MAX_BODY_BYTES = 12 * 1024 * 1024;
 
 // The packaged app has always derived userData from the package name
 // ("labtrack-client"), not from the product name. New installs get an NSL
@@ -380,8 +381,10 @@ async function proxyApiRequest(request) {
     if (Buffer.byteLength(body) > MAX_BODY_BYTES) throw new Error('Request body is too large');
   }
 
+  // Bulk inventory imports run one create service per row; give them room to
+  // finish instead of aborting halfway through a 100-row file.
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30_000);
+  const timer = setTimeout(() => controller.abort(), 120_000);
   let response;
   try {
     response = await fetch(target.toString(), {

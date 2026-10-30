@@ -13,7 +13,6 @@ export interface RegistryUnit {
   serialNumber?: string; // required on equipment units; apparatus never sets one
   status: UnitStatus;
   condition: Condition;
-  notes?: string;
   createdAt: Date;
 }
 
@@ -37,7 +36,6 @@ export const registryUnitSchema = new Schema<RegistryUnit>(
       enum: ['GOOD', 'FAIR', 'DAMAGED', 'MISSING'],
       default: 'GOOD',
     },
-    notes: String,
     createdAt: { type: Date, default: Date.now },
   },
   { _id: false },

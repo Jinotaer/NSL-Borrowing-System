@@ -9,6 +9,7 @@ import {
   Lock,
   Mail,
   User,
+  Briefcase,
   Eye,
   EyeOff,
   AlertTriangle,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import logo from "../../assets/logo.png";
 import { registerSchema, type RegisterInput } from "../../schemas";
+import { USER_POSITIONS, type UserPosition } from "../../types";
 import { useAuthStore } from "../../stores/authStore";
 import { toError } from "../../services/api/client";
 import { friendlyError } from "../../constants";
@@ -95,6 +97,7 @@ export function AccountForm({ mode }: { mode: AccountMode }) {
       idNumber: "",
       email: "",
       password: "",
+      position: "",
       confirmPassword: "",
     },
   });
@@ -106,6 +109,7 @@ export function AccountForm({ mode }: { mode: AccountMode }) {
       idNumber: values.idNumber,
       email: values.email,
       password: values.password,
+      position: (values.position || undefined) as UserPosition | undefined,
     };
     try {
       if (isSetup) {
@@ -215,6 +219,36 @@ export function AccountForm({ mode }: { mode: AccountMode }) {
           {errors.fullName?.message && (
             <p role="alert" className={errorClass}>
               {errors.fullName.message}
+            </p>
+          )}
+        </div>
+
+        {/* Position */}
+        <div>
+          <label
+            htmlFor="position"
+            className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-700"
+          >
+            Position
+          </label>
+          <div className="relative group">
+            <div className={iconClass}>
+              <Briefcase className="h-4 w-4" />
+            </div>
+            <select
+              id="position"
+              {...register("position")}
+              className={`${inputClass(!!errors.position)} pl-10 pr-4`}
+            >
+              <option value="">Select position</option>
+              {USER_POSITIONS.map((p) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+          </div>
+          {errors.position?.message && (
+            <p role="alert" className={errorClass}>
+              {errors.position.message}
             </p>
           )}
         </div>

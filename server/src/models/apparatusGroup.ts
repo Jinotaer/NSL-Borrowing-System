@@ -46,7 +46,6 @@ export interface ApparatusGroup {
   openingVerifiedAt?: Date;
   openingVerifiedBy?: string;
   semesterSnapshots: SemesterSnapshot[];
-  notes?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -147,7 +146,6 @@ export const apparatusGroupSchema = new Schema<ApparatusGroup>(
     openingVerifiedAt: Date,
     openingVerifiedBy: String,
     semesterSnapshots: { type: [semesterSnapshotSchema], default: [] },
-    notes: String,
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
   },

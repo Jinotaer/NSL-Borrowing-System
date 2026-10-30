@@ -47,6 +47,17 @@ describe('admin user edit', () => {
     expect(r.body.data.fullName).toBe('Edited Staff');
     expect(r.body.data.email).toBe('edited.staff@labtrack.local');
   });
+  test('sets a plantilla position and rejects an unknown one', async () => {
+    const saved = await auth(request(app).put(`/api/users/${staffPublicId}`))
+      .send({ position: 'Administrative Aide III' });
+    expect(saved.status).toBe(200);
+    expect(saved.body.data.position).toBe('Administrative Aide III');
+
+    const rejected = await auth(request(app).put(`/api/users/${staffPublicId}`))
+      .send({ position: 'Administrative Aide VII' });
+    expect(rejected.status).toBe(400);
+    expect(rejected.body.error.code).toBe('VALIDATION_ERROR');
+  });
   test('promote to admin → 200', async () => {
     const r = await auth(request(app).put(`/api/users/${staffPublicId}`)).send({ role: 'ADMIN' });
     expect(r.status).toBe(200);

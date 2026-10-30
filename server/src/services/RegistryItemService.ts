@@ -69,7 +69,6 @@ function sourceItem(sourceKind: ItemKind, source: any, unitId: string) {
     code: group.code,
     status: groupStatus(group.quantities),
     condition: group.quantities?.damaged > 0 ? 'DAMAGED' : 'GOOD',
-    notes: group.notes,
     createdAt: group.createdAt,
     quantities: group.quantities,
   };
@@ -320,7 +319,6 @@ export const RegistryItemService = {
                 code: catalogCode,
                 name,
                 description: current.description,
-                notes: current.notes,
                 units: [
                   {
                     unitId: newUnitId,
@@ -328,7 +326,6 @@ export const RegistryItemService = {
                     ...(serial ? { serialNumber: serial } : {}),
                     status: 'AVAILABLE',
                     condition: currentUnit.condition,
-                    notes: currentUnit.notes,
                     createdAt: currentUnit.createdAt ?? new Date(),
                   },
                 ],
@@ -396,7 +393,6 @@ export const RegistryItemService = {
               trackingMethod: 'QUANTITY',
               name,
               description: current.description,
-              notes: current.notes,
               group: {
                 groupId: newGroupId,
                 code: groupCode,

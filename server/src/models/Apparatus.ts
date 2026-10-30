@@ -16,7 +16,6 @@ export interface ApparatusDoc extends Document, SyncMetaFields {
   trackingMethod: TrackingType;
   name: string;
   description?: string;
-  notes?: string;
   unitLabel?: string;
   supplier?: string;
   dateIn?: string;
@@ -34,7 +33,6 @@ const apparatusSchema = new Schema<ApparatusDoc>(
     trackingMethod: { type: String, enum: TRACKING_TYPES, default: 'QUANTITY', required: true },
     name: { type: String, required: true, trim: true },
     description: String,
-    notes: String,
     unitLabel: { type: String, trim: true, default: 'pieces' },
     supplier: { type: String, trim: true },
     dateIn: { type: String, trim: true },

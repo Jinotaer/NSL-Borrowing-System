@@ -73,7 +73,7 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[760px] border-collapse text-left">
+      <table className="w-full min-w-[860px] border-collapse text-left">
         <thead>
           <tr className="border-b border-slate-100 bg-slate-50/50 text-left select-none">
             {/* NAME Column - First Column */}
@@ -118,6 +118,14 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
                 <span>Role</span>
                 {sortIcon('role')}
               </button>
+            </th>
+
+            {/* POSITION Column */}
+            <th
+              scope="col"
+              className="py-4.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500"
+            >
+              <span>Position</span>
             </th>
 
             {/* STATUS Column */}
@@ -179,6 +187,13 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
                 <td className="py-4.5 px-4 whitespace-nowrap">
                   <span className="text-sm font-medium text-slate-800">
                     {u.role === 'ADMIN' ? 'Admin' : 'Staff'}
+                  </span>
+                </td>
+
+                {/* Position */}
+                <td className="py-4.5 px-4 whitespace-nowrap">
+                  <span className="text-sm text-slate-800">
+                    {u.position ?? '—'}
                   </span>
                 </td>
 
