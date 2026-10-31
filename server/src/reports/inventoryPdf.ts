@@ -144,6 +144,8 @@ export function apparatusStatusLabel(status: string): string {
       return 'For verification';
     case 'EMPTY':
       return 'Not available';
+    case 'DISPOSABLE':
+      return 'Disposable';
     default:
       return 'Serviceable';
   }
@@ -207,7 +209,7 @@ async function loadSections(kind: InventoryKind): Promise<Section[]> {
         `${formatAmount(quantity)} ${unitLabel}`,
         doc.supplier?.trim() || 'Old supplies/stocks',
         doc.dateIn?.trim() || 'Not available',
-        apparatusStatusLabel(groupStatus(quantities)),
+        apparatusStatusLabel(groupStatus(quantities, doc.disposable)),
       ];
     });
   }
@@ -337,6 +339,7 @@ function drawSignatureBlock(
   page: PdfPage,
   top: number,
   preparedBy?: string,
+  preparedPosition?: string,
   approvedBy?: string,
 ): number {
   const yLabel = top + 18;
@@ -355,7 +358,11 @@ function drawSignatureBlock(
   if (preparedBy) {
     page.text(leftX + colWidth / 2, nameY, preparedBy, { font: 'bold', size: 8.5, align: 'center' });
   }
-  page.text(leftX + colWidth / 2, subY, '(Signature over Printed Name)', { font: 'serifItalic', size: 7, align: 'center' });
+  page.text(leftX + colWidth / 2, subY, preparedPosition || '(Signature over Printed Name)', {
+    font: 'serifItalic',
+    size: 7,
+    align: 'center',
+  });
 
   // Underline for approved by
   page.line(rightX, lineY, rightX + colWidth, lineY, 0.6);
@@ -398,6 +405,7 @@ export async function generateInventoryPdf(options: {
   roomNo?: string;
   inspectionDate?: string;
   preparedBy?: string;
+  preparedPosition?: string;
   approvedBy?: string;
 }): Promise<{ buffer: Buffer; filename: string }> {
   const meta = FORMS[options.kind];
@@ -468,7 +476,7 @@ export async function generateInventoryPdf(options: {
   if (top + 60 > BOTTOM_LIMIT) {
     ({ page, top } = openPage(false));
   }
-  drawSignatureBlock(page, top, options.preparedBy, options.approvedBy);
+  drawSignatureBlock(page, top, options.preparedBy, options.preparedPosition, options.approvedBy);
 
   const totalPages = writer.pages.length;
   writer.pages.forEach((entry, index) => drawFooter(entry, meta, index + 1, totalPages));

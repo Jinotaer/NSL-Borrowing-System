@@ -149,8 +149,27 @@ export const ReportController = {
       typeof req.query.inspectionDate === 'string'
         ? req.query.inspectionDate.trim().slice(0, 80)
         : undefined;
+    const preparedBy =
+      typeof req.query.preparedBy === 'string'
+        ? req.query.preparedBy.trim().slice(0, 120)
+        : undefined;
+    const approvedBy =
+      typeof req.query.approvedBy === 'string'
+        ? req.query.approvedBy.trim().slice(0, 120)
+        : undefined;
+    const actor = await UserRepository.findByPublicId(req.user!.userId);
 
-    const { buffer, filename } = await generateInventoryPdf({ kind, roomNo, inspectionDate });
+    const { buffer, filename } = await generateInventoryPdf({
+      kind,
+      roomNo,
+      inspectionDate,
+      preparedBy: preparedBy || actor?.fullName,
+      // Only show the signer's position when the name is theirs; a custom name
+      // should not borrow someone else's plantilla title.
+      preparedPosition:
+        !preparedBy || preparedBy === actor?.fullName ? actor?.position : undefined,
+      approvedBy,
+    });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Cache-Control', 'no-store');

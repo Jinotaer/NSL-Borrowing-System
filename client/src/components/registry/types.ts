@@ -54,6 +54,7 @@ export const REGISTRY_META: Record<RegistryKind, {
 export const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: '', label: 'All statuses' },
   { value: 'AVAILABLE', label: 'Available' },
+  { value: 'DISPOSABLE', label: 'Disposable' },
   { value: 'PENDING_VERIFICATION', label: 'Awaiting count check' },
   { value: 'BORROWED', label: 'Borrowed' },
   { value: 'MAINTENANCE', label: 'Maintenance' },
@@ -65,6 +66,7 @@ export const STATUS_OPTIONS: { value: string; label: string }[] = [
 
 export const STATUS_STYLES: Record<string, { label: string; wrap: string; dot: string }> = {
   AVAILABLE: { label: 'Available', wrap: 'bg-emerald-50 text-emerald-700 border-emerald-200/60', dot: 'bg-emerald-500' },
+  DISPOSABLE: { label: 'Disposable', wrap: 'bg-violet-50 text-violet-700 border-violet-200/60', dot: 'bg-violet-500' },
   PENDING_VERIFICATION: { label: 'Awaiting count check', wrap: 'bg-amber-50 text-amber-900 border-amber-200/70', dot: 'bg-amber-500' },
   BORROWED: { label: 'Borrowed', wrap: 'bg-amber-50 text-amber-800 border-amber-200/60', dot: 'bg-amber-500' },
   MAINTENANCE: { label: 'Maintenance', wrap: 'bg-blue-50 text-blue-800 border-blue-200/60', dot: 'bg-blue-500' },
@@ -78,8 +80,11 @@ export const STATUS_STYLES: Record<string, { label: string; wrap: string; dot: s
 export function isLendable(row: {
   availableQuantity?: number;
   openingVerified?: boolean;
+  status?: CatalogStatus;
 }): boolean {
-  return (row.availableQuantity ?? 0) > 0 && row.openingVerified !== false;
+  return row.status !== 'DISPOSABLE'
+    && (row.availableQuantity ?? 0) > 0
+    && row.openingVerified !== false;
 }
 
 /**
@@ -100,6 +105,8 @@ export function statusCount(row: InventoryItem): number | undefined {
       return row.quantities?.damaged ?? 0;
     case 'LOST':
       return row.quantities?.missing ?? 0;
+    case 'DISPOSABLE':
+      return row.totalQuantity ?? 0;
     default:
       return undefined;
   }
@@ -108,6 +115,7 @@ export function statusCount(row: InventoryItem): number | undefined {
 /** Full condition breakdown for the pill tooltip, including buckets the rollup hides. */
 export function statusTitle(row: InventoryItem): string | undefined {
   if (row.itemKind !== 'APPARATUS') return undefined;
+  if (row.status === 'DISPOSABLE') return 'Single-use stock — consumed, not borrowed.';
   const parts: string[] = [];
   if ((row.pendingQuantity ?? 0) > 0) parts.push(`${row.pendingQuantity} pending`);
   if ((row.quantities?.damaged ?? 0) > 0) parts.push(`${row.quantities.damaged} damaged`);

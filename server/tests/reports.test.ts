@@ -31,6 +31,7 @@ beforeAll(async () => {
     email: 'admin@labtrack.local',
     passwordHash: await hashPassword('password123'),
     role: 'ADMIN',
+    position: 'Administrative Aide I',
     active: true,
   });
 
@@ -266,6 +267,27 @@ describe('Weekly Borrowing Report & BukSU Excel Layout', () => {
     // The preparer is server-resolved from the bearer token, never the client.
     expect(signRow.getCell(2).value).toBe('Reports Admin');
     expect(signRow.getCell(7).value).toBe('Lab Supervisor');
+  });
+
+  it('prints both signatories and the preparer position in the inventory PDF', async () => {
+    const res = await auth(
+      request(app)
+        .get('/api/reports/inventory/pdf')
+        .query({ kind: 'EQUIPMENT', approvedBy: '  Lab Supervisor  ' }),
+    )
+      .buffer(true)
+      .parse((response, callback) => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => chunks.push(chunk));
+        response.on('end', () => callback(null, Buffer.concat(chunks)));
+      });
+
+    expect(res.status).toBe(200);
+    const pdf = (res.body as Buffer).toString('latin1');
+    expect(pdf).toContain('Reports Admin');
+    expect(pdf).toContain('Administrative Aide I');
+    expect(pdf).toContain('Lab Supervisor');
+    expect(pdf).not.toContain('(Signature over Printed Name)');
   });
 });
 

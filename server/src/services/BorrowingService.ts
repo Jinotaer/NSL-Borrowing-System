@@ -158,6 +158,13 @@ export const BorrowingService = {
             } else {
               catalog = await ApparatusRepository.findByApparatusId(req.itemId, session);
               if (!catalog) throw new NotFoundError(ErrorCodes.EQUIPMENT_NOT_FOUND, `Apparatus ${req.itemId} not found`);
+              if (catalog.disposable) {
+                throw new AppError(
+                  ErrorCodes.EQUIPMENT_UNAVAILABLE,
+                  `${catalog.group?.code ?? catalog.code} is disposable and cannot be borrowed`,
+                  409,
+                );
+              }
               if (!catalog.group?.openingVerifiedAt) {
                 throw new AppError(
                   ErrorCodes.EQUIPMENT_UNAVAILABLE,

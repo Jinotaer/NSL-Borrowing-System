@@ -19,6 +19,8 @@ export interface ApparatusDoc extends Document, SyncMetaFields {
   unitLabel?: string;
   supplier?: string;
   dateIn?: string;
+  /** Single-use stock: consumed, never borrowed or returned. */
+  disposable?: boolean;
   group: ApparatusGroup;
   createdAt: Date;
   updatedAt: Date;
@@ -36,6 +38,7 @@ const apparatusSchema = new Schema<ApparatusDoc>(
     unitLabel: { type: String, trim: true, default: 'pieces' },
     supplier: { type: String, trim: true },
     dateIn: { type: String, trim: true },
+    disposable: { type: Boolean, default: false },
     group: { type: apparatusGroupSchema, required: true },
   },
   { timestamps: true },

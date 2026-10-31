@@ -79,7 +79,7 @@ export const totalQuantity = (q: Partial<QuantityBuckets> | undefined): number =
 export const bookQuantity = (q: Partial<QuantityBuckets> | undefined): number =>
   QUANTITY_BUCKETS.reduce((sum, bucket) => sum + (q?.[bucket] ?? 0), 0);
 
-export type GroupStatus = UnitStatus | 'EMPTY' | 'PENDING_VERIFICATION';
+export type GroupStatus = UnitStatus | 'EMPTY' | 'PENDING_VERIFICATION' | 'DISPOSABLE';
 
 /**
  * Worst-first summary for the inventory row. A group with one damaged beaker
@@ -87,7 +87,10 @@ export type GroupStatus = UnitStatus | 'EMPTY' | 'PENDING_VERIFICATION';
  * borrowable. Missing is checked before EMPTY because a group whose whole count
  * was lost has no on-hand total but must still read as LOST, not blank.
  */
-export function groupStatus(q: Partial<QuantityBuckets> | undefined): GroupStatus {
+export function groupStatus(q: Partial<QuantityBuckets> | undefined, disposable = false): GroupStatus {
+  // Single-use apparatus is consumed, never lent, so its catalog-level flag
+  // outranks the stock rollup.
+  if (disposable) return 'DISPOSABLE';
   // Read bucket-by-bucket instead of spreading `q`. Callers pass
   // `doc.group.quantities`, which is a Mongoose subdocument: spreading it copies
   // internals ($__, _doc, ...) rather than the bucket paths, so every count read

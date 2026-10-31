@@ -129,6 +129,7 @@ export const editItemSchema = z.object({
   supplier: z.string().trim().max(200, 'Maximum 200 characters').optional(),
   dateIn: z.string().trim().max(100, 'Maximum 100 characters').optional(),
   unitLabel: z.string().trim().max(50, 'Maximum 50 characters').optional(),
+  disposable: z.boolean().optional(),
 }).superRefine((v, ctx) => {
   if (v.registry === 'APPARATUS' && !v.categoryId?.trim()) {
     ctx.addIssue({
@@ -165,6 +166,7 @@ export const apparatusSchema = z.object({
   ...catalogFields,
   initialQuantity: z.number().int().min(1, 'Enter at least 1').max(500, 'Maximum 500 at a time'),
   condition: z.enum(['GOOD', 'FAIR', 'DAMAGED', 'MISSING']).default('GOOD'),
+  disposable: z.boolean().default(false),
   supplier: z.string().trim().max(200, 'Maximum 200 characters').optional(),
   dateIn: z.string().trim().max(100, 'Maximum 100 characters').optional(),
   // categoryId is deliberately absent: the picker owns it, including the

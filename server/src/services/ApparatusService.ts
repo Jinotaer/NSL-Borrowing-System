@@ -27,6 +27,8 @@ export interface CreateApparatusInput {
   initialQuantity?: number;
   /** Opening condition; DAMAGED/MISSING stock is recorded in that bucket. */
   condition?: Condition;
+  /** Single-use stock: consumed, never borrowed or returned. */
+  disposable?: boolean;
 }
 
 export interface AddApparatusUnitsInput {
@@ -40,6 +42,20 @@ function assertQuantity(value: unknown, label = 'Quantity'): number {
     throw new AppError(
       ErrorCodes.INVALID_QUANTITY,
       `${label} must be a whole number from 1 to ${MAX_UNITS_PER_ADD}.`,
+      400,
+    );
+  }
+  return quantity;
+}
+
+// Opening counts come from a full physical inventory, so they are not capped
+// like a restock. The stored value is still a safe integer.
+function assertOpeningQuantity(value: unknown): number {
+  const quantity = Number(value);
+  if (!Number.isSafeInteger(quantity) || quantity < 1) {
+    throw new AppError(
+      ErrorCodes.INVALID_QUANTITY,
+      'Opening quantity must be a whole number of at least 1.',
       400,
     );
   }
@@ -66,7 +82,7 @@ function stockBucket(
  */
 export const ApparatusService = {
   async create(input: CreateApparatusInput, actorId: string) {
-    const initialQuantity = assertQuantity(input.initialQuantity ?? 1, 'Opening quantity');
+    const initialQuantity = assertOpeningQuantity(input.initialQuantity ?? 1);
 
     // Resolve before opening the transaction: an unknown category is a client
     // error, not something to roll back. The OTHER sentinel turns the typed name
@@ -110,6 +126,7 @@ export const ApparatusService = {
             supplier: input.supplier?.trim() || undefined,
             dateIn: input.dateIn?.trim() || undefined,
             description: input.description,
+            disposable: Boolean(input.disposable),
             group: {
               groupId,
               code: groupCode,

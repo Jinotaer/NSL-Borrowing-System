@@ -154,10 +154,66 @@ describe('inventory import parser', () => {
     await expect(parseInventoryFile(file, 'bad.csv', 'EQUIPMENT', CATEGORIES)).rejects.toThrow(/Name/i);
   });
 
-  test('rejects more than 100 item rows', async () => {
+  test('accepts files with more than 100 item rows', async () => {
     const rows = [['Name'], ...Array.from({ length: 101 }, (_, i) => [`Item ${i + 1}`])];
 
-    await expect(parseInventoryFile(csv(rows), 'big.csv', 'EQUIPMENT', CATEGORIES)).rejects.toThrow(/more than 100/i);
+    const parsed = await parseInventoryFile(csv(rows), 'big.csv', 'EQUIPMENT', CATEGORIES);
+
+    expect(parsed.rows).toHaveLength(101);
+    expect(parsed.preview.errorCount).toBe(0);
+  });
+
+  test('maps condition synonyms to the four stored conditions', async () => {
+    const file = csv([
+      ['Name', 'Condition'],
+      ['Microscope', 'Damage'],
+      ['Beaker', 'Broken'],
+      ['Flask', 'Needs repair'],
+      ['Tube', 'Serviceable'],
+      ['Slide', 'okay'],
+      ['Lens', 'Lost'],
+      ['Clamp', 'not found'],
+      ['Probe', 'Damaged - cracked'],
+      ['Meter', 'In good condition'],
+    ]);
+
+    const parsed = await parseInventoryFile(file, 'conditions.csv', 'EQUIPMENT', CATEGORIES);
+
+    expect(parsed.preview.errorCount).toBe(0);
+    expect(parsed.rows.map((row) => row.values.condition)).toEqual([
+      'DAMAGED', 'DAMAGED', 'FAIR', 'GOOD', 'GOOD', 'MISSING', 'MISSING', 'DAMAGED', 'GOOD',
+    ]);
+  });
+
+  test('accepts Disposable in the apparatus Condition column as the catalog flag', async () => {
+    const file = csv([
+      ['Name', 'Category', 'Quantity', 'Condition'],
+      ['Pipette Tips', 'Glassware', '50', 'Disposable'],
+      ['Beaker', 'Glassware', '2', 'Good'],
+    ]);
+
+    const parsed = await parseInventoryFile(file, 'disposable.csv', 'APPARATUS', CATEGORIES);
+
+    expect(parsed.preview.errorCount).toBe(0);
+    expect(parsed.rows[0].values).toMatchObject({ disposable: true, condition: 'GOOD' });
+    expect(parsed.rows[1].values.disposable).toBeUndefined();
+    expect(parsed.rows[1].values.condition).toBe('GOOD');
+  });
+
+  test('accepts large apparatus and chemical quantities', async () => {
+    const apparatus = await parseInventoryFile(csv([
+      ['Name', 'Category', 'Quantity'],
+      ['Beaker', 'Glassware', '5000'],
+    ]), 'apparatus.csv', 'APPARATUS', CATEGORIES);
+    expect(apparatus.preview.errorCount).toBe(0);
+    expect(apparatus.rows[0].values.quantity).toBe(5000);
+
+    const chemical = await parseInventoryFile(csv([
+      ['Name', 'Form', 'Package Label', 'Package Size', 'Package Count'],
+      ['Acetone', 'Liquid', 'Bottle', '2000000', '5000'],
+    ]), 'chemicals.csv', 'CHEMICAL', []);
+    expect(chemical.preview.errorCount).toBe(0);
+    expect(chemical.rows[0].values).toMatchObject({ packageSize: 2_000_000, packageCount: 5000 });
   });
 
   test('rejects more than one equipment unit on a row', async () => {

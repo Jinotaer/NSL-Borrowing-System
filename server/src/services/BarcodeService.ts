@@ -101,7 +101,7 @@ export const BarcodeService = {
     if (!found) throw new NotFoundError(ErrorCodes.EQUIPMENT_NOT_FOUND, 'No apparatus for this code');
     const { catalog, group } = found;
     const quantities = group.quantities ?? {};
-    const status = groupStatus(quantities);
+    const status = groupStatus(quantities, catalog.disposable);
     return {
       kind: 'APPARATUS' as const,
       apparatus: {
@@ -113,6 +113,7 @@ export const BarcodeService = {
         category: catalog.category,
         categoryId: catalog.categoryId,
         status,
+        disposable: Boolean(catalog.disposable),
         condition: quantities.damaged > 0 ? 'DAMAGED' : 'GOOD',
         quantity: totalQuantity(quantities),
         availableQuantity: quantities.available ?? 0,
@@ -125,7 +126,7 @@ export const BarcodeService = {
         totalUnits: totalQuantity(quantities),
       },
       equipment: null,
-      borrowable: isGroupBorrowable(group),
+      borrowable: !catalog.disposable && isGroupBorrowable(group),
       retired: status === 'RETIRED',
     };
   },

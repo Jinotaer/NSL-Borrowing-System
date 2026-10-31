@@ -27,6 +27,7 @@ export interface UpdateRegistryItemInput {
   supplier?: string;
   dateIn?: string;
   unitLabel?: string;
+  disposable?: boolean;
 }
 
 export interface RegistryItemResult {
@@ -67,7 +68,7 @@ function sourceItem(sourceKind: ItemKind, source: any, unitId: string) {
   return {
     unitId: group.groupId,
     code: group.code,
-    status: groupStatus(group.quantities),
+    status: groupStatus(group.quantities, source.disposable),
     condition: group.quantities?.damaged > 0 ? 'DAMAGED' : 'GOOD',
     createdAt: group.createdAt,
     quantities: group.quantities,
@@ -279,6 +280,7 @@ export const RegistryItemService = {
                 ...(input.unitLabel !== undefined ? { unitLabel: input.unitLabel.trim() || 'pieces' } : {}),
                 ...(input.supplier !== undefined ? { supplier: input.supplier.trim() || undefined } : {}),
                 ...(input.dateIn !== undefined ? { dateIn: input.dateIn.trim() || undefined } : {}),
+                ...(input.disposable !== undefined ? { disposable: input.disposable } : {}),
               },
               session,
             );
@@ -393,6 +395,7 @@ export const RegistryItemService = {
               trackingMethod: 'QUANTITY',
               name,
               description: current.description,
+              disposable: Boolean(input.disposable),
               group: {
                 groupId: newGroupId,
                 code: groupCode,

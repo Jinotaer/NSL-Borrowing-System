@@ -368,7 +368,7 @@ export function OfficialInventoryPdfDialog({
                 <div className="border-b border-black w-48 text-center pb-1">
                   <span className="font-semibold">{preparedBy || ''}</span>
                 </div>
-                <p className="text-[10px] italic text-neutral-600 mt-1">(Signature over Printed Name)</p>
+                <p className="text-[10px] italic text-neutral-600 mt-1">{currentUser?.position || '(Signature over Printed Name)'}</p>
               </div>
               <div>
                 <p className="font-bold mb-8">Approved by:</p>

@@ -7,6 +7,7 @@ import { EquipmentModel } from '../src/models/Equipment';
 import { BorrowingTransactionModel } from '../src/models/BorrowingTransaction';
 import { hashPassword } from '../src/auth/password';
 import { newId } from '../src/utils/ids';
+import { ApparatusCategoryService } from '../src/services/ApparatusCategoryService';
 
 // Integration tests run against a dedicated local test DB.
 // Set TEST_MONGODB_URI=mongodb://127.0.0.1:27017/labtrack_test before running.
@@ -191,6 +192,44 @@ describe('borrowing guards', () => {
 });
 
 describe('borrowing and returning', () => {
+  test('disposable apparatus is refused at checkout', async () => {
+    await ApparatusCategoryService.ensureSeeded();
+    const admin = await loginAs('admin');
+    const token = admin.body.data.token;
+    const auth = (r: request.Test) => r.set('Authorization', `Bearer ${token}`);
+
+    const categories = await auth(request(app).get('/api/apparatus-categories'));
+    const categoryId = categories.body.data[0].categoryId;
+    const created = await auth(request(app).post('/api/apparatus')).send({
+      name: 'Disposable Pipette Tips',
+      categoryId,
+      initialQuantity: 5,
+      disposable: true,
+    });
+    expect(created.status).toBe(201);
+    const catalog = created.body.data;
+    await auth(request(app).post(`/api/apparatus/${catalog.apparatusId}/verify-opening`)).send({});
+
+    const borrowed = await auth(request(app).post('/api/borrowings')).send({
+      borrower: {
+        borrowerType: 'STUDENT',
+        studentId: '2026-0002',
+        fullName: 'Disposable Tester',
+        college: 'College of Nursing',
+      },
+      items: [{
+        itemKind: 'APPARATUS',
+        itemId: catalog.apparatusId,
+        unitId: catalog.group.groupId,
+        quantity: 1,
+        conditionBefore: 'GOOD',
+      }],
+      expectedReturnAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    });
+    expect(borrowed.status).toBe(409);
+    expect(borrowed.body.error.message).toMatch(/disposable/i);
+  });
+
   test('a returned unit becomes available and leaves the active list', async () => {
     const admin = await loginAs('admin');
     const token = admin.body.data.token;

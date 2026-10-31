@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react';
-import { Download, Upload } from 'lucide-react';
+import { Download, Printer, Upload } from 'lucide-react';
 import { Button, Select } from '../ui/controls';
 import { ErrorBanner } from '../ui/states';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
   DialogBody, DialogFooter, DialogClose,
 } from '../ui/dialog';
+import { PrintLabelSheet } from './PrintLabelSheet';
 import {
   inventoryImportApi,
   type InventoryImportFileInput,
@@ -17,8 +18,6 @@ import { toError } from '../../services/api/client';
 import { friendlyError } from '../../constants';
 import { useUiStore } from '../../stores/uiStore';
 import { REGISTRY_META } from './types';
-
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 const LABELS: Record<InventoryImportKind, string> = {
   EQUIPMENT: REGISTRY_META.EQUIPMENT.label,
@@ -53,6 +52,7 @@ export function ImportInventoryDialog({
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<InventoryImportPreview | null>(null);
   const [result, setResult] = useState<InventoryImportResult | null>(null);
+  const [showLabels, setShowLabels] = useState(false);
   const [busy, setBusy] = useState<'preview' | 'commit' | null>(null);
   const [error, setError] = useState('');
 
@@ -83,13 +83,9 @@ export function ImportInventoryDialog({
   const pickFile = (selected: File | null) => {
     if (!selected) return;
     setResult(null);
+    setShowLabels(false);
     setPreview(null);
     setError('');
-    if (selected.size > MAX_FILE_BYTES) {
-      setFile(null);
-      setError('The file is larger than 5 MB. Remove images or split it into smaller files.');
-      return;
-    }
     setFile(selected);
     void readFile(selected);
   };
@@ -149,6 +145,7 @@ export function ImportInventoryDialog({
     setFile(null);
     setPreview(null);
     setResult(null);
+    setShowLabels(false);
     setError('');
     setBusy(null);
     if (inputRef.current) inputRef.current.value = '';
@@ -177,7 +174,7 @@ export function ImportInventoryDialog({
                   <div>
                     <p className="text-sm font-semibold text-neutral-900">Spreadsheet file</p>
                     <p className="mt-1 text-xs text-neutral-500">
-                      .xlsx, .xlsm or .csv · max 5 MB · max 100 item rows
+                      .xlsx, .xlsm or .csv · one row per item
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -314,7 +311,6 @@ export function ImportInventoryDialog({
 
                   <p className="text-[11px] text-slate-500">
                     Rows with errors are skipped. Fix them in Excel and re-upload if you need every row.
-                    {kind === 'APPARATUS' && ' Imported apparatus counts stay pending until verified.'}
                   </p>
                 </div>
               )}
@@ -323,15 +319,21 @@ export function ImportInventoryDialog({
 
           {result && (
             <div className="space-y-3">
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
                 <p className="text-sm font-semibold text-slate-900">
                   {result.created} {label.toLowerCase()} item(s) imported
                   {result.failed.length > 0 ? `, ${result.failed.length} row(s) skipped` : ''}.
                 </p>
-                {result.pendingVerification > 0 && (
-                  <p className="mt-1 text-xs text-slate-600">
-                    {result.pendingVerification} apparatus group(s) are waiting for opening verification.
-                  </p>
+                {result.labels.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setShowLabels(true)}
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <Printer className="h-4 w-4" aria-hidden />
+                    <span>Print {result.labels.length} label(s)</span>
+                  </Button>
                 )}
               </div>
 
@@ -388,6 +390,10 @@ export function ImportInventoryDialog({
             </>
           )}
         </DialogFooter>
+
+        {showLabels && result && (
+          <PrintLabelSheet items={result.labels} onClose={() => setShowLabels(false)} />
+        )}
       </DialogContent>
     </Dialog>
   );

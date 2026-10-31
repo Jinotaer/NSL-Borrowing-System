@@ -62,6 +62,7 @@ export function EditItemDialog({
       otherCategoryPrefix: '',
       supplier: item.supplier ?? '',
       dateIn: item.dateIn ?? '',
+      disposable: item.itemKind === 'APPARATUS' ? Boolean(item.disposable) : false,
     },
   });
 
@@ -115,7 +116,7 @@ export function EditItemDialog({
         targetKind: v.registry as ItemKind,
         ...(v.registry === 'EQUIPMENT'
           ? { serialNumber: v.serialNumber?.trim() }
-          : { unitLabel: unitLabel || undefined }),
+          : { unitLabel: unitLabel || undefined, disposable: Boolean(v.disposable) }),
         ...(v.categoryId
           ? {
               categoryId: v.categoryId,
@@ -352,6 +353,20 @@ export function EditItemDialog({
                       <TextInput type="date" {...register('dateIn')} />
                     </Field>
                   </div>
+
+                  <label className="flex items-start gap-3 rounded-lg border border-neutral-200 bg-neutral-50/50 p-3">
+                    <input
+                      type="checkbox"
+                      {...register('disposable')}
+                      className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-lab-600"
+                    />
+                    <span>
+                      <span className="block text-sm font-medium text-neutral-900">Disposable apparatus</span>
+                      <span className="block text-xs text-neutral-600">
+                        Single-use stock. It is consumed, not borrowed or returned.
+                      </span>
+                    </span>
+                  </label>
                 </>
               )}
 

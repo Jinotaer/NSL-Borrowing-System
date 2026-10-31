@@ -32,6 +32,8 @@ interface ParsedValues {
   dateIn?: string;
   description?: string;
   condition?: Condition;
+  /** Apparatus only: the condition cell named Disposable. */
+  disposable?: boolean;
   quantity?: number;
   unitLabel?: string;
   form?: ChemicalForm;
@@ -75,9 +77,15 @@ export interface ParsedImport {
   rows: ParsedImportRow[];
 }
 
+export interface ImportLabel {
+  code: string;
+  name: string;
+  serialNumber?: string;
+}
+
 export interface ImportCommitResult {
   created: number;
-  pendingVerification: number;
+  labels: ImportLabel[];
   failed: { rowNumber: number; name: string; message: string }[];
 }
 
@@ -86,8 +94,6 @@ interface RawRow {
   cells: string[];
 }
 
-const MAX_ROWS = 100;
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_COLUMNS = 50;
 const HEADER_SCAN_ROWS = 10;
 const OLE_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
@@ -348,8 +354,6 @@ function readWorksheetRows(worksheet: ExcelJS.Worksheet): RawRow[] {
     }
     if (!cells.some((cell) => cell !== '')) continue;
     rows.push({ rowNumber, cells });
-    // Enough for a header plus the row cap. Anything longer is rejected below.
-    if (rows.length > MAX_ROWS + HEADER_SCAN_ROWS) break;
   }
   return rows;
 }
@@ -402,14 +406,59 @@ function parseForm(value: string): ChemicalForm | undefined | null {
   return null;
 }
 
+const CONDITION_ALIASES: Record<Condition, string[]> = {
+  GOOD: [
+    'good', 'ok', 'okay', 'fine', 'working', 'functional', 'serviceable', 'usable',
+    'excellent', 'new', 'brand new', 'available', 'normal', 'in good condition',
+  ],
+  FAIR: [
+    'fair', 'used', 'worn', 'needs repair', 'need repair', 'for repair', 'repair',
+    'maintenance', 'needs maintenance', 'minor damage', 'slightly damaged',
+  ],
+  DAMAGED: [
+    'damaged', 'damage', 'broken', 'defective', 'faulty', 'not working',
+    'not functional', 'non functional', 'out of order', 'unserviceable',
+    'unusable', 'cracked', 'destroyed', 'poor',
+  ],
+  MISSING: ['missing', 'lost', 'not found', 'absent', 'gone'],
+};
+
+// Cells often carry a phrase ("Damaged - cracked", "in good condition") rather
+// than one word. Exact aliases win first, then these roots catch the rest.
+const CONDITION_ROOTS: [Condition, string[]][] = [
+  ['MISSING', ['missing', 'lost', 'not found', 'absent', 'gone']],
+  ['DAMAGED', [
+    'damage', 'broken', 'defect', 'fault', 'not working', 'non functional',
+    'nonfunctional', 'out of order', 'unserviceable', 'unusable', 'not usable',
+    'cracked', 'destroyed',
+  ]],
+  ['FAIR', ['repair', 'maintenance', 'worn', 'fair', 'used']],
+  ['GOOD', ['good', 'working', 'functional', 'serviceable', 'usable', 'excellent', 'new', 'normal']],
+];
+
 function parseCondition(value: string): Condition | undefined | null {
-  const clean = normalizeKey(value);
+  const clean = normalizeKey(value).replace(/[.]/g, '');
   if (!clean) return undefined;
-  if (['good', 'serviceable'].includes(clean)) return 'GOOD';
-  if (['fair', 'for repair', 'needs repair'].includes(clean)) return 'FAIR';
-  if (clean === 'damaged') return 'DAMAGED';
-  if (clean === 'missing' || clean === 'lost') return 'MISSING';
+  for (const [condition, aliases] of Object.entries(CONDITION_ALIASES)) {
+    if (aliases.includes(clean)) return condition as Condition;
+  }
+  for (const [condition, roots] of CONDITION_ROOTS) {
+    if (roots.some((root) => clean.includes(root))) return condition;
+  }
   return null;
+}
+
+// Disposable is an apparatus catalog flag, not a stock condition. The template
+// keeps one Condition column, so the word is accepted there and the opening
+// count still enters usable stock.
+const DISPOSABLE_ALIASES = [
+  'disposable', 'single use', 'single-use', 'singleuse', 'one time use',
+  'one-time use', 'throwaway', 'throw away',
+];
+
+function isDisposableCondition(value: string): boolean {
+  const clean = normalizeKey(value).replace(/[.]/g, '');
+  return DISPOSABLE_ALIASES.includes(clean);
 }
 
 function optionalText(
@@ -465,13 +514,6 @@ function parseDataRows(
   categories: ImportCategory[],
 ): ParsedImportRow[] {
   const dataRows = rows.slice(headerIndex + 1).filter((row) => row.cells.some((cell) => cell !== ''));
-  if (dataRows.length > MAX_ROWS) {
-    throw new AppError(
-      ErrorCodes.VALIDATION_ERROR,
-      `This file has more than ${MAX_ROWS} item rows. Split it into smaller files and import again.`,
-      400,
-    );
-  }
 
   const categoryIndex = buildCategoryIndex(categories);
   const seenSerials = new Map<string, number>();
@@ -492,9 +534,20 @@ function parseDataRows(
     values.dateIn = optionalText(raw('dateIn'), 'Date In', 100, errors);
     values.description = optionalText(raw('description'), 'Description', 1000, errors);
 
-    const condition = parseCondition(raw('condition'));
-    if (condition === null) errors.push('Condition must be GOOD, FAIR, DAMAGED or MISSING.');
-    else values.condition = condition;
+    const conditionText = raw('condition');
+    if (kind === 'APPARATUS' && isDisposableCondition(conditionText)) {
+      values.disposable = true;
+      values.condition = 'GOOD';
+    } else {
+      const condition = parseCondition(conditionText);
+      if (condition === null) {
+        errors.push(
+          kind === 'APPARATUS'
+            ? `Condition "${conditionText}" is not recognised. Use Good, Fair, Damaged, Missing or Disposable.`
+            : `Condition "${conditionText}" is not recognised. Use Good, Fair, Damaged or Missing.`,
+        );
+      } else values.condition = condition;
+    }
 
     const categoryText = raw('category');
     if (categoryText) {
@@ -539,8 +592,8 @@ function parseDataRows(
         if (parsed === null) errors.push('Quantity must be a whole number.');
         else quantity = parsed;
       }
-      if (quantity < 1 || quantity > 500) {
-        errors.push('Quantity must be between 1 and 500.');
+      if (quantity < 1) {
+        errors.push('Quantity must be a whole number of at least 1.');
       }
       values.quantity = quantity;
       values.unitLabel = optionalText(raw('unitLabel'), 'Unit Label', 50, errors) ?? 'pieces';
@@ -567,8 +620,11 @@ function parseDataRows(
         if (Math.abs(normalised.value * 1000 - Math.round(normalised.value * 1000)) > 1e-6) {
           errors.push('Package Size supports at most 3 decimal places.');
         }
-        if (normalised.value <= 0 || normalised.value > 1_000_000) {
-          errors.push('Package Size must be greater than 0 and at most 1,000,000.');
+        if (!Number.isSafeInteger(Math.round(normalised.value * 1000))) {
+          errors.push('Package Size is too large.');
+        }
+        if (normalised.value <= 0) {
+          errors.push('Package Size must be greater than 0.');
         }
         values.packageSize = normalised.value;
       }
@@ -582,8 +638,14 @@ function parseDataRows(
         if (parsed === null) errors.push('Package Count must be a whole number.');
         else packageCount = parsed;
       }
-      if (packageCount < 1 || packageCount > 1000) {
-        errors.push('Package Count must be between 1 and 1000.');
+      if (packageCount < 1) {
+        errors.push('Package Count must be a whole number of at least 1.');
+      }
+      if (
+        values.packageSize !== undefined
+        && !Number.isSafeInteger(Math.round(values.packageSize * 1000) * packageCount)
+      ) {
+        errors.push('Package Count × Package Size is too large.');
       }
       values.packageCount = packageCount;
 
@@ -638,13 +700,6 @@ export async function parseInventoryFile(
 ): Promise<ParsedImport> {
   if (buffer.length === 0) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'The file is empty.', 400);
-  }
-  if (buffer.length > MAX_FILE_BYTES) {
-    throw new AppError(
-      ErrorCodes.VALIDATION_ERROR,
-      `The file is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB. Remove images or split it into smaller files.`,
-      400,
-    );
   }
   if (buffer.subarray(0, OLE_MAGIC.length).equals(OLE_MAGIC)) {
     throw new AppError(
@@ -802,8 +857,8 @@ export const InventoryImportService = {
     );
 
     const failed: ImportCommitResult['failed'] = [];
+    const labels: ImportCommitResult['labels'] = [];
     let created = 0;
-    let pendingVerification = 0;
 
     for (const row of parsed.rows) {
       if (row.errors.length > 0) {
@@ -817,7 +872,7 @@ export const InventoryImportService = {
       try {
         const values = row.values;
         if (input.kind === 'EQUIPMENT') {
-          await EquipmentService.create(
+          const equipment = await EquipmentService.create(
             {
               name: values.name,
               categoryId: values.categoryId,
@@ -831,8 +886,16 @@ export const InventoryImportService = {
             },
             actorId,
           );
+          const unit = equipment.units?.[0];
+          if (unit) {
+            labels.push({
+              code: unit.code,
+              name: values.name,
+              ...(unit.serialNumber ? { serialNumber: unit.serialNumber } : {}),
+            });
+          }
         } else if (input.kind === 'APPARATUS') {
-          await ApparatusService.create(
+          const apparatus = await ApparatusService.create(
             {
               name: values.name,
               categoryId: values.categoryId!,
@@ -842,12 +905,20 @@ export const InventoryImportService = {
               description: values.description,
               initialQuantity: values.quantity,
               condition: values.condition,
+              disposable: values.disposable,
             },
             actorId,
           );
-          pendingVerification += 1;
+          // An imported opening count is treated as already counted, so it can
+          // be borrowed immediately instead of waiting for a manual check.
+          await ApparatusService.verifyOpening(
+            apparatus.apparatusId,
+            { condition: values.condition },
+            actorId,
+          );
+          labels.push({ code: apparatus.group.code, name: values.name });
         } else {
-          await ChemicalService.create(
+          const chemical = await ChemicalService.create(
             {
               name: values.name,
               specification: values.specification,
@@ -864,6 +935,7 @@ export const InventoryImportService = {
             actorId,
             workstation,
           );
+          labels.push({ code: chemical.code, name: values.name });
         }
         created += 1;
       } catch (error) {
@@ -875,7 +947,7 @@ export const InventoryImportService = {
       }
     }
 
-    return { created, pendingVerification, failed };
+    return { created, labels, failed };
   },
 
   async template(kind: InventoryImportKind): Promise<Buffer> {
@@ -906,10 +978,15 @@ export const InventoryImportService = {
     instructions.getRow(1).font = { bold: true, size: 14 };
     instructions.addRow([`1. Fill in the "${TEMPLATE_SHEETS[kind]}" sheet. Row 1 is the header; do not rename it.`]);
     instructions.addRow(['2. One row = one item. For equipment, add one row per physical unit/serial.']);
-    instructions.addRow([`3. Import only reads the first ${MAX_ROWS} item rows. Split larger lists into several files.`]);
+    instructions.addRow(['3. Every non-empty row below the header is imported.']);
     instructions.addRow(['4. Dates may be real Excel dates or text such as 2026-01-15.']);
+    instructions.addRow([
+      kind === 'APPARATUS'
+        ? 'Condition accepts Good, Fair, Damaged, Missing or Disposable, plus words like OK, broken, needs repair or lost. Disposable marks single-use apparatus that cannot be borrowed.'
+        : 'Condition accepts Good, Fair, Damaged or Missing, plus words like OK, broken, needs repair or lost.',
+    ]);
     if (kind === 'APPARATUS') {
-      instructions.addRow(['5. Category must match an existing apparatus category. Quantity is the opening count and stays pending until verified.']);
+      instructions.addRow(['5. Category must match an existing apparatus category. Quantity is the opening count and is available immediately.']);
     } else if (kind === 'CHEMICAL') {
       instructions.addRow(['5. Form is Liquid or Powder. Package Size is mL for liquids or g for powders (500 mL, 1 L, 250 g and 1 kg are understood).']);
       instructions.addRow(['6. Package Count is the number of containers. It defaults to 1 when blank.']);

@@ -201,8 +201,40 @@ describe('apparatus groups and opening verification', () => {
     expect(scan.body.data.apparatus.availableQuantity).toBe(0);
   });
 
-  test('opening quantities must be whole numbers from 1 to 500', async () => {
-    const chemistry = await categoryNamed('Chemistry');
+  test('disposable apparatus reports a Disposable status and is not borrowable', async () => {
+    const created = await createApparatus('Single-use Pipette Tips', 20, 'Biology', {
+      disposable: true,
+    });
+    await verifyOpening(created.apparatusId);
+
+    const row = await inventoryRow('APPARATUS', created.group.groupId);
+    expect(row.status).toBe('DISPOSABLE');
+    expect(row.disposable).toBe(true);
+
+    const filtered = await asStaff(
+      request(app).get('/api/inventory/items').query({
+        kind: 'APPARATUS', status: 'DISPOSABLE', limit: 100,
+      }),
+    );
+    expect(filtered.body.data.some((r: any) => r.itemId === created.apparatusId)).toBe(true);
+
+    const scan = await lookup(created.group.code);
+    expect(scan.body.data.apparatus.status).toBe('DISPOSABLE');
+    expect(scan.body.data.borrowable).toBe(false);
+
+    const cleared = await asStaff(
+      request(app).patch(`/api/inventory/items/APPARATUS/${created.apparatusId}/units/${created.group.groupId}`),
+    ).send({
+      name: 'Single-use Pipette Tips',
+      targetKind: 'APPARATUS',
+      categoryId: created.categoryId,
+      disposable: false,
+    });
+    expect(cleared.status).toBe(200);
+    expect((await inventoryRow('APPARATUS', created.group.groupId)).status).toBe('AVAILABLE');
+  });
+
+  test('opening quantities must be whole numbers from 1 to 500', async () => {    const chemistry = await categoryNamed('Chemistry');
     for (const initialQuantity of [0, 501, 1.5]) {
       const r = await asStaff(request(app).post('/api/apparatus')).send({
         name: `Invalid Count ${initialQuantity}`,
@@ -624,6 +656,19 @@ describe('barcode resolver and filters', () => {
       Physics: 'PA',
       'General Laboratory': 'GL',
     });
+  });
+
+  test('ensureSeeded adds a missing default category only once', async () => {
+    await ApparatusCategoryModel.deleteOne({ name: 'Biology' });
+
+    const first = await ApparatusCategoryService.ensureSeeded();
+    expect(first.added).toBe(1);
+    const biology = await ApparatusCategoryModel.findOne({ name: 'Biology' }).lean();
+    expect(biology?.codePrefix).toBe('BA');
+
+    const second = await ApparatusCategoryService.ensureSeeded();
+    expect(second.added).toBe(0);
+    expect(await ApparatusCategoryModel.countDocuments({ name: /^Biology$/i })).toBe(1);
   });
 
   test('the legacy Other category is retired rather than offered', async () => {

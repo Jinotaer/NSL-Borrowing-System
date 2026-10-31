@@ -119,7 +119,7 @@ export const InventoryService = {
       ) {
         return [];
       }
-      const status = groupStatus(quantities);
+      const status = groupStatus(quantities, doc.disposable);
       return [{
         itemKind: 'APPARATUS' as const,
         itemId: doc.apparatusId,
@@ -135,6 +135,7 @@ export const InventoryService = {
         dateIn: doc.dateIn,
         description: doc.description,
         status,
+        disposable: Boolean(doc.disposable),
         condition: quantities.damaged > 0 ? 'DAMAGED' : 'GOOD',
         quantity: totalQuantity(quantities),
         totalQuantity: totalQuantity(quantities),

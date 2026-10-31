@@ -62,6 +62,7 @@ export function NewApparatusDialog({
         categoryId,
         initialQuantity: v.initialQuantity,
         condition: v.condition,
+        disposable: v.disposable,
         unitLabel: unitLabel || undefined,
         supplier: supplier.trim() || undefined,
         dateIn: dateIn || undefined,
@@ -78,7 +79,9 @@ export function NewApparatusDialog({
       push({
         kind: 'success',
         title: `${catalog.group.code} registered.`,
-        body: `${catalog.group.quantities.pending} item(s) await opening verification.`,
+        body: v.disposable
+          ? `${catalog.group.quantities.pending} disposable item(s) recorded.`
+          : `${catalog.group.quantities.pending} item(s) await opening verification.`,
       });
       onDone({
         itemId: catalog.apparatusId,
@@ -214,6 +217,20 @@ export function NewApparatusDialog({
               <Field label="Supplier (optional)">
                 <TextInput value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Old supplies/stocks" />
               </Field>
+
+              <label className="flex items-start gap-3 rounded-lg border border-neutral-200 bg-neutral-50/50 p-3">
+                <input
+                  type="checkbox"
+                  {...register('disposable')}
+                  className="mt-0.5 h-4 w-4 rounded border-neutral-300 accent-lab-600"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-neutral-900">Disposable apparatus</span>
+                  <span className="block text-xs text-neutral-600">
+                    Single-use stock. It is consumed, not borrowed or returned.
+                  </span>
+                </span>
+              </label>
 
               <Field
                 label="Description (Optional)"

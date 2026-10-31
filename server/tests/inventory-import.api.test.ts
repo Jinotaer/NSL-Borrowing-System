@@ -53,7 +53,10 @@ test('preview does not write, commit creates one equipment item per row', async 
 
   const commit = await post('/api/inventory/import/commit', file);
   expect(commit.status).toBe(201);
-  expect(commit.body.data).toMatchObject({ created: 1, pendingVerification: 0, failed: [] });
+  expect(commit.body.data).toMatchObject({ created: 1, failed: [] });
+  expect(commit.body.data.labels).toEqual([
+    { code: expect.stringMatching(/^EQ-/), name: 'Microscope', serialNumber: 'IMP-SN-1' },
+  ]);
 
   const equipment = await EquipmentModel.findOne({ name: 'Microscope' }).lean();
   expect(equipment?.units[0].serialNumber).toBe('IMP-SN-1');
@@ -61,16 +64,20 @@ test('preview does not write, commit creates one equipment item per row', async 
   expect(equipment?.dateIn).toBe('2026-01-15');
 });
 
-test('apparatus import creates a pending group; chemical import keeps supplier and date in', async () => {
+test('apparatus import is verified and available immediately; chemical import keeps supplier and date in', async () => {
   const category = await ApparatusCategoryModel.findOne({ active: true }).lean();
   const apparatus = await post('/api/inventory/import/commit', payload('APPARATUS', 'apparatus.csv', [
     ['Name', 'Category', 'Quantity', 'Unit'],
     ['Beaker', category!.name, '12', 'pieces'],
   ]));
   expect(apparatus.status).toBe(201);
-  expect(apparatus.body.data).toMatchObject({ created: 1, pendingVerification: 1 });
+  expect(apparatus.body.data).toMatchObject({ created: 1, failed: [] });
+  expect(apparatus.body.data.labels).toEqual([
+    { code: expect.stringMatching(/^[A-Z]{2}-\d+$/), name: 'Beaker' },
+  ]);
   const group = await ApparatusModel.findOne({ name: 'Beaker' }).lean();
-  expect(group?.group.openingVerifiedAt).toBeUndefined();
+  expect(group?.group.openingVerifiedAt).toBeDefined();
+  expect(group?.group.quantities).toMatchObject({ available: 12, pending: 0 });
 
   const chemical = await post('/api/inventory/import/commit', payload('CHEMICAL', 'chemicals.csv', [
     ['Name', 'Form', 'Package Label', 'Package Size', 'Supplier', 'Date In'],
@@ -78,8 +85,25 @@ test('apparatus import creates a pending group; chemical import keeps supplier a
   ]));
   expect(chemical.status).toBe(201);
   expect(chemical.body.data).toMatchObject({ created: 1, failed: [] });
+  expect(chemical.body.data.labels).toEqual([
+    { code: expect.stringMatching(/^CHM-/), name: 'Hydrochloric Acid' },
+  ]);
   const row = await ChemicalModel.findOne({ name: 'Hydrochloric Acid' }).lean();
   expect(row).toMatchObject({ supplier: 'Acme', dateIn: '2026-02-01', remainingMilli: 500_000 });
+});
+
+test('apparatus import accepts a Disposable condition as the catalog flag', async () => {
+  const category = await ApparatusCategoryModel.findOne({ active: true }).lean();
+  const res = await post('/api/inventory/import/commit', payload('APPARATUS', 'disposable.csv', [
+    ['Name', 'Category', 'Quantity', 'Condition'],
+    ['Pipette Tips', category!.name, '25', 'Disposable'],
+  ]));
+
+  expect(res.status).toBe(201);
+  expect(res.body.data).toMatchObject({ created: 1, failed: [] });
+  const catalog = await ApparatusModel.findOne({ name: 'Pipette Tips' }).lean();
+  expect(catalog?.disposable).toBe(true);
+  expect(catalog?.group.quantities).toMatchObject({ available: 25, pending: 0 });
 });
 
 test('template download returns an xlsx workbook', async () => {

@@ -50,6 +50,7 @@ export const createApparatusSchema = z.object({
     // the opening count; the single group barcode is minted immediately.
     initialQuantity: z.number().int().min(1).max(500).optional(),
     condition: z.enum(['GOOD', 'FAIR', 'DAMAGED', 'MISSING']).optional(),
+    disposable: z.boolean().optional(),
     // No trackingMethod: apparatus is always QUANTITY. The service ignores any
     // value that still arrives on the raw body.
   }).refine((b) => b.categoryId !== 'OTHER' || Boolean(b.otherCategory?.trim()), {
@@ -112,6 +113,7 @@ export const updateRegistryItemSchema = z.object({
     supplier: z.string().trim().max(200).optional(),
     dateIn: z.string().trim().max(100).optional(),
     unitLabel: z.string().trim().max(50).optional(),
+    disposable: z.boolean().optional(),
   }).superRefine((body, ctx) => {
     if (
       body.targetKind === 'APPARATUS' &&

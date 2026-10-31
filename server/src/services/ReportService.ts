@@ -648,7 +648,7 @@ export const ReportService = {
       const groupRow: UnitUsage = {
         unitId: group?.groupId ?? a.apparatusId,
         code: group?.code ?? a.code,
-        status: groupStatus(groupQuantities),
+        status: groupStatus(groupQuantities, a.disposable),
         condition: (groupQuantities.damaged ?? 0) > 0 ? 'DAMAGED' : 'GOOD',
         timesBorrowed: stat.timesBorrowedInPeriod,
         activeCount: stat.activeCount,
@@ -1122,7 +1122,7 @@ export const ReportService = {
           damagedQuantity: damaged,
           missingQuantity: missing,
           periodCounts: borrowedPeriods,
-          status: groupStatus(current),
+          status: groupStatus(current, catalog.disposable),
         };
       })
       .filter(

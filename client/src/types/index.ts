@@ -57,7 +57,7 @@ export type ItemKind = 'EQUIPMENT' | 'APPARATUS';
  * EMPTY is the normal state right after registering a name, before any items
  * have been added to it.
  */
-export type CatalogStatus = UnitStatus | 'EMPTY' | 'PENDING_VERIFICATION';
+export type CatalogStatus = UnitStatus | 'EMPTY' | 'PENDING_VERIFICATION' | 'DISPOSABLE';
 
 export type QuantityBucket =
   | 'pending'
@@ -139,6 +139,8 @@ export interface Apparatus {
   trackingMethod: TrackingType;
   name: string; description?: string;
   unitLabel?: string; supplier?: string; dateIn?: string;
+  /** Single-use stock: consumed, never borrowed or returned. */
+  disposable?: boolean;
   group: ApparatusGroup;
   createdAt: string;
 }
@@ -171,6 +173,8 @@ export interface InventoryItem {
   description?: string;
   serialNumber?: string;
   status: CatalogStatus;
+  /** Apparatus only: single-use stock that cannot be borrowed. */
+  disposable?: boolean;
   condition: Condition;
   active: boolean;
   archivedAt?: string;
@@ -255,6 +259,7 @@ export interface ScannedApparatus extends ScannedCommon {
   categoryId?: string;
   pendingQuantity?: number;
   openingVerified: boolean;
+  disposable?: boolean;
 }
 
 export interface BarcodeLookup {

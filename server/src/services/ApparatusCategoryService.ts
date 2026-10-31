@@ -226,7 +226,30 @@ export const ApparatusCategoryService = {
       for (const c of DEFAULT_CATEGORY_NAMES) {
         await ApparatusCategoryRepository.create({ categoryId: newId(), ...c, active: true });
       }
-      return { seeded: true, count: DEFAULT_CATEGORY_NAMES.length, backfilled: 0, retired: 0 };
+      return {
+        seeded: true,
+        count: DEFAULT_CATEGORY_NAMES.length,
+        added: DEFAULT_CATEGORY_NAMES.length,
+        backfilled: 0,
+        retired: 0,
+      };
+    }
+
+    // An old database may carry only the retired "Other" row. Add any default
+    // disciplines it never had, but never revive a default the staff retired.
+    const present = new Set(existing.map((c) => String(c.name).trim().toLowerCase()));
+    const added: ApparatusCategoryDoc[] = [];
+    for (const c of DEFAULT_CATEGORY_NAMES) {
+      if (present.has(c.name.toLowerCase())) continue;
+      const holder = await ApparatusCategoryRepository.findByPrefix(c.codePrefix);
+      const codePrefix = holder ? await allocatePrefix(c.name) : c.codePrefix;
+      added.push(await ApparatusCategoryRepository.create({
+        categoryId: newId(),
+        name: c.name,
+        codePrefix,
+        description: c.description,
+        active: true,
+      }));
     }
 
     // Give the seeded disciplines their documented prefixes first. Without this,
@@ -234,7 +257,7 @@ export const ApparatusCategoryService = {
     const defaultRank = new Map(
       DEFAULT_CATEGORY_NAMES.map((c, index) => [c.name.trim().toLowerCase(), index]),
     );
-    const ordered = [...existing].sort((a, b) => {
+    const ordered = [...existing, ...added].sort((a, b) => {
       const ra = defaultRank.get(String(a.name).trim().toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
       const rb = defaultRank.get(String(b.name).trim().toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
       return ra - rb;
@@ -264,7 +287,13 @@ export const ApparatusCategoryService = {
       retired = 1;
     }
 
-    return { seeded: false, count: existing.length, backfilled, retired };
+    return {
+      seeded: false,
+      count: existing.length + added.length,
+      added: added.length,
+      backfilled,
+      retired,
+    };
   },
 
   /**

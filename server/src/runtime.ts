@@ -46,6 +46,9 @@ export async function startServer(options: StartServerOptions = {}): Promise<Run
 
   const categories = await ApparatusCategoryService.ensureSeeded();
   if (categories.seeded) logger.info(`Seeded ${categories.count} apparatus categories`);
+  if (categories.added && !categories.seeded) {
+    logger.info(`Added ${categories.added} missing default apparatus categories`);
+  }
   if (categories.retired) logger.info('Retired the legacy "Other" apparatus category');
 
   configureSync({ ...syncConfigFromEnv(), ...options.sync });

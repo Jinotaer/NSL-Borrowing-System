@@ -174,7 +174,7 @@ export const ApparatusRepository = {
   /** Rename a catalog and optionally move it to another active category. */
   updateCatalog(
     apparatusId: string,
-    fields: { name: string; categoryId: string; category: string; unitLabel?: string; supplier?: string; dateIn?: string },
+    fields: { name: string; categoryId: string; category: string; unitLabel?: string; supplier?: string; dateIn?: string; disposable?: boolean },
     session?: ClientSession,
   ) {
     return ApparatusModel.findOneAndUpdate(

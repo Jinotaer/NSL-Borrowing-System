@@ -37,6 +37,7 @@ export const ApparatusController = {
       else if (status === 'MAINTENANCE') filter['group.quantities.maintenance'] = { $gt: 0 };
       else if (status === 'LOST') filter['group.quantities.missing'] = { $gt: 0 };
       else if (status === 'RETIRED') filter['group.quantities.retired'] = { $gt: 0 };
+      else if (status === 'DISPOSABLE') filter.disposable = true;
     }
 
     const q = String(req.query.search || '').trim();
@@ -66,6 +67,7 @@ export const ApparatusController = {
         description: req.body.description,
         initialQuantity: req.body.initialQuantity,
         condition: req.body.condition,
+        disposable: req.body.disposable,
       },
       req.user!.userId,
     );
@@ -172,6 +174,7 @@ export const InventoryItemsController = {
         supplier: req.body.supplier,
         dateIn: req.body.dateIn,
         unitLabel: req.body.unitLabel,
+        disposable: req.body.disposable,
       },
       req.user!.userId,
     );

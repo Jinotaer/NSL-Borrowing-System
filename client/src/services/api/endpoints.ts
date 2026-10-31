@@ -37,6 +37,7 @@ export type ApparatusCatalogInput = CatalogInput & {
   unitLabel?: string;
   initialQuantity: number;
   condition?: string;
+  disposable?: boolean;
 };
 
 // Adding stock to a catalog. `serials` is positional: index 0 belongs to the
@@ -60,6 +61,7 @@ export type UpdateRegistryItemInput = {
   supplier?: string;
   dateIn?: string;
   unitLabel?: string;
+  disposable?: boolean;
 };
 
 export type UpdateRegistryItemResult = {
@@ -158,18 +160,18 @@ export interface InventoryImportPreview {
 
 export interface InventoryImportResult {
   created: number;
-  pendingVerification: number;
+  labels: { code: string; name: string; serialNumber?: string }[];
   failed: { rowNumber: number; name: string; message: string }[];
 }
 
 export const inventoryImportApi = {
   preview: (body: InventoryImportFileInput) =>
     unwrap<InventoryImportPreview>(
-      apiClient.post('/inventory/import/preview', body, { timeout: 120_000 }),
+      apiClient.post('/inventory/import/preview', body, { timeout: 0 }),
     ),
   commit: (body: InventoryImportFileInput) =>
     unwrap<InventoryImportResult>(
-      apiClient.post('/inventory/import/commit', body, { timeout: 120_000 }),
+      apiClient.post('/inventory/import/commit', body, { timeout: 0 }),
     ),
   templateBlobUrl: async (kind: InventoryImportKind): Promise<string> => {
     const res = await apiClient.get('/inventory/import/template', {
