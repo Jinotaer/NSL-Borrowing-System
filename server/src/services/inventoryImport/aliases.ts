@@ -18,7 +18,6 @@ export const FIELD_LABELS: Record<Field, string> = {
   packageCount: 'Package Count',
   casNumber: 'CAS No.',
   expirationDate: 'Expiration Date',
-  location: 'Location',
   specification: 'Specification',
 };
 
@@ -68,14 +67,13 @@ export const ALIASES: Record<InventoryImportKind, Partial<Record<Field, string[]
     packageCount: ['packagecount', 'packages', 'numberofpackages', 'containers', 'bottles', 'count'],
     casNumber: ['cas', 'casnumber', 'casno', 'casregistrynumber'],
     expirationDate: ['expiration', 'expirationdate', 'expiry', 'expirydate', 'bestbefore', 'validuntil'],
-    location: ['location', 'storage', 'storagelocation', 'shelf', 'cabinet', 'room'],
     specification: ['specification', 'spec', 'grade', 'concentration', 'purity', 'formula'],
   },
 };
 
 export const FIELD_ORDER: Field[] = [
   'name', 'category', 'serialNumber', 'quantity', 'unitLabel', 'form', 'packageLabel',
-  'packageSize', 'sizeUnit', 'packageCount', 'casNumber', 'expirationDate', 'location',
+  'packageSize', 'sizeUnit', 'packageCount', 'casNumber', 'expirationDate',
   'specification', 'supplier', 'dateIn', 'condition', 'description',
 ];
 

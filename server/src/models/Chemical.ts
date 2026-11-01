@@ -23,7 +23,6 @@ export interface ChemicalDoc extends Document, SyncMetaFields {
   supplier?: string;
   dateIn?: string;
   expirationDate?: string;
-  location?: string;
   active: boolean;
   archivedAt?: Date;
   createdAt: Date;
@@ -45,7 +44,6 @@ const chemicalSchema = new Schema<ChemicalDoc>(
     supplier: { type: String, trim: true },
     dateIn: { type: String, trim: true },
     expirationDate: { type: String, trim: true },
-    location: { type: String, trim: true },
     active: { type: Boolean, default: true, index: true },
     archivedAt: Date,
   },

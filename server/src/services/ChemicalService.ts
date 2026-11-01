@@ -26,7 +26,6 @@ export interface ChemicalInput {
   supplier?: string;
   dateIn?: string;
   expirationDate?: string;
-  location?: string;
 }
 
 export interface ChemicalUpdateInput {
@@ -38,7 +37,6 @@ export interface ChemicalUpdateInput {
   supplier?: string;
   dateIn?: string;
   expirationDate?: string;
-  location?: string;
 }
 
 export interface ChemicalUsageInput {
@@ -80,7 +78,6 @@ export function chemicalView(doc: ChemicalDoc) {
       doc.packageSizeMilli > 0
         ? Math.round((doc.remainingMilli / doc.packageSizeMilli) * 1000) / 1000
         : 0,
-    location: doc.location,
     active: doc.active,
     archivedAt: doc.archivedAt,
     createdAt: doc.createdAt,
@@ -234,7 +231,7 @@ export const ChemicalService = {
     const search = params.search?.trim();
     if (search) {
       const rx = new RegExp(escapeRegex(search), 'i');
-      filter.$or = [{ name: rx }, { code: rx }, { specification: rx }, { location: rx }];
+      filter.$or = [{ name: rx }, { code: rx }, { specification: rx }];
     }
 
     return Promise.all([
@@ -281,7 +278,6 @@ export const ChemicalService = {
             supplier: input.supplier?.trim() || undefined,
             dateIn: input.dateIn?.trim() || undefined,
             expirationDate: input.expirationDate?.trim() || undefined,
-            location: input.location?.trim() || undefined,
             active: true,
           },
           session,
@@ -337,7 +333,6 @@ export const ChemicalService = {
     if (input.supplier !== undefined) patch.supplier = input.supplier.trim() || undefined;
     if (input.dateIn !== undefined) patch.dateIn = input.dateIn.trim() || undefined;
     if (input.expirationDate !== undefined) patch.expirationDate = input.expirationDate.trim() || undefined;
-    if (input.location !== undefined) patch.location = input.location.trim() || undefined;
 
     const updated = await ChemicalRepository.update(chemicalId, patch);
     if (!updated) throw new NotFoundError(ErrorCodes.CHEMICAL_NOT_FOUND, 'Chemical not found');

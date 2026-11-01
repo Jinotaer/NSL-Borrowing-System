@@ -194,7 +194,6 @@ export type ChemicalInput = {
   supplier?: string;
   dateIn?: string;
   expirationDate?: string;
-  location?: string;
 };
 
 export type ChemicalUsageInput = {

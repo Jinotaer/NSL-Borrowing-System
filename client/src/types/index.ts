@@ -294,7 +294,6 @@ export interface Chemical {
   supplier?: string;
   dateIn?: string;
   expirationDate?: string;
-  location?: string;
   active: boolean;
   archivedAt?: string;
   createdAt: string;

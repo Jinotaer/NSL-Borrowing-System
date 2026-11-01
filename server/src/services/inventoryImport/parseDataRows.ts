@@ -162,7 +162,6 @@ export function parseDataRows(
 
       values.casNumber = optionalText(raw('casNumber'), 'CAS No.', 100, errors);
       values.expirationDate = optionalText(raw('expirationDate'), 'Expiration Date', 100, errors);
-      values.location = optionalText(raw('location'), 'Location', 120, errors);
       values.specification = optionalText(raw('specification'), 'Specification', 200, errors);
     }
 

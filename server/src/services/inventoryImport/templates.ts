@@ -12,7 +12,7 @@ export const TEMPLATE_HEADERS: Record<InventoryImportKind, string[]> = {
   APPARATUS: ['Name', 'Category', 'Quantity', 'Unit Label', 'Supplier', 'Date In', 'Condition', 'Description'],
   CHEMICAL: [
     'Name', 'Form', 'Package Label', 'Package Size', 'Package Count', 'CAS No.',
-    'Supplier', 'Date In', 'Expiration Date', 'Location', 'Specification',
+    'Supplier', 'Date In', 'Expiration Date', 'Specification',
   ],
 };
 
@@ -21,7 +21,7 @@ export const TEMPLATE_EXAMPLES: Record<InventoryImportKind, string[]> = {
   APPARATUS: ['Beaker', 'Glassware', '12', 'pieces', 'Supplier name', '2026-01-15', 'GOOD', '250 mL'],
   CHEMICAL: [
     'Hydrochloric Acid', 'Liquid', 'Bottle', '500 mL', '2', '7647-01-0',
-    'Supplier name', '2026-01-15', '2028-01-15', 'Cabinet A', '37%',
+    'Supplier name', '2026-01-15', '2028-01-15', '37%',
   ],
 };
 
@@ -41,7 +41,7 @@ export async function template(kind: InventoryImportKind): Promise<Buffer> {
   const widths: Record<InventoryImportKind, number[]> = {
     EQUIPMENT: [30, 22, 22, 24, 14, 14, 36],
     APPARATUS: [30, 22, 12, 16, 24, 14, 14, 36],
-    CHEMICAL: [30, 14, 18, 16, 15, 18, 24, 14, 18, 20, 24],
+    CHEMICAL: [30, 14, 18, 16, 15, 18, 24, 14, 18, 24],
   };
   widths[kind].forEach((width, index) => {
     worksheet.getColumn(index + 1).width = width;

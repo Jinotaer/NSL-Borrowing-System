@@ -123,7 +123,6 @@ export async function commit(input: {
             supplier: values.supplier,
             dateIn: values.dateIn,
             expirationDate: values.expirationDate,
-            location: values.location,
           },
           actorId,
           workstation,

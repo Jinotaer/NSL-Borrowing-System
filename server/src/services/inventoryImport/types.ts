@@ -14,7 +14,7 @@ export type Field =
   | 'name' | 'category' | 'supplier' | 'dateIn' | 'description' | 'condition'
   | 'serialNumber' | 'quantity' | 'unitLabel'
   | 'form' | 'packageLabel' | 'packageSize' | 'sizeUnit' | 'packageCount'
-  | 'casNumber' | 'expirationDate' | 'location' | 'specification';
+  | 'casNumber' | 'expirationDate' | 'specification';
 
 export interface ParsedValues {
   name: string;
@@ -35,7 +35,6 @@ export interface ParsedValues {
   packageCount?: number;
   casNumber?: string;
   expirationDate?: string;
-  location?: string;
   specification?: string;
 }
 

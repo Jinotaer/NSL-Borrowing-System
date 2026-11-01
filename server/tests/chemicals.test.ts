@@ -106,7 +106,6 @@ describe('Chemical registry and stock math', () => {
       packageLabel: 'Bottle',
       packageSize: 0.5,
       packageCount: 2,
-      location: 'Cabinet B',
     });
 
     expect(chemical.code).toMatch(/^CHM-\d{4}$/);

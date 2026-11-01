@@ -20,7 +20,6 @@ const chemicalFields = {
   supplier: z.string().trim().max(200).optional(),
   dateIn: z.string().trim().max(100).optional(),
   expirationDate: z.string().trim().max(100).optional(),
-  location: z.string().trim().max(120).optional(),
 };
 
 export const createChemicalSchema = z.object({
@@ -42,7 +41,6 @@ export const updateChemicalSchema = z.object({
     supplier: chemicalFields.supplier,
     dateIn: chemicalFields.dateIn,
     expirationDate: chemicalFields.expirationDate,
-    location: chemicalFields.location,
   }),
 });
 
