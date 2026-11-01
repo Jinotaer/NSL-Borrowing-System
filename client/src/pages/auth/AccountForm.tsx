@@ -77,6 +77,7 @@ export function AccountForm({ mode }: { mode: AccountMode }) {
   const qc = useQueryClient();
   const registerAccount = useAuthStore((s) => s.register);
   const setupAccount = useAuthStore((s) => s.setup);
+  const clearSession = useAuthStore((s) => s.clearSession);
   const [serverError, setServerError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -120,6 +121,7 @@ export function AccountForm({ mode }: { mode: AccountMode }) {
         nav("/dashboard");
       } else {
         await registerAccount(payload);
+        clearSession();
         setApprovalNotice(true);
         window.setTimeout(() => nav("/login"), 1800);
       }
