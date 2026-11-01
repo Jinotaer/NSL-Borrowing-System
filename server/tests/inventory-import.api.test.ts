@@ -106,6 +106,39 @@ test('apparatus import accepts a Disposable condition as the catalog flag', asyn
   expect(catalog?.group.quantities).toMatchObject({ available: 25, pending: 0 });
 });
 
+test('commit skips apparatus duplicates in the file and records already in the registry', async () => {
+  const category = await ApparatusCategoryModel.findOne({ active: true }).lean();
+  const file = payload('APPARATUS', 'apparatus-dupes.csv', [
+    ['Name', 'Category', 'Quantity', 'Unit'],
+    ['Graduated Cylinder', category!.name, '4', 'pieces'],
+    ['graduated cylinder', category!.name, '6', 'pieces'],
+  ]);
+
+  const first = await post('/api/inventory/import/commit', file);
+  expect(first.body.data).toMatchObject({ created: 1 });
+  expect(first.body.data.failed[0].message).toMatch(/Duplicate of row 2 in this file/i);
+  expect(await ApparatusModel.countDocuments({ name: 'Graduated Cylinder' })).toBe(1);
+
+  const preview = await post('/api/inventory/import/preview', file);
+  expect(preview.body.data.readyCount).toBe(0);
+  expect(preview.body.data.rows[0].errors.join(' ')).toMatch(/Already registered as/i);
+});
+
+test('commit skips a chemical that is already in the registry', async () => {
+  const file = payload('CHEMICAL', 'chemical-dupes.csv', [
+    ['Name', 'Form', 'Package Label', 'Package Size'],
+    ['Methanol', 'Liquid', 'Bottle', '500 mL'],
+  ]);
+
+  const first = await post('/api/inventory/import/commit', file);
+  expect(first.body.data).toMatchObject({ created: 1, failed: [] });
+
+  const second = await post('/api/inventory/import/commit', file);
+  expect(second.body.data).toMatchObject({ created: 0 });
+  expect(second.body.data.failed[0].message).toMatch(/Already registered as CHM-/);
+  expect(await ChemicalModel.countDocuments({ name: 'Methanol' })).toBe(1);
+});
+
 test('template download returns an xlsx workbook', async () => {
   const r = await request(app)
     .get('/api/inventory/import/template?kind=EQUIPMENT')

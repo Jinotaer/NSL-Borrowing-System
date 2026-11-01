@@ -7,6 +7,7 @@ import type {
   RawRow,
 } from './types';
 import { isDisposableCondition, parseCondition, parseForm } from './aliases';
+import { apparatusKey, chemicalKey } from './duplicates';
 import {
   buildCategoryIndex,
   mapHeaders,
@@ -23,11 +24,13 @@ export function parseDataRows(
   map: ReturnType<typeof mapHeaders>,
   kind: InventoryImportKind,
   categories: ImportCategory[],
+  existing?: Map<string, string>,
 ): ParsedImportRow[] {
   const dataRows = rows.slice(headerIndex + 1).filter((row) => row.cells.some((cell) => cell !== ''));
 
   const categoryIndex = buildCategoryIndex(categories);
   const seenSerials = new Map<string, number>();
+  const seenKeys = new Map<string, number>();
 
   return dataRows.map((row) => {
     const errors: string[] = [];
@@ -163,6 +166,22 @@ export function parseDataRows(
       values.casNumber = optionalText(raw('casNumber'), 'CAS No.', 100, errors);
       values.expirationDate = optionalText(raw('expirationDate'), 'Expiration Date', 100, errors);
       values.specification = optionalText(raw('specification'), 'Specification', 200, errors);
+    }
+
+    if (kind === 'APPARATUS' || kind === 'CHEMICAL') {
+      const key = kind === 'APPARATUS'
+        ? apparatusKey(values.name, values.categoryId)
+        : chemicalKey(values.name, values.specification, values.form);
+      const previous = seenKeys.get(key);
+      if (previous !== undefined) {
+        errors.push(`Duplicate of row ${previous} in this file.`);
+      } else {
+        seenKeys.set(key, row.rowNumber);
+        const existingCode = existing?.get(key);
+        if (existingCode) {
+          errors.push(`Already registered as ${existingCode}. Use the existing record or receive stock instead.`);
+        }
+      }
     }
 
     return {

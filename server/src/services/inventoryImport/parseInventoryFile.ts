@@ -32,6 +32,7 @@ export async function parseInventoryFile(
   kind: InventoryImportKind,
   categories: ImportCategory[],
   requestedSheet?: string,
+  existing?: Map<string, string>,
 ): Promise<ParsedImport> {
   if (buffer.length === 0) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'The file is empty.', 400);
@@ -117,7 +118,7 @@ export async function parseInventoryFile(
     );
   }
 
-  const parsedRows = parseDataRows(rows, rows.indexOf(header.row), header.map, kind, categories);
+  const parsedRows = parseDataRows(rows, rows.indexOf(header.row), header.map, kind, categories, existing);
   const previewRows: ImportPreviewRow[] = parsedRows.map((row) => ({
     rowNumber: row.rowNumber,
     name: row.values.name,

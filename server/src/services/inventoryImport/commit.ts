@@ -8,6 +8,7 @@ import type {
   InventoryImportKind,
 } from './types';
 import { loadCategories, parseInventoryFile } from './parseInventoryFile';
+import { loadExistingKeys } from './duplicates';
 
 function errorMessage(error: unknown): string {
   if (error instanceof AppError) return error.message;
@@ -24,12 +25,14 @@ export async function preview(input: {
   sheetName?: string;
 }): Promise<ImportPreviewResult> {
   const buffer = Buffer.from(input.data, 'base64');
+  const [categories, existing] = await Promise.all([loadCategories(), loadExistingKeys(input.kind)]);
   const parsed = await parseInventoryFile(
     buffer,
     input.fileName,
     input.kind,
-    await loadCategories(),
+    categories,
     input.sheetName,
+    existing,
   );
   return parsed.preview;
 }
@@ -41,12 +44,14 @@ export async function commit(input: {
   sheetName?: string;
 }, actorId: string, workstation?: string): Promise<ImportCommitResult> {
   const buffer = Buffer.from(input.data, 'base64');
+  const [categories, existing] = await Promise.all([loadCategories(), loadExistingKeys(input.kind)]);
   const parsed = await parseInventoryFile(
     buffer,
     input.fileName,
     input.kind,
-    await loadCategories(),
+    categories,
     input.sheetName,
+    existing,
   );
 
   const failed: ImportCommitResult['failed'] = [];

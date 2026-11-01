@@ -200,6 +200,28 @@ describe('inventory import parser', () => {
     expect(parsed.rows[1].values.condition).toBe('GOOD');
   });
 
+  test('flags repeated apparatus and chemical rows inside the same file', async () => {
+    const apparatus = csv([
+      ['Name', 'Category', 'Quantity'],
+      ['Beaker', 'Glassware', '5'],
+      ['beaker', 'Glassware', '3'],
+    ]);
+    const parsedApparatus = await parseInventoryFile(apparatus, 'apparatus.csv', 'APPARATUS', CATEGORIES);
+
+    expect(parsedApparatus.preview.readyCount).toBe(1);
+    expect(parsedApparatus.rows[1].errors.join(' ')).toMatch(/Duplicate of row 2 in this file/i);
+
+    const chemical = csv([
+      ['Name', 'Form', 'Package Label', 'Package Size'],
+      ['Acetone', 'Liquid', 'Bottle', '500 mL'],
+      ['Acetone', 'Liquid', 'Bottle', '1 L'],
+    ]);
+    const parsedChemical = await parseInventoryFile(chemical, 'chemicals.csv', 'CHEMICAL', []);
+
+    expect(parsedChemical.preview.readyCount).toBe(1);
+    expect(parsedChemical.rows[1].errors.join(' ')).toMatch(/Duplicate of row 2 in this file/i);
+  });
+
   test('accepts large apparatus and chemical quantities', async () => {
     const apparatus = await parseInventoryFile(csv([
       ['Name', 'Category', 'Quantity'],
