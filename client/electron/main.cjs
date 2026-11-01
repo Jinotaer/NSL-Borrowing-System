@@ -152,23 +152,17 @@ async function startProductionServices() {
       });
     }
 
-    let cloud = { url: '', token: '', enabled: false };
+    let cloud = { url: '', token: '', atlasUri: '', enabled: false };
     try {
       cloud = getCloudSettings(userData);
     } catch (error) {
       startupWarning = error.message;
-      cloud = { url: '', token: '', enabled: false };
+      cloud = { url: '', token: '', atlasUri: '', enabled: false };
     }
 
     backend = await startBackend({
       mongoUri: localDb.uri,
-      sync: {
-        enabled: cloud.enabled,
-        url: cloud.url,
-        token: cloud.token,
-        intervalMs: 60_000,
-        batchSize: 500,
-      },
+      sync: syncOptions(cloud),
     });
     apiBase = backend.apiBase;
 
@@ -316,8 +310,15 @@ function registerIpc() {
     if (!payload || typeof payload !== 'object') throw new Error('Invalid sync configuration');
     const url = typeof payload.url === 'string' ? payload.url.trim() : undefined;
     const token = typeof payload.token === 'string' ? payload.token.trim() : undefined;
+    const atlasUri = typeof payload.atlasUri === 'string' ? payload.atlasUri.trim() : undefined;
     const enabled = typeof payload.enabled === 'boolean' ? payload.enabled : undefined;
 
+    if (atlasUri) {
+      if (!/^mongodb(\+srv)?:\/\//i.test(atlasUri)) {
+        throw new Error('Atlas connection string must start with mongodb:// or mongodb+srv://');
+      }
+      if (atlasUri.length > 4096) throw new Error('Atlas connection string is too long');
+    }
     if (url) {
       let parsed;
       try {
@@ -331,16 +332,10 @@ function registerIpc() {
     }
     if (token && token.length > 4096) throw new Error('Device token is too long');
 
-    const summary = saveCloudSettings(app.getPath('userData'), { url, token, enabled });
+    const summary = saveCloudSettings(app.getPath('userData'), { url, token, atlasUri, enabled });
     if (backend) {
       const settings = getCloudSettings(app.getPath('userData'));
-      backend.configure({
-        url: settings.url,
-        token: settings.token,
-        enabled: settings.enabled,
-        intervalMs: 60_000,
-        batchSize: 500,
-      });
+      backend.configure(syncOptions(settings));
     }
     return summary;
   });
@@ -348,7 +343,9 @@ function registerIpc() {
   ipcMain.handle('labtrack:sync-clear-token', async (event) => {
     if (!isTrustedSender(event)) throw new Error('Untrusted IPC sender');
     const summary = clearCloudToken(app.getPath('userData'));
-    if (backend) backend.configure({ url: summary.url, token: '', enabled: false });
+    if (backend) {
+      backend.configure({ url: '', token: '', atlasUri: '', enabled: false, intervalMs: 60_000, batchSize: 500 });
+    }
     return summary;
   });
 }
@@ -428,8 +425,20 @@ function safeCloudSummary() {
   try {
     return getCloudSummary(app.getPath('userData'));
   } catch (error) {
-    return { url: '', configured: false, enabled: false, error: error.message };
+    return { url: '', configured: false, enabled: false, atlas: false, error: error.message };
   }
+}
+
+function syncOptions(settings) {
+  return {
+    enabled: settings.enabled,
+    url: settings.url,
+    token: settings.token,
+    atlasUri: settings.atlasUri,
+    intervalMs: 60_000,
+    batchSize: 500,
+    backupEnabled: true,
+  };
 }
 
 function sanitizeFilename(value) {

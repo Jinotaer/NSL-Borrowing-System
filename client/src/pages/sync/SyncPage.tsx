@@ -20,15 +20,15 @@ import { TableSkeleton, ErrorBanner } from '../../components/ui/states';
 export function SyncPage() {
   const push = useUiStore((s) => s.push);
   const user = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
   const qc = useQueryClient();
   const isAdmin = user?.role === 'ADMIN';
   const bridge = typeof window !== 'undefined' ? window.labtrack : undefined;
 
-  const [url, setUrl] = useState('');
-  const [token, setToken] = useState('');
+  const [atlasUri, setAtlasUri] = useState('');
   const [enabled, setEnabled] = useState(true);
-  const [urlTouched, setUrlTouched] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmRestore, setConfirmRestore] = useState(false);
 
   const status = useQuery({
     queryKey: ['sync', 'status'],
@@ -44,12 +44,6 @@ export function SyncPage() {
     staleTime: 60_000,
     retry: 0,
   });
-
-  useEffect(() => {
-    if (urlTouched) return;
-    const configuredUrl = status.data?.cloudUrl || appInfo.data?.cloud.url || '';
-    if (configuredUrl) setUrl(configuredUrl);
-  }, [urlTouched, status.data?.cloudUrl, appInfo.data?.cloud.url]);
 
   useEffect(() => {
     if (appInfo.data?.cloud && typeof appInfo.data.cloud.enabled === 'boolean') {
@@ -74,32 +68,50 @@ export function SyncPage() {
     onError: (error) => push({ kind: 'error', title: toError(error).message }),
   });
 
+  const restore = useMutation({
+    mutationFn: syncApi.restore,
+    onSuccess: async (result) => {
+      const total = Object.values(result.restored).reduce((sum, count) => sum + count, 0);
+      setConfirmRestore(false);
+      qc.clear();
+      push({
+        kind: 'success',
+        title: 'Restored from Atlas',
+        body: `${total} document(s) recovered. Sign in with the account from the backup.`,
+      });
+      await logout();
+    },
+    onError: (error) => {
+      setConfirmRestore(false);
+      push({ kind: 'error', title: 'Restore failed', body: toError(error).message });
+    },
+  });
+
   const configure = useMutation({
     mutationFn: async () => {
-      if (!bridge) throw new Error('Cloud target can only be changed from the desktop app.');
-      return bridge.sync.configure({ url: url.trim(), token: token.trim(), enabled });
+      if (!bridge) throw new Error('Atlas settings can only be changed in the desktop app.');
+      return bridge.sync.configure({ atlasUri: atlasUri.trim(), enabled });
     },
     onSuccess: () => {
-      setToken('');
-      setUrlTouched(false);
+      setAtlasUri('');
       qc.invalidateQueries({ queryKey: ['sync'] });
       qc.invalidateQueries({ queryKey: ['app', 'info'] });
-      push({ kind: 'success', title: 'Cloud target saved.' });
+      push({ kind: 'success', title: 'Atlas connection saved.' });
     },
     onError: (error) => push({ kind: 'error', title: toError(error).message }),
   });
 
   const clearToken = useMutation({
     mutationFn: async () => {
-      if (!bridge) throw new Error('Cloud target can only be changed from the desktop app.');
+      if (!bridge) throw new Error('Atlas settings can only be changed in the desktop app.');
       return bridge.sync.clearToken();
     },
     onSuccess: () => {
-      setToken('');
+      setAtlasUri('');
       setConfirmClear(false);
       qc.invalidateQueries({ queryKey: ['sync'] });
       qc.invalidateQueries({ queryKey: ['app', 'info'] });
-      push({ kind: 'success', title: 'Device token cleared.' });
+      push({ kind: 'success', title: 'Atlas connection removed.' });
     },
     onError: (error) => push({ kind: 'error', title: toError(error).message }),
   });
@@ -118,13 +130,13 @@ export function SyncPage() {
   const queue = data.pendingByCollection.filter((entry) => entry.pending > 0);
   const connected = data.online && data.configured && data.enabled;
   const phaseLabel = phaseText(data.phase);
-  const canSave = Boolean(url.trim()) && (Boolean(token.trim()) || data.configured);
+  const canSave = Boolean(atlasUri.trim()) || data.configured;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Sync Center"
-        subtitle="Local work is always saved first. Cloud sync is a background copy, never a gate."
+        subtitle="Local work is always saved first. The Atlas backup runs in the background, never as a gate."
         action={
           isAdmin ? (
             <Button onClick={() => runSync.mutate()} disabled={runSync.isPending || data.syncing || !data.configured}>
@@ -141,7 +153,7 @@ export function SyncPage() {
         <div role="alert" className="flex gap-3 rounded-card border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
           <div>
-            <p className="font-semibold">The last cloud attempt did not finish.</p>
+            <p className="font-semibold">The last Atlas attempt did not finish.</p>
             <p className="mt-1">{data.lastError}</p>
             {data.lastErrorAt && <p className="mt-1 text-xs text-amber-800">Recorded {fullTime(data.lastErrorAt)}</p>}
           </div>
@@ -151,10 +163,10 @@ export function SyncPage() {
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Sync summary">
         <StatusCard
           icon={connected ? <Cloud className="h-5 w-5" /> : <CloudOff className="h-5 w-5" />}
-          label="Cloud connection"
-          value={!data.configured ? 'Not configured' : !data.enabled ? 'Paused' : connected ? 'Online' : 'Offline'}
+          label="Atlas backup"
+          value={!data.configured ? 'Not connected' : !data.enabled ? 'Paused' : connected ? 'Online' : 'Offline'}
           tone={connected ? 'good' : data.configured ? 'warn' : 'neutral'}
-          detail={data.cloudUrl || 'No cloud URL yet'}
+          detail={data.cloudUrl || 'No Atlas connection saved'}
         />
         <StatusCard
           icon={data.syncing ? <Loader2 className="h-5 w-5 animate-spin" /> : <Database className="h-5 w-5" />}
@@ -200,7 +212,7 @@ export function SyncPage() {
       <section className="card overflow-hidden" aria-label="Pending changes by collection">
         <div className="border-b border-slate-100 px-5 py-4">
           <h2 className="font-bold">Local outbox</h2>
-          <p className="text-sm text-slate-500">Each collection is pushed independently. Users and audit logs are one-way backups; password hashes never leave this device.</p>
+          <p className="text-sm text-slate-500">Each collection is pushed independently. Accounts, audit history, semesters, settings and code counters are included so a new computer can be rebuilt from Atlas.</p>
         </div>
         {queue.length === 0 ? (
           <div className="flex items-center gap-2 px-5 py-8 text-sm text-slate-600">
@@ -228,39 +240,30 @@ export function SyncPage() {
       </section>
 
       {isAdmin && bridge && (
-        <section className="card p-5" aria-label="Cloud target">
+        <section className="card p-5" aria-label="Atlas backup settings">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="font-bold">Cloud target</h2>
+              <h2 className="font-bold">Atlas backup</h2>
               <p className="text-sm text-slate-500">
-                The device token is encrypted by the operating system and never exposed to the page.
-                The URL is the cloud sync API, not an Atlas connection string.
+                Backs up this computer's data to your laboratory's MongoDB Atlas database.
+                Ask your LabTrack administrator for the connection string — it is stored encrypted on this computer and only entered once.
               </p>
             </div>
             <Badge variant={data.configured ? 'success' : 'outline'}>
-              {data.configured ? 'Device enrolled' : 'Not enrolled'}
+              {data.configured ? 'Connected' : 'Not connected'}
             </Badge>
           </div>
 
-          <div className="mt-4 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
-            <Field label="Cloud sync URL" hint="Example: https://sync.lab.example.edu (the API adds /api/sync).">
-              <TextInput
-                value={url}
-                onChange={(event) => {
-                  setUrlTouched(true);
-                  setUrl(event.target.value);
-                }}
-                placeholder="https://sync.example.edu"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </Field>
-            <Field label="Device token" hint={data.configured ? 'Leave blank to keep the saved token.' : 'Paste the token printed by the enrollment command.'}>
+          <div className="mt-4 grid gap-4">
+            <Field
+              label="Atlas connection string"
+              hint={data.configured ? 'Leave blank to keep the saved connection string.' : 'Starts with mongodb+srv:// — ask your administrator.'}
+            >
               <TextInput
                 type="password"
-                value={token}
-                onChange={(event) => setToken(event.target.value)}
-                placeholder={data.configured ? '•••••••• (saved)' : 'Paste device token'}
+                value={atlasUri}
+                onChange={(event) => setAtlasUri(event.target.value)}
+                placeholder={data.configured ? '•••••••• (saved)' : 'mongodb+srv://…'}
                 autoComplete="new-password"
                 spellCheck={false}
               />
@@ -275,20 +278,35 @@ export function SyncPage() {
                 onChange={(event) => setEnabled(event.target.checked)}
                 className="h-4 w-4 rounded border-slate-300 text-lab-700 focus:ring-lab-600"
               />
-              Enable automatic sync
+              Keep this computer backed up to Atlas automatically
             </label>
             <div className="ml-auto flex flex-wrap gap-2">
               {data.configured && (
                 <Button variant="secondary" onClick={() => setConfirmClear(true)} disabled={clearToken.isPending}>
-                  <Trash2 className="h-4 w-4" /> Clear token
+                  <Trash2 className="h-4 w-4" /> Remove connection
                 </Button>
               )}
               <Button onClick={() => configure.mutate()} disabled={configure.isPending || !canSave}>
                 {configure.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                {configure.isPending ? 'Saving…' : 'Save target'}
+                {configure.isPending ? 'Saving…' : 'Save connection'}
               </Button>
             </div>
           </div>
+
+          {data.configured && (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+              <div>
+                <p className="text-sm font-semibold text-ink">Restore from Atlas</p>
+                <p className="text-xs text-slate-500">
+                  Rebuild a damaged or new computer from the Atlas copy. This replaces everything local and signs you out.
+                </p>
+              </div>
+              <Button variant="secondary" onClick={() => setConfirmRestore(true)} disabled={restore.isPending || data.syncing}>
+                {restore.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Database className="h-4 w-4" />}
+                {restore.isPending ? 'Restoring…' : 'Restore from Atlas'}
+              </Button>
+            </div>
+          )}
 
           {appInfo.data?.warning && (
             <p role="alert" className="mt-3 rounded-card bg-amber-50 px-3 py-2 text-xs text-amber-900">
@@ -298,11 +316,23 @@ export function SyncPage() {
         </section>
       )}
 
+      {confirmRestore && (
+        <ConfirmDialog
+          title="Restore this computer from Atlas?"
+          body="Everything on this computer is replaced with the Atlas backup: accounts, audit history, inventory, semesters, settings and code counters. Use it on a damaged or newly installed PC. You will be signed out when it finishes."
+          confirmLabel="Restore and sign out"
+          danger
+          busy={restore.isPending}
+          onCancel={() => setConfirmRestore(false)}
+          onConfirm={() => restore.mutate()}
+        />
+      )}
+
       {confirmClear && (
         <ConfirmDialog
-          title="Clear the device token?"
-          body="Automatic sync stops until a new token is saved. Local data and the outbox are not deleted."
-          confirmLabel="Clear token"
+          title="Remove the Atlas connection?"
+          body="Automatic backup will stop on this computer until the connection string is saved again. Your local data is not deleted."
+          confirmLabel="Remove connection"
           danger
           busy={clearToken.isPending}
           onCancel={() => setConfirmClear(false)}

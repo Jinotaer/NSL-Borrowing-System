@@ -25,12 +25,13 @@ export interface LabTrackBridge {
     }>;
   };
   sync: {
-    configure: (payload: { url?: string; token?: string; enabled?: boolean }) => Promise<{
+    configure: (payload: { url?: string; token?: string; atlasUri?: string; enabled?: boolean }) => Promise<{
       url: string;
       configured: boolean;
       enabled: boolean;
+      atlas: boolean;
     }>;
-    clearToken: () => Promise<{ url: string; configured: boolean; enabled: boolean }>;
+    clearToken: () => Promise<{ url: string; configured: boolean; enabled: boolean; atlas: boolean }>;
   };
   app: {
     info: () => Promise<{
@@ -38,7 +39,7 @@ export interface LabTrackBridge {
       platform: string;
       packaged: boolean;
       dev: boolean;
-      cloud: { url: string; configured: boolean; enabled: boolean; error?: string };
+      cloud: { url: string; configured: boolean; enabled: boolean; atlas: boolean; error?: string };
       warning: string | null;
       backend: boolean;
     }>;

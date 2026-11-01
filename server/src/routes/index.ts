@@ -151,6 +151,7 @@ router.put('/settings/:key', requireRole('ADMIN'), SettingsController.update);
 router.get('/sync/status', requireRole('STAFF', 'ADMIN'), SyncController.status);
 router.post('/sync/now', requireRole('ADMIN'), SyncController.now);
 router.post('/sync/retry', requireRole('ADMIN'), SyncController.retry);
+router.post('/sync/restore', requireRole('ADMIN'), SyncController.restore);
 router.post('/sync/configure', requireRole('ADMIN'), SyncController.configure);
 
 // Health (authenticated lightness probe; unauthenticated /health at app level)

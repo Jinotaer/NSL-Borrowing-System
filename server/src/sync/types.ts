@@ -26,6 +26,8 @@ export interface SyncConfig {
   enabled: boolean;
   url: string;
   token: string;
+  /** When set, the desktop talks to Atlas directly and ignores url/token. */
+  atlasUri: string;
   intervalMs: number;
   batchSize: number;
   requestTimeoutMs: number;

@@ -229,10 +229,22 @@ export const SyncController = {
   retry: asyncHandler(async (_req: Request, res: Response) => {
     ok(res, await SyncService.retry(), 'Sync cycle finished');
   }),
+  restore: asyncHandler(async (req: Request, res: Response) => {
+    const result = await SyncService.restore();
+    await AuditService.record({
+      actorId: req.user!.userId,
+      action: 'SYNC_RESTORE',
+      entityType: 'sync',
+      entityId: 'global',
+      metadata: { restored: result.restored },
+    });
+    ok(res, result, 'Restored from Atlas');
+  }),
   configure: asyncHandler(async (req: Request, res: Response) => {
     const result = SyncService.configure({
       url: req.body?.url,
       token: req.body?.token,
+      atlasUri: req.body?.atlasUri,
       enabled: req.body?.enabled,
       intervalMs: req.body?.intervalMs,
     });

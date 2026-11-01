@@ -127,6 +127,44 @@ describe('one-way backup protocol', () => {
     expect(stored?.updatedAt).toBe(1_000);
   });
 
+  it('accepts semester, settings and counter backups without exposing them to pull', async () => {
+    expect(
+      (
+        await push('backup', backupToken, 'semesters', [
+          wireDoc('sem-1', 1_000, { semesterId: 'SY-1', term: '1ST', label: '1st Semester 2026-2027' }),
+        ])
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await push('backup', backupToken, 'systemsettings', [
+          wireDoc('setting-1', 1_000, { key: 'loanDays', value: 7 }),
+        ])
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await push('backup', backupToken, 'counters', [
+          wireDoc('counter-1', 1_000, { localId: 'borrow_transaction', seq: 41 }),
+        ])
+      ).status,
+    ).toBe(200);
+
+    const semester = await db.collection('semesters').findOne({ _id: 'sem-1' as never });
+    expect(semester).toMatchObject({ term: '1ST', label: '1st Semester 2026-2027' });
+    const setting = await db.collection('systemsettings').findOne({ _id: 'setting-1' as never });
+    expect(setting).toMatchObject({ key: 'loanDays', value: 7 });
+    const counter = await db.collection('counters').findOne({ _id: 'counter-1' as never });
+    expect(counter).toMatchObject({ localId: 'borrow_transaction', seq: 41 });
+
+    const pull = await request(app)
+      .post('/api/sync/pull')
+      .set('Authorization', `Bearer ${syncToken}`)
+      .send({ collection: 'semesters', cursor: null, limit: 10 });
+    expect(pull.status).toBe(400);
+    expect(pull.body.error.code).toBe('UNKNOWN_COLLECTION');
+  });
+
   it('has no pull endpoint', async () => {
     const response = await request(app)
       .post('/api/backup/pull')

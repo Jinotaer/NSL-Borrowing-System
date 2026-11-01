@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
+import { CounterModel } from '../models/Counter';
 
 // UUID v4 for internal/public identifiers that staff never read aloud
 // (equipmentId, apparatusId, unitId, operationId, ...). Mongo _id stays
@@ -166,13 +167,13 @@ async function nextSequence(
 ): Promise<string> {
   // Driver returns the document directly (v6+); older typings expose it under
   // `value`. Accept either so this keeps working across driver bumps.
-  const result = (await mongoose.connection
-    .collection('counters')
-    .findOneAndUpdate(
-      { _id: counterId } as never,
-      { $inc: { seq: 1 } },
-      { upsert: true, returnDocument: 'after', session } as never,
-    )) as unknown as { seq?: number; value?: { seq?: number } } | null;
+  // The Counter model (not the raw collection) stamps sync metadata so the
+  // sequence is included in the one-way cloud backup.
+  const result = (await CounterModel.findOneAndUpdate(
+    { _id: counterId },
+    { $inc: { seq: 1 } },
+    { upsert: true, returnDocument: 'after', session },
+  )) as unknown as { seq?: number; value?: { seq?: number } } | null;
 
   const seq = result?.seq ?? result?.value?.seq;
   if (typeof seq !== 'number' || seq > max) {

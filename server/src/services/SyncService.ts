@@ -2,6 +2,7 @@ import {
   configureSync,
   getSyncConfig,
   getSyncStatus,
+  restoreFromAtlas,
   startSyncScheduler,
   stopSyncScheduler,
   syncNow,
@@ -11,6 +12,7 @@ import type { SyncConfig } from '../sync/types';
 export interface ConfigureSyncInput {
   url?: string;
   token?: string;
+  atlasUri?: string;
   enabled?: boolean;
   intervalMs?: number;
 }
@@ -37,8 +39,26 @@ export const SyncService = {
     return syncNow('manual');
   },
 
+  restore() {
+    return restoreFromAtlas();
+  },
+
   configure(input: ConfigureSyncInput) {
     const next: Partial<SyncConfig> = {};
+    if (input.atlasUri !== undefined) {
+      const atlasUri = input.atlasUri.trim();
+      if (atlasUri) {
+        if (!/^mongodb(\+srv)?:\/\//i.test(atlasUri)) {
+          throw new Error('Atlas connection string must start with mongodb:// or mongodb+srv://');
+        }
+        next.atlasUri = atlasUri;
+        // One transport at a time: a saved gateway URL must not shadow Atlas.
+        next.url = '';
+        next.token = '';
+      } else {
+        next.atlasUri = '';
+      }
+    }
     if (input.url !== undefined) {
       const url = input.url.trim();
       if (url) {
@@ -52,6 +72,8 @@ export const SyncService = {
           throw new Error('Cloud sync URL must use http or https');
         }
         next.url = url.replace(/\/+$/, '');
+        // One transport at a time: switching back to the gateway forgets Atlas.
+        next.atlasUri = '';
       } else {
         next.url = '';
       }
@@ -62,7 +84,7 @@ export const SyncService = {
     configureSync(next);
     const config = getSyncConfig();
     return {
-      configured: Boolean(config.url && config.token),
+      configured: Boolean(config.atlasUri || (config.url && config.token)),
       enabled: config.enabled,
       intervalMs: config.intervalMs,
     };

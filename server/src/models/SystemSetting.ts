@@ -1,4 +1,5 @@
 import { Schema, model, Document } from 'mongoose';
+import { syncMetadataPlugin } from '../sync/metadata';
 
 export interface SystemSettingDoc extends Document {
   key: string;
@@ -15,5 +16,7 @@ const schema = new Schema<SystemSettingDoc>(
   },
   { timestamps: { createdAt: false, updatedAt: true } },
 );
+
+schema.plugin(syncMetadataPlugin);
 
 export const SystemSettingModel = model<SystemSettingDoc>('SystemSetting', schema);

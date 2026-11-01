@@ -1,9 +1,10 @@
 import { Document, Schema, model } from 'mongoose';
 import { SemesterTerm } from '../types/domain';
+import { syncMetadataPlugin } from '../sync/metadata';
 
-// Semesters are local-only operational records. They are deliberately excluded
-// from the sync whitelist: each desktop defines its own academic calendar, and
-// the cloud copy must not rewrite a device's semester while a borrow is open.
+// Semesters are backed up to Atlas one-way, never pulled back: each desktop
+// defines its own academic calendar, and the cloud copy must not rewrite a
+// device's semester while a borrow is open.
 export interface SemesterDoc extends Document {
   semesterId: string;
   term: SemesterTerm;
@@ -35,5 +36,6 @@ const schema = new Schema<SemesterDoc>(
 // the date-window scan cheap.
 schema.index({ startDate: 1, endDate: 1 });
 schema.index({ academicYear: 1, term: 1 });
+schema.plugin(syncMetadataPlugin);
 
 export const SemesterModel = model<SemesterDoc>('Semester', schema);

@@ -1,7 +1,14 @@
 # LabTrack Cloud Sync
 
-Authenticated push/pull gateway between each LabTrack desktop and the central
-MongoDB Atlas database. The desktop never receives the Atlas connection string.
+Optional authenticated push/pull gateway between each LabTrack desktop and the
+central MongoDB Atlas database. In gateway mode the desktop never receives the
+Atlas connection string.
+
+> **Direct Atlas mode is the default now.** When `ATLAS_MONGODB_URI` is set (or
+> the operator pastes the connection string in Sync Center), the desktop talks
+> to Atlas directly, backs up every collection, and can restore a damaged PC
+> from that copy. This gateway remains for deployments that want device tokens
+> and an HTTPS choke point in front of Atlas.
 
 ## Data flow
 
@@ -56,13 +63,14 @@ npm run enroll -- --device-id LAB-DESKTOP-01 --name "Front desk"
 ```
 
 Add `--backup` to also grant the one-way backup scope. That device can push
-`users` and `auditlogs` to `/api/backup`, but never pull them back. Password
-hashes are stripped server-side.
+`users`, `auditlogs`, `semesters`, `systemsettings` and `counters` to
+`/api/backup`, but never pull them back. Password hashes are stripped
+server-side.
 
 The command prints the device token once. Put it in:
 
-- **Packaged desktop:** Sync Center → Cloud target. The token is encrypted with
-  Electron `safeStorage` and never exposed to the renderer.
+- **Packaged desktop:** Sync Center → Cloud connection. The token is encrypted
+  with Electron `safeStorage` and never exposed to the renderer.
 - **Development server:** `server/.env`:
 
 ```dotenv
@@ -89,11 +97,17 @@ npm run enroll -- --revoke --device-id LAB-DESKTOP-01
 
 ## Collections
 
-Replicated: `equipment`, `apparatus`, `apparatuscategories`, `borrowbatches`,
-`borrowingtransactions`, `returnrecords`, `inventorymovements`,
-`conditionlogs`.
+Replicated (push + pull): `equipment`, `apparatus`, `apparatuscategories`,
+`borrowbatches`, `borrowingtransactions`, `returnrecords`,
+`inventorymovements`, `conditionlogs`, `chemicals`, `chemicaltransactions`.
+
+One-way backup (push only): `users`, `auditlogs`, `semesters`,
+`systemsettings`, `counters`. These are kept in Atlas for disaster recovery but
+are never pulled back to a desktop by this gateway, so a cloud copy cannot mint
+an account, rewrite history, or overwrite a local calendar and settings. In
+direct Atlas mode the desktop pushes the same collections (with password hashes
+so accounts stay usable) and Sync Center offers an explicit **Restore from
+Atlas** action for a damaged or new PC.
 
 Cloud bookkeeping: `sync_devices`, `syncstate`, `synccursors`,
 `syncconflicts`.
-
-Users, audit logs, and settings stay local in this version.

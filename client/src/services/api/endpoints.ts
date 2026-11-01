@@ -433,7 +433,9 @@ export const syncApi = {
   status: () => unwrap<SyncStatus>(apiClient.get('/sync/status')),
   now: () => unwrap<SyncStatus>(apiClient.post('/sync/now')),
   retry: () => unwrap<SyncStatus>(apiClient.post('/sync/retry')),
-  configure: (body: { url?: string; token?: string; enabled?: boolean }) =>
+  restore: () =>
+    unwrap<{ restored: Record<string, number> }>(apiClient.post('/sync/restore')),
+  configure: (body: { url?: string; token?: string; atlasUri?: string; enabled?: boolean }) =>
     unwrap<{ configured: boolean; enabled: boolean; intervalMs: number }>(
       apiClient.post('/sync/configure', body),
     ),
