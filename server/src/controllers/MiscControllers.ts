@@ -22,6 +22,9 @@ export const UserController = {
   setActive: asyncHandler(async (req: Request, res: Response) => {
     ok(res, await UserService.setActive(req.params.id, req.body.active, req.user!.userId));
   }),
+  approve: asyncHandler(async (req: Request, res: Response) => {
+    ok(res, await UserService.approve(req.params.id, req.user!.userId), 'Account approved');
+  }),
   update: asyncHandler(async (req: Request, res: Response) => {
     ok(res, await UserService.updateStaff(req.params.id, req.body, req.user!.userId), 'User updated');
   }),

@@ -106,7 +106,8 @@ async function ensurePrefix(category: ApparatusCategoryDoc) {
 // the validation both come from this collection, so the only way a bad category
 // can reach the database is by skipping the API entirely.
 export const ApparatusCategoryService = {
-  list(includeInactive = false) {
+  async list(includeInactive = false) {
+    await this.ensureSeeded();
     return ApparatusCategoryRepository.list(includeInactive ? {} : { active: true });
   },
 

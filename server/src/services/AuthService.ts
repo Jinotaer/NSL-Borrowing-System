@@ -93,6 +93,17 @@ export const AuthService = {
       });
       throw new AppError(ErrorCodes.AUTH_INVALID_CREDENTIALS, 'Invalid email or password', 401);
     }
+    if (user.approvalPending) {
+      await AuditService.record({
+        actorId: user.publicId, action: 'AUTH_LOGIN_BLOCKED', entityType: 'user',
+        entityId: user.publicId, metadata: { reason: 'pending_approval' }, workstation,
+      });
+      throw new AppError(
+        ErrorCodes.AUTH_ACCOUNT_PENDING,
+        'Your account is waiting for administrator approval.',
+        403,
+      );
+    }
     if (!user.active) {
       await AuditService.record({
         actorId: user.publicId, action: 'AUTH_LOGIN_BLOCKED', entityType: 'user',
@@ -145,17 +156,17 @@ export const AuthService = {
       passwordHash: await hashPassword(input.password),
       role: 'STAFF', // Self-registration can never mint an admin.
       position: input.position,
-      active: true,
+      active: false,
+      approvalPending: true,
     } as any);
 
-    const token = signToken({ userId: user.publicId, idNumber: user.idNumber, role: user.role });
     await AuditService.record({
       actorId: user.publicId, action: 'AUTH_REGISTER', entityType: 'user',
       entityId: user.publicId, newValues: { idNumber: user.idNumber, email: user.email, role: user.role },
     });
     return {
-      token,
       user: { id: user.publicId, fullName: user.fullName, idNumber: user.idNumber, email: user.email, role: user.role, position: user.position },
+      pendingApproval: true,
     };
   },
 

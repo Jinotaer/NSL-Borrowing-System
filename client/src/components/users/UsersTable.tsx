@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Ban, Check, MoreVertical, Pencil, KeyRound, ChevronDown, ChevronUp } from 'lucide-react';
+import { Ban, Check, MoreVertical, Pencil, KeyRound, ChevronDown, ChevronUp, UserCheck } from 'lucide-react';
 import type { SortField, SortOrder } from './types';
 
 interface UsersTableProps {
@@ -10,11 +10,12 @@ interface UsersTableProps {
   onSort: (field: SortField) => void;
   currentUserId?: string;
   onToggle: (id: string, active: boolean) => void;
+  onApprove: (user: any) => void;
   onEdit: (user: any) => void;
   onResetPassword: (user: any) => void;
 }
 
-export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, onToggle, onEdit, onResetPassword }: UsersTableProps) {
+export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, onToggle, onApprove, onEdit, onResetPassword }: UsersTableProps) {
   // Open menu anchor: rendered through a portal on document.body (position:
   // fixed) so it floats outside the table's scroll container instead of being
   // clipped by it. Closes on scroll, resize, Escape, or outside click.
@@ -199,7 +200,12 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
 
                 {/* Status with dot + color */}
                 <td className="py-4.5 px-4 whitespace-nowrap">
-                  {u.active ? (
+                  {u.approvalPending ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3.5 py-1.5 text-[11px] font-semibold text-amber-800 border border-amber-200/60">
+                      <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
+                      <span>Pending approval</span>
+                    </span>
+                  ) : u.active ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3.5 py-1.5 text-[11px] font-semibold text-emerald-700 border border-emerald-200/60">
                       <span
                         className="h-2 w-2 rounded-full bg-emerald-500"
@@ -279,6 +285,19 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
               <Pencil className="h-4 w-4 text-slate-400" />
               <span>Edit details</span>
             </button>
+            {menuRow.approvalPending && (
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  onApprove(menuRow);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-amber-700 hover:bg-amber-50 transition-colors text-left"
+              >
+                <UserCheck className="h-4 w-4 text-amber-600" />
+                <span>Approve account</span>
+              </button>
+            )}
             {menuRow.id !== currentUserId && (
               <button
                 type="button"
@@ -292,7 +311,7 @@ export function UsersTable({ rows, sortField, sortOrder, onSort, currentUserId, 
                 <span>Reset password</span>
               </button>
             )}
-            {menuRow.id !== currentUserId ? (
+            {menuRow.id !== currentUserId && !menuRow.approvalPending ? (
               <button
                 type="button"
                 onClick={() => {

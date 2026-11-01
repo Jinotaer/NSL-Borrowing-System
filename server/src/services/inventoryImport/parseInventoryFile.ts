@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import { AppError } from '../../errors/AppError';
 import { ErrorCodes } from '../../errors/codes';
 import { ApparatusCategoryRepository } from '../../repositories/ApparatusCategoryRepository';
+import { ApparatusCategoryService } from '../ApparatusCategoryService';
 import type {
   ImportCategory,
   ImportPreviewResult,
@@ -143,6 +144,7 @@ export async function parseInventoryFile(
 }
 
 export async function loadCategories(): Promise<ImportCategory[]> {
+  await ApparatusCategoryService.ensureSeeded();
   const categories = await ApparatusCategoryRepository.list({ active: true });
   return categories.map((category) => ({
     categoryId: category.categoryId,

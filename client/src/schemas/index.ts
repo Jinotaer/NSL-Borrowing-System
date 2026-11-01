@@ -189,8 +189,12 @@ export const staffSchema = z.object({
   idNumber: z.string().min(2).max(32).regex(/^[a-z0-9-]+$/i, 'Letters, numbers, and dashes only'),
   email: z.string().email('Enter a valid email address'),
   password: z.string().min(8, 'Minimum 8 characters'),
+  confirmPassword: z.string().min(8, 'Confirm your password'),
   role: z.enum(['ADMIN', 'STAFF']),
   position: z.string().optional(),
+}).refine((v) => v.password === v.confirmPassword, {
+  message: 'Passwords do not match',
+  path: ['confirmPassword'],
 });
 
 // Mirrors server updateUserSchema body. The ID number is the login identity and can be changed by an admin.

@@ -39,6 +39,40 @@ afterAll(async () => { await mongoose.disconnect(); });
 const auth = (r: request.Test) => r.set('Authorization', `Bearer ${adminToken}`);
 
 describe('admin user edit', () => {
+  test('public staff registration waits for admin approval', async () => {
+    const registered = await request(app).post('/api/auth/register').send({
+      fullName: 'Pending Staff',
+      idNumber: 'PENDING1',
+      email: 'pending1@labtrack.local',
+      password: 'password123',
+    });
+    expect(registered.status).toBe(201);
+    expect(registered.body.data.pendingApproval).toBe(true);
+    expect(registered.body.data.token).toBeUndefined();
+
+    const blocked = await request(app).post('/api/auth/login').send({
+      email: 'pending1@labtrack.local',
+      password: 'password123',
+    });
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error.code).toBe('AUTH_ACCOUNT_PENDING');
+
+    const pending = await UserModel.findOne({ idNumber: 'PENDING1' }).lean();
+    const approved = await auth(request(app).patch(`/api/users/${pending!.publicId}/approve`));
+    expect(approved.status).toBe(200);
+    expect(approved.body.data).toMatchObject({
+      role: 'STAFF',
+      active: true,
+      approvalPending: false,
+    });
+
+    const login = await request(app).post('/api/auth/login').send({
+      email: 'pending1@labtrack.local',
+      password: 'password123',
+    });
+    expect(login.status).toBe(200);
+  });
+
   test('update name and email → 200 with updated user', async () => {
     const r = await auth(request(app).put(`/api/users/${staffPublicId}`))
       .send({ fullName: 'Edited Staff', email: 'edited.staff@labtrack.local' });

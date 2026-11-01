@@ -81,6 +81,12 @@ export const SyncService = {
     if (input.token !== undefined) next.token = input.token.trim();
     if (input.enabled !== undefined) next.enabled = input.enabled;
     if (input.intervalMs !== undefined) next.intervalMs = input.intervalMs;
+    // Direct Atlas wins over any stale gateway URL or device token, including
+    // values the desktop still has on disk from before the switch.
+    if (next.atlasUri) {
+      next.url = '';
+      next.token = '';
+    }
     configureSync(next);
     const config = getSyncConfig();
     return {

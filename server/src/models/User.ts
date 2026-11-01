@@ -12,6 +12,7 @@ export interface UserDoc extends Document {
   /** Plantilla position; optional so accounts created before this field stay valid. */
   position?: UserPosition;
   active: boolean;
+  approvalPending: boolean;
   lastLoginAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -29,6 +30,7 @@ const userSchema = new Schema<UserDoc>(
     role: { type: String, enum: ['ADMIN', 'STAFF'], required: true },
     position: { type: String, enum: [...USER_POSITIONS] },
     active: { type: Boolean, default: true, index: true },
+    approvalPending: { type: Boolean, default: false, index: true },
     lastLoginAt: Date,
   },
   { timestamps: true },

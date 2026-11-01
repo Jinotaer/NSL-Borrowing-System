@@ -101,18 +101,29 @@ describe('auth', () => {
     expect(r.status).toBe(403);
   });
 
-  test('public registration creates an active STAFF account and ignores a supplied role', async () => {
+  test('public registration creates a pending STAFF account and ignores a supplied role', async () => {
     const r = await request(app).post('/api/auth/register').send({
       fullName: 'Self Registered', idNumber: 'SELF1', email: 'self1@labtrack.local',
       password: 'password123', role: 'ADMIN', position: 'Administrative Aide IV',
     });
     expect(r.status).toBe(201);
-    expect(r.body.data.token).toBeDefined();
+    expect(r.body.data.token).toBeUndefined();
+    expect(r.body.data.pendingApproval).toBe(true);
     expect(r.body.data.user).toMatchObject({ idNumber: 'SELF1', role: 'STAFF', position: 'Administrative Aide IV' });
     const user = await UserModel.findOne({ idNumber: 'SELF1' });
     expect(user?.role).toBe('STAFF');
     expect(user?.position).toBe('Administrative Aide IV');
-    expect(user?.active).toBe(true);
+    expect(user?.active).toBe(false);
+    expect(user?.approvalPending).toBe(true);
+    const blocked = await loginAs('self1@labtrack.local');
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error.code).toBe('AUTH_ACCOUNT_PENDING');
+    const admin = await loginAs('admin');
+    const approved = await request(app).patch(`/api/users/${user!.publicId}/approve`)
+      .set('Authorization', `Bearer ${admin.body.data.token}`);
+    expect(approved.status).toBe(200);
+    expect(approved.body.data.active).toBe(true);
+    expect(approved.body.data.approvalPending).toBe(false);
   });
 
   test('public registration rejects a duplicate email', async () => {

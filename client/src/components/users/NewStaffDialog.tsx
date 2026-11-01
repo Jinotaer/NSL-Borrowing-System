@@ -75,15 +75,6 @@ export function NewStaffDialog({ onClose, onDone }: { onClose: () => void; onDon
                 />
               </Field>
 
-              <Field label="Password" error={errors.password?.message}>
-                <TextInput
-                  type="password"
-                  {...register('password')}
-                  placeholder="Password (min 8 chars)"
-                  autoComplete="new-password"
-                />
-              </Field>
-
               <Field label="Role">
                 <Select {...register('role')}>
                   <option value="STAFF">Laboratory Staff</option>
@@ -98,6 +89,24 @@ export function NewStaffDialog({ onClose, onDone }: { onClose: () => void; onDon
                     <option key={p} value={p}>{p}</option>
                   ))}
                 </Select>
+              </Field>
+
+              <Field label="Password" error={errors.password?.message}>
+                <TextInput
+                  type="password"
+                  {...register('password')}
+                  placeholder="Password (min 8 chars)"
+                  autoComplete="new-password"
+                />
+              </Field>
+
+              <Field label="Confirm password" error={errors.confirmPassword?.message}>
+                <TextInput
+                  type="password"
+                  {...register('confirmPassword')}
+                  placeholder="Repeat password"
+                  autoComplete="new-password"
+                />
               </Field>
             </div>
           </DialogBody>

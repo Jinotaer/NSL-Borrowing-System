@@ -143,6 +143,7 @@ router.put('/users/:id', requireRole('ADMIN'), validate(updateUserSchema), UserC
 // The route lives on /users (not /auth) so it is protected by requireRole.
 router.post('/users/:id/reset-password', requireRole('ADMIN'), validate(resetUserPasswordSchema), UserController.resetPassword);
 router.patch('/users/:id/active', requireRole('ADMIN'), UserController.setActive);
+router.patch('/users/:id/approve', requireRole('ADMIN'), UserController.approve);
 router.get('/audit', requireRole('ADMIN'), AuditController.list);
 router.get('/settings', requireRole('ADMIN'), SettingsController.get);
 router.put('/settings/:key', requireRole('ADMIN'), SettingsController.update);

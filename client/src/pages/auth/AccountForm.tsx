@@ -16,6 +16,7 @@ import {
   ArrowRight,
   ShieldCheck,
   X,
+  CheckCircle2,
 } from "lucide-react";
 import logo from "../../assets/logo.png";
 import { registerSchema, type RegisterInput } from "../../schemas";
@@ -79,6 +80,7 @@ export function AccountForm({ mode }: { mode: AccountMode }) {
   const [serverError, setServerError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [approvalNotice, setApprovalNotice] = useState(false);
 
   useEffect(() => {
     if (!serverError) return;
@@ -115,10 +117,12 @@ export function AccountForm({ mode }: { mode: AccountMode }) {
       if (isSetup) {
         await setupAccount(payload);
         qc.setQueryData(qk.setupStatus, { needsSetup: false });
+        nav("/dashboard");
       } else {
         await registerAccount(payload);
+        setApprovalNotice(true);
+        window.setTimeout(() => nav("/login"), 1800);
       }
-      nav("/dashboard");
     } catch (e) {
       const n = toError(e);
       // The database changed underneath us (another admin completed setup, or
@@ -422,6 +426,31 @@ export function AccountForm({ mode }: { mode: AccountMode }) {
             onClick={() => setServerError("")}
             className="rounded-lg p-1 text-rose-400 hover:bg-rose-100 hover:text-rose-700 transition-colors -mr-1 -mt-1"
             aria-label="Dismiss error"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+      {approvalNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 right-6 z-50 flex max-w-sm items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/95 p-4 text-xs text-emerald-900 shadow-xl backdrop-blur-sm transition-all duration-200 animate-in fade-in slide-in-from-bottom-5"
+        >
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+          <div className="flex-1 space-y-0.5 pr-2">
+            <p className="text-sm font-semibold text-emerald-900">
+              Account submitted
+            </p>
+            <p className="leading-relaxed text-emerald-700">
+              An administrator must approve your account before you can sign in.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setApprovalNotice(false)}
+            className="-mr-1 -mt-1 rounded-lg p-1 text-emerald-500 transition-colors hover:bg-emerald-100 hover:text-emerald-700"
+            aria-label="Dismiss account submitted notice"
           >
             <X className="h-4 w-4" />
           </button>

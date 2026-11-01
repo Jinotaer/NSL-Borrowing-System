@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { createHash } from 'crypto';
 import { newId } from '../utils/ids';
 import { logger } from '../utils/logger';
 import { AtlasSyncClient } from './atlasClient';
@@ -84,7 +85,7 @@ export async function getSyncStatus(): Promise<SyncStatus> {
   const pendingByCollection = await countPending();
   const pending = pendingByCollection.reduce((sum, entry) => sum + entry.pending, 0);
   return {
-    configured: Boolean(config.atlasUri || (config.url && config.token)),
+    configured: isTransportConfigured(),
     enabled: config.enabled,
     online: state.online,
     syncing: state.syncing,
@@ -237,12 +238,19 @@ const ATLAS_BACKFILL_FLAG = 'atlas-backfill';
 async function backfillAtlasOnce(): Promise<void> {
   const db = requireDb();
   const flags = db.collection('syncflags');
-  if (await flags.findOne({ _id: ATLAS_BACKFILL_FLAG as never })) return;
+  // Keyed by target: pointing at a new database must seed it with the full
+  // local copy, not just the rows edited since the last target.
+  const target = createHash('sha256').update(config.atlasUri).digest('hex').slice(0, 16);
+  const flag = `${ATLAS_BACKFILL_FLAG}:${target}`;
+  if (await flags.findOne({ _id: flag as never })) return;
   for (const entry of ALL_COLLECTIONS) {
     await db.collection(entry.name).updateMany({}, { $set: { dirty: true } });
   }
+  // Cursors belong to the previous target; a full pull is the only safe way to
+  // merge data that already exists in the new database.
+  await db.collection('synccursors').deleteMany({});
   await flags.updateOne(
-    { _id: ATLAS_BACKFILL_FLAG as never },
+    { _id: flag as never },
     { $set: { at: new Date() } },
     { upsert: true },
   );

@@ -29,9 +29,7 @@ export const useAuthStore = create<AuthState>()(
         set({ token, user });
       },
       register: async (input) => {
-        const { token, user } = await authApi.register(input);
-        localStorage.setItem(TOKEN_STORAGE_KEY, token);
-        set({ token, user });
+        await authApi.register(input);
       },
       setup: async (input) => {
         const { token, user } = await authApi.setup(input);

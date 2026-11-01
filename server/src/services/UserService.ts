@@ -120,8 +120,32 @@ export const UserService = {
     await AuditService.record({ actorId, action: active ? 'USER_ENABLE' : 'USER_DISABLE', entityType: 'user', entityId: publicId });
     return sanitize(user);
   },
+  async approve(publicId: string, actorId: string) {
+    const target = await UserRepository.findByPublicId(publicId);
+    if (!target) throw new NotFoundError(ErrorCodes.NOT_FOUND, 'User not found');
+    if (target.role !== 'STAFF') {
+      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Only staff accounts can be approved', 400);
+    }
+    if (!target.approvalPending) {
+      throw new AppError(ErrorCodes.CONFLICT, 'This account is not awaiting approval', 409);
+    }
+    const user = await UserRepository.updateByPublicId(publicId, {
+      active: true,
+      approvalPending: false,
+    } as any);
+    if (!user) throw new NotFoundError(ErrorCodes.NOT_FOUND, 'User not found');
+    const { AuditService } = await import('./AuditService');
+    await AuditService.record({
+      actorId,
+      action: 'USER_APPROVE',
+      entityType: 'user',
+      entityId: publicId,
+      newValues: { active: true, approvalPending: false, role: user.role },
+    });
+    return sanitize(user);
+  },
 };
 
 function sanitize(u: any) {
-  return { id: u.publicId, fullName: u.fullName, idNumber: u.idNumber, email: u.email, role: u.role, position: u.position, active: u.active, lastLoginAt: u.lastLoginAt, createdAt: u.createdAt };
+  return { id: u.publicId, fullName: u.fullName, idNumber: u.idNumber, email: u.email, role: u.role, position: u.position, active: u.active, approvalPending: Boolean(u.approvalPending), lastLoginAt: u.lastLoginAt, createdAt: u.createdAt };
 }

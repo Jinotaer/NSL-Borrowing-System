@@ -253,7 +253,7 @@ export const authApi = {
   login: (email: string, password: string) =>
     unwrap<{ token: string; user: AuthUser }>(apiClient.post('/auth/login', { email, password })),
   register: (body: { fullName: string; idNumber: string; email: string; password: string }) =>
-    unwrap<{ token: string; user: AuthUser }>(apiClient.post('/auth/register', body)),
+    unwrap<{ user: AuthUser; pendingApproval: boolean }>(apiClient.post('/auth/register', body)),
   me: () => unwrap<{ user: AuthUser }>(apiClient.get('/auth/me')),
   changePassword: (body: { currentPassword: string; newPassword: string }) =>
     unwrap<unknown>(apiClient.post('/auth/change-password', body)),
@@ -417,6 +417,8 @@ export const userApi = {
     unwrap<AuthUser>(apiClient.put('/users/me', body)),
   setActive: (id: string, active: boolean) =>
     unwrap<unknown>(apiClient.patch(`/users/${id}/active`, { active })),
+  approve: (id: string) =>
+    unwrap<unknown>(apiClient.patch(`/users/${id}/approve`)),
   // ADMIN-only offline recovery. The server refuses self-targets; use
   // authApi.changePassword for the signed-in admin's own account.
   resetPassword: (id: string, newPassword: string) =>

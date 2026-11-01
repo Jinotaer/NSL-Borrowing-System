@@ -671,6 +671,20 @@ describe('barcode resolver and filters', () => {
     expect(await ApparatusCategoryModel.countDocuments({ name: /^Biology$/i })).toBe(1);
   });
 
+  test('category list restores predefined categories when the collection is empty', async () => {
+    await ApparatusCategoryModel.deleteMany({});
+
+    const response = await asStaff(request(app).get('/api/apparatus-categories'));
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.map((category: any) => category.name)).toEqual([
+      'Biology',
+      'Chemistry',
+      'General Laboratory',
+      'Physics',
+    ]);
+  });
+
   test('the legacy Other category is retired rather than offered', async () => {
     // A pre-existing database still carries the seeded catch-all.
     await ApparatusCategoryModel.create({

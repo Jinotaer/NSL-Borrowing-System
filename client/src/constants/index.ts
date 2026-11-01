@@ -53,6 +53,7 @@ export const YEAR_LEVELS = ['1st Year', '2nd Year', '3rd Year', '4th Year', '5th
 export const ERROR_MESSAGES: Record<string, string> = {
   AUTH_INVALID_CREDENTIALS: 'Incorrect email or password.',
   AUTH_ACCOUNT_DISABLED: 'This account is disabled. Contact the administrator.',
+  AUTH_ACCOUNT_PENDING: 'Your account is waiting for administrator approval.',
   AUTH_CURRENT_PASSWORD_INVALID: 'Current password is incorrect.',
   SETUP_REQUIRED: 'Complete the administrator setup before creating an account.',
   SETUP_ALREADY_COMPLETED: 'Setup has already been completed. Sign in instead.',

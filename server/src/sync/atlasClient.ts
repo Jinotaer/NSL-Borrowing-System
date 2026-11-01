@@ -8,10 +8,12 @@ import type { PullResult, PushResult, WireDocument } from './types';
 // gateway/device-token mode stays available for deployments that want it.
 export class AtlasSyncClient {
   private readonly client: MongoClient;
+  private readonly dbName: string;
   private connected = false;
 
   constructor(uri: string, timeoutMs: number) {
     const budget = Math.max(1000, timeoutMs);
+    this.dbName = databaseNameFromUri(uri) || 'lab-borrowing-system';
     this.client = new MongoClient(uri, {
       serverSelectionTimeoutMS: budget,
       connectTimeoutMS: budget,
@@ -22,7 +24,7 @@ export class AtlasSyncClient {
   async health(): Promise<boolean> {
     try {
       await this.connect();
-      await this.client.db().command({ ping: 1 });
+      await this.db().command({ ping: 1 });
       return true;
     } catch {
       return false;
@@ -45,7 +47,7 @@ export class AtlasSyncClient {
         upsert: true,
       },
     }));
-    await this.client.db().collection(collection).bulkWrite(operations, { ordered: false });
+    await this.db().collection(collection).bulkWrite(operations, { ordered: false });
     // The local row is only cleared when its syncUpdatedAt is unchanged; the
     // next pull applies whichever side won.
     return { accepted: docs.map((doc) => doc._id), stale: [] };
@@ -63,8 +65,7 @@ export class AtlasSyncClient {
         }
       : { serverUpdatedAt: { $exists: true } }) as Document;
 
-    const rows = await this.client
-      .db()
+    const rows = await this.db()
       .collection(collection)
       .find(query)
       .sort({ serverUpdatedAt: 1, _id: 1 })
@@ -82,10 +83,28 @@ export class AtlasSyncClient {
     return { docs: page as unknown as WireDocument[], nextCursor, hasMore };
   }
 
+  private db() {
+    return this.client.db(this.dbName);
+  }
+
   private async connect(): Promise<void> {
     if (this.connected) return;
     await this.client.connect();
     this.connected = true;
+  }
+}
+
+// Atlas' "Connect your application" string often has no database name, and the
+// driver would silently use `test`. Fall back to the app's database instead.
+function databaseNameFromUri(uri: string): string {
+  const withoutScheme = uri.replace(/^mongodb(\+srv)?:\/\//i, '');
+  const slash = withoutScheme.indexOf('/');
+  if (slash === -1) return '';
+  const path = withoutScheme.slice(slash + 1).split('?')[0];
+  try {
+    return decodeURIComponent(path.split('/')[0] || '');
+  } catch {
+    return '';
   }
 }
 

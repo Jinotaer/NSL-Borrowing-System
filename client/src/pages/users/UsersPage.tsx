@@ -23,6 +23,7 @@ export function UsersPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ACTIVE');
   const [showNew, setShowNew] = useState(false);
   const [toggling, setToggling] = useState<{ id: string; active: boolean } | null>(null);
+  const [approving, setApproving] = useState<any | null>(null);
   const [editing, setEditing] = useState<any | null>(null);
   const [resetting, setResetting] = useState<any | null>(null);
 
@@ -52,6 +53,15 @@ export function UsersPage() {
     },
     onError: (e) => push({ kind: 'error', title: friendlyError(toError(e).code) }),
   });
+  const approve = useMutation({
+    mutationFn: () => userApi.approve(approving.id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['users'] });
+      setApproving(null);
+      push({ kind: 'success', title: 'Account approved.' });
+    },
+    onError: (e) => push({ kind: 'error', title: friendlyError(toError(e).code) }),
+  });
 
   const rawData: any[] = list.data ?? [];
 
@@ -67,8 +77,9 @@ export function UsersPage() {
         if (!matchesQuery) return false;
       }
       if (roleFilter && u.role !== roleFilter) return false;
-      if (statusFilter === 'ACTIVE' && !u.active) return false;
-      if (statusFilter === 'DISABLED' && u.active) return false;
+      if (statusFilter === 'ACTIVE' && (!u.active || u.approvalPending)) return false;
+      if (statusFilter === 'PENDING' && !u.approvalPending) return false;
+      if (statusFilter === 'DISABLED' && (u.active || u.approvalPending)) return false;
       return true;
     });
   }, [rawData, search, roleFilter, statusFilter]);
@@ -173,6 +184,8 @@ export function UsersPage() {
                   ? 'No matching users found'
                   : statusFilter === 'DISABLED'
                   ? 'No disabled accounts'
+                  : statusFilter === 'PENDING'
+                  ? 'No pending accounts'
                   : 'No users'
               }
               body={
@@ -180,6 +193,8 @@ export function UsersPage() {
                   ? 'Try adjusting your search query or role filter.'
                   : statusFilter === 'DISABLED'
                   ? 'There are currently no disabled staff accounts.'
+                  : statusFilter === 'PENDING'
+                  ? 'There are currently no accounts waiting for approval.'
                   : 'Create the first staff account to start tracking laboratory access.'
               }
               action={
@@ -203,6 +218,7 @@ export function UsersPage() {
             onSort={handleSort}
             currentUserId={me?.id}
             onToggle={(id, active) => setToggling({ id, active })}
+            onApprove={setApproving}
             onEdit={setEditing}
             onResetPassword={setResetting}
           />
@@ -262,6 +278,16 @@ export function UsersPage() {
           onCancel={() => setToggling(null)}
           onConfirm={() => toggle.mutate()}
           busy={toggle.isPending}
+        />
+      )}
+      {approving && (
+        <ConfirmDialog
+          title="Approve this account?"
+          confirmLabel="Approve"
+          body={`${approving.fullName} will be allowed to sign in as Staff.`}
+          onCancel={() => setApproving(null)}
+          onConfirm={() => approve.mutate()}
+          busy={approve.isPending}
         />
       )}
     </div>

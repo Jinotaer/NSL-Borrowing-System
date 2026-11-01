@@ -90,7 +90,12 @@ export function SyncPage() {
   const configure = useMutation({
     mutationFn: async () => {
       if (!bridge) throw new Error('Atlas settings can only be changed in the desktop app.');
-      return bridge.sync.configure({ atlasUri: atlasUri.trim(), enabled });
+      const nextUri = atlasUri.trim();
+      const saved = await bridge.sync.configure({ atlasUri: nextUri, enabled });
+      // The desktop keeps the encrypted copy; this also applies it to the live
+      // local server when Electron is running against an external dev server.
+      await syncApi.configure({ ...(nextUri ? { atlasUri: nextUri } : {}), enabled });
+      return saved;
     },
     onSuccess: () => {
       setAtlasUri('');
@@ -104,7 +109,9 @@ export function SyncPage() {
   const clearToken = useMutation({
     mutationFn: async () => {
       if (!bridge) throw new Error('Atlas settings can only be changed in the desktop app.');
-      return bridge.sync.clearToken();
+      const summary = await bridge.sync.clearToken();
+      await syncApi.configure({ atlasUri: '', enabled: false });
+      return summary;
     },
     onSuccess: () => {
       setAtlasUri('');
@@ -247,6 +254,7 @@ export function SyncPage() {
               <p className="text-sm text-slate-500">
                 Backs up this computer's data to your laboratory's MongoDB Atlas database.
                 Ask your LabTrack administrator for the connection string — it is stored encrypted on this computer and only entered once.
+                It grants full read/write access to the database, so keep it private.
               </p>
             </div>
             <Badge variant={data.configured ? 'success' : 'outline'}>
@@ -257,7 +265,7 @@ export function SyncPage() {
           <div className="mt-4 grid gap-4">
             <Field
               label="Atlas connection string"
-              hint={data.configured ? 'Leave blank to keep the saved connection string.' : 'Starts with mongodb+srv:// — ask your administrator.'}
+              hint={data.configured ? 'Leave blank to keep the saved connection string.' : 'Paste the full string, including the database name (…/lab-borrowing-system).'}
             >
               <TextInput
                 type="password"

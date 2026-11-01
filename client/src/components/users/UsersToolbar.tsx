@@ -81,7 +81,7 @@ export function UsersToolbar({
           )}
         </div>
 
-        {/* Right side: Active / Disabled segmented switch + Role filter dropdown */}
+        {/* Right side: status filter + role filter dropdown */}
         <div className="flex flex-wrap items-center gap-2 self-start lg:self-center">
           {/* Active / Disabled segmented toggle */}
           <div
@@ -89,6 +89,22 @@ export function UsersToolbar({
             role="radiogroup"
             aria-label="Filter users by status"
           >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={statusFilter === 'PENDING'}
+              onClick={() => {
+                onStatusFilterChange('PENDING');
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                statusFilter === 'PENDING'
+                  ? 'bg-white text-slate-900'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
+              <span>Pending</span>
+            </button>
             <button
               type="button"
               role="radio"

@@ -114,7 +114,7 @@ export interface ApiOk<T> { success: true; data: T; message?: string }
 export interface ApiPage<T> { success: true; data: T[]; pagination: { page: number; limit: number; total: number; pages: number } }
 export interface ApiErr { success: false; error: { code: string; message: string; details?: unknown } }
 
-export interface AuthUser { id: string; fullName: string; idNumber: string; email?: string; role: Role; position?: UserPosition }
+export interface AuthUser { id: string; fullName: string; idNumber: string; email?: string; role: Role; position?: UserPosition; active?: boolean; approvalPending?: boolean }
 
 // Laboratory EQUIPMENT CATALOG — a named batch of instruments and machines
 // (microscope, centrifuge, micropipette, analytical balance). Catalog code is
