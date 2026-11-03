@@ -442,3 +442,24 @@ export const syncApi = {
       apiClient.post('/sync/configure', body),
     ),
 };
+
+// Offline ZIP of the local MongoDB only. Neither call touches Atlas.
+// Large backups can exceed the default 20s request budget, so both calls get
+// a longer timeout; generation and restore are bounded by the server anyway.
+const BACKUP_TIMEOUT_MS = 300_000;
+
+export const backupApi = {
+  download: async () => {
+    const response = await apiClient.get('/backup/download', {
+      responseType: 'blob',
+      timeout: BACKUP_TIMEOUT_MS,
+    });
+    const disposition = String(response.headers['content-disposition'] || '');
+    const filename = /filename="([^"]+)"/.exec(disposition)?.[1] || 'labtrack-backup.zip';
+    return { blob: new Blob([response.data], { type: 'application/zip' }), filename };
+  },
+  restore: (data: string) =>
+    unwrap<{ restored: Record<string, number>; total: number }>(
+      apiClient.post('/backup/restore', { data }, { timeout: BACKUP_TIMEOUT_MS }),
+    ),
+};

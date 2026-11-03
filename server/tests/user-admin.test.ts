@@ -161,4 +161,41 @@ describe('admin user edit', () => {
     await expect(UserService.setActive(adminPublicId, false, 'someone-else'))
       .rejects.toMatchObject({ code: 'USER_LAST_ADMIN' });
   });
+  test('demotion applies to a token issued before the change', async () => {
+    await UserModel.create({
+      publicId: newId(), fullName: 'Temp Admin', idNumber: 'TEMPADMIN', email: 'temp.admin@labtrack.local',
+      passwordHash: await hashPassword('password123'), role: 'ADMIN', active: true,
+    });
+    const login = await request(app).post('/api/auth/login')
+      .send({ email: 'temp.admin@labtrack.local', password: 'password123' });
+    const token = login.body.data.token;
+    const target = await UserModel.findOne({ idNumber: 'TEMPADMIN' });
+    const demoted = await auth(request(app).put(`/api/users/${target!.publicId}`)).send({ role: 'STAFF' });
+    expect(demoted.status).toBe(200);
+    const r = await request(app).get('/api/audit').set('Authorization', `Bearer ${token}`);
+    expect(r.status).toBe(403);
+  });
+  test('password reset invalidates tokens issued before it', async () => {
+    const user = await UserModel.create({
+      publicId: newId(), fullName: 'Reset Target', idNumber: 'RESETTARGET', email: 'reset.target@labtrack.local',
+      passwordHash: await hashPassword('password123'), role: 'STAFF', active: true,
+    });
+    const login = await request(app).post('/api/auth/login')
+      .send({ email: 'reset.target@labtrack.local', password: 'password123' });
+    const token = login.body.data.token;
+    const reset = await auth(request(app).post(`/api/users/${user.publicId}/reset-password`))
+      .send({ newPassword: 'brandnewpass1' });
+    expect(reset.status).toBe(200);
+    const r = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
+    expect(r.status).toBe(401);
+    const relogin = await request(app).post('/api/auth/login')
+      .send({ email: 'reset.target@labtrack.local', password: 'brandnewpass1' });
+    expect(relogin.status).toBe(200);
+  });
+  test('active flag must be a boolean', async () => {
+    const r = await auth(request(app).patch(`/api/users/${staffPublicId}/active`))
+      .send({ active: 'false' });
+    expect(r.status).toBe(400);
+    expect(r.body.error.code).toBe('VALIDATION_ERROR');
+  });
 });

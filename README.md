@@ -122,7 +122,11 @@ Categorized reports (Biology, Chemistry, Physics, General Laboratory) tracking w
    In `server/`:
    ```bash
    cp .env.example .env
-   # Ensure JWT_SECRET is set to a secure 32+ character string
+   # Ensure JWT_SECRET is set to a secure 32+ character string.
+   # Shared/LAN deployments must also set NODE_ENV=production; without a 32+
+   # char JWT_SECRET in production the server refuses to boot.
+   # Complete the first-run admin setup before exposing port 5000: until an
+   # account exists, /api/auth/setup is open to the first caller.
    ```
 
 ---

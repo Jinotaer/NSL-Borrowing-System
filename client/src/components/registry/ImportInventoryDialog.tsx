@@ -18,25 +18,13 @@ import { toError } from '../../services/api/client';
 import { friendlyError } from '../../constants';
 import { useUiStore } from '../../stores/uiStore';
 import { REGISTRY_META } from './types';
+import { readBase64 } from '../../lib/file';
 
 const LABELS: Record<InventoryImportKind, string> = {
   EQUIPMENT: REGISTRY_META.EQUIPMENT.label,
   APPARATUS: REGISTRY_META.APPARATUS.label,
   CHEMICAL: 'Chemical',
 };
-
-function readBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result ?? '');
-      const comma = result.indexOf(',');
-      resolve(comma >= 0 ? result.slice(comma + 1) : result);
-    };
-    reader.onerror = () => reject(new Error('Could not read the selected file.'));
-    reader.readAsDataURL(file);
-  });
-}
 
 export function ImportInventoryDialog({
   kind,

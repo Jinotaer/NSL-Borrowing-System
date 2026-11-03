@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -5,6 +6,11 @@ function required(name: string, fallback = ''): string {
   const v = process.env[name] ?? fallback;
   return v;
 }
+
+// Never fall back to a constant: a public default would let anyone forge
+// tokens. Without JWT_SECRET a development/desktop run gets a random per-launch
+// key (sessions end on restart); production refuses to boot below.
+const jwtSecret = process.env.JWT_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
 
 export const env = {
   NODE_ENV: process.env.NODE_ENV || 'development',
@@ -15,7 +21,7 @@ export const env = {
   CLOUD_API_KEY: process.env.CLOUD_API_KEY || '',
   CLOUD_SYNC_URL: process.env.CLOUD_SYNC_URL || '',
   CLOUD_SYNC_TOKEN: process.env.CLOUD_SYNC_TOKEN || '',
-  JWT_SECRET: required('JWT_SECRET', 'dev-only-change-me-please-32-chars-minimum!!'),
+  JWT_SECRET: jwtSecret,
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '8h',
   BCRYPT_ROUNDS: parseInt(process.env.BCRYPT_ROUNDS || '12', 10),
   SYNC_ENABLED: (process.env.SYNC_ENABLED || 'true') === 'true',
@@ -30,6 +36,6 @@ export const env = {
   LOG_LEVEL: process.env.LOG_LEVEL || 'info',
 };
 
-if (env.NODE_ENV === 'production' && env.JWT_SECRET.startsWith('dev-only')) {
-  throw new Error('JWT_SECRET must be set in production');
+if (env.NODE_ENV === 'production' && (!process.env.JWT_SECRET || process.env.JWT_SECRET.trim().length < 32)) {
+  throw new Error('JWT_SECRET must be set to at least 32 characters in production');
 }

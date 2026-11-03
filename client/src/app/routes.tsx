@@ -18,6 +18,7 @@ import { AuditPage } from '../pages/audit/AuditPage';
 import { UsersPage } from '../pages/users/UsersPage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 import { SyncPage } from '../pages/sync/SyncPage';
+import { BackupPage } from '../pages/backup/BackupPage';
 
 // A dev-only showcase for the interactive illustration. The dynamic import
 // sits in a dead branch during production builds, so neither the page nor its
@@ -91,6 +92,7 @@ export const router = createBrowserRouter([
               { element: <RoleRoute roles={['ADMIN']} />, children: [
                 { path: '/audit', element: <AuditPage /> },
                 { path: '/sync', element: <SyncPage /> },
+                { path: '/backup', element: <BackupPage /> },
                 { path: '/users', element: <UsersPage /> },
               ]},
             ],

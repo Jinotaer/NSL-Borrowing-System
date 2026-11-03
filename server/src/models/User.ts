@@ -13,6 +13,8 @@ export interface UserDoc extends Document {
   position?: UserPosition;
   active: boolean;
   approvalPending: boolean;
+  /** Bumped on password change/reset; tokens with an older version are refused. */
+  tokenVersion: number;
   lastLoginAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -31,6 +33,7 @@ const userSchema = new Schema<UserDoc>(
     position: { type: String, enum: [...USER_POSITIONS] },
     active: { type: Boolean, default: true, index: true },
     approvalPending: { type: Boolean, default: false, index: true },
+    tokenVersion: { type: Number, default: 0 },
     lastLoginAt: Date,
   },
   { timestamps: true },

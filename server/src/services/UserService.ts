@@ -71,6 +71,14 @@ export const UserService = {
     }
     const user = await UserRepository.updateByPublicId(publicId, update as any);
     if (!user) throw new NotFoundError(ErrorCodes.NOT_FOUND, 'User not found');
+    // Two concurrent demotions can each observe one surviving admin. Re-count
+    // after the write and roll back rather than leave the system with no admin.
+    if (update.role && update.role !== 'ADMIN' && target.role === 'ADMIN' && target.active) {
+      if ((await UserRepository.countActiveAdmins()) === 0) {
+        await UserRepository.updateByPublicId(publicId, { role: 'ADMIN' } as any);
+        throw new AppError(ErrorCodes.USER_LAST_ADMIN, 'Cannot demote the last active admin', 403);
+      }
+    }
     const { AuditService } = await import('./AuditService');
     await AuditService.record({ actorId, action: 'USER_UPDATE', entityType: 'user', entityId: publicId, newValues: update });
     return sanitize(user);
@@ -105,17 +113,21 @@ export const UserService = {
     if (!active && publicId === actorId) {
       throw new AppError(ErrorCodes.USER_CANNOT_DISABLE_SELF, 'You cannot disable your own account', 403);
     }
-    if (!active) {
-      const target = await UserRepository.findByPublicId(publicId);
-      if (target?.role === 'ADMIN') {
-        const otherAdmins = await UserRepository.countActiveAdmins(publicId);
-        if (otherAdmins === 0) {
-          throw new AppError(ErrorCodes.USER_LAST_ADMIN, 'Cannot disable the last active admin', 403);
-        }
+    const target = await UserRepository.findByPublicId(publicId);
+    if (!target) throw new NotFoundError(ErrorCodes.NOT_FOUND, 'User not found');
+    if (!active && target.role === 'ADMIN' && target.active) {
+      if ((await UserRepository.countActiveAdmins(publicId)) === 0) {
+        throw new AppError(ErrorCodes.USER_LAST_ADMIN, 'Cannot disable the last active admin', 403);
       }
     }
     const user = await UserRepository.updateByPublicId(publicId, { active } as any);
     if (!user) throw new NotFoundError(ErrorCodes.NOT_FOUND, 'User not found');
+    if (!active && target.role === 'ADMIN' && target.active) {
+      if ((await UserRepository.countActiveAdmins()) === 0) {
+        await UserRepository.updateByPublicId(publicId, { active: true } as any);
+        throw new AppError(ErrorCodes.USER_LAST_ADMIN, 'Cannot disable the last active admin', 403);
+      }
+    }
     const { AuditService } = await import('./AuditService');
     await AuditService.record({ actorId, action: active ? 'USER_ENABLE' : 'USER_DISABLE', entityType: 'user', entityId: publicId });
     return sanitize(user);

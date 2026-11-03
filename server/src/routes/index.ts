@@ -5,6 +5,7 @@ import { EquipmentController } from '../controllers/EquipmentController';
 import { ApparatusController, ApparatusCategoryController, InventoryItemsController } from '../controllers/ApparatusController';
 import { ChemicalController } from '../controllers/ChemicalController';
 import { InventoryImportController } from '../controllers/InventoryImportController';
+import { BackupController } from '../controllers/BackupController';
 import {
   UserController, InventoryController, ReportController, SemesterController,
   AuditController, SyncController, SettingsController,
@@ -13,7 +14,7 @@ import { authenticate } from '../middleware/auth.middleware';
 import { requireRole } from '../middleware/role.middleware';
 import { validate } from '../middleware/validate.middleware';
 import { loginLimiter, setupLimiter, registrationLimiter, passwordChangeLimiter } from '../middleware/rateLimit.middleware';
-import { loginSchema, registerSchema, setupSchema, createUserSchema, resetUserPasswordSchema, updateUserSchema, updateOwnProfileSchema, changePasswordSchema } from '../validators/auth.validator';
+import { loginSchema, registerSchema, setupSchema, createUserSchema, resetUserPasswordSchema, updateUserSchema, updateOwnProfileSchema, changePasswordSchema, setUserActiveSchema } from '../validators/auth.validator';
 import { createEquipmentSchema, createApparatusSchema, createApparatusCategorySchema, addUnitsSchema, verifyOpeningSchema, updateRegistryItemSchema, barcodeLookupSchema } from '../validators/equipment.validator';
 import { createBorrowingSchema, createReturnSchema } from '../validators/borrowing.validator';
 import {
@@ -21,6 +22,7 @@ import {
 } from '../validators/chemical.validator';
 import { inventoryImportSchema } from '../validators/import.validator';
 import { createSemesterSchema, updateSemesterSchema } from '../validators/semester.validator';
+import { restoreBackupSchema } from '../validators/backup.validator';
 
 export const router = Router();
 
@@ -142,7 +144,7 @@ router.put('/users/:id', requireRole('ADMIN'), validate(updateUserSchema), UserC
 // Offline labs have no email channel: an ADMIN sets the new password directly.
 // The route lives on /users (not /auth) so it is protected by requireRole.
 router.post('/users/:id/reset-password', requireRole('ADMIN'), validate(resetUserPasswordSchema), UserController.resetPassword);
-router.patch('/users/:id/active', requireRole('ADMIN'), UserController.setActive);
+router.patch('/users/:id/active', requireRole('ADMIN'), validate(setUserActiveSchema), UserController.setActive);
 router.patch('/users/:id/approve', requireRole('ADMIN'), UserController.approve);
 router.get('/audit', requireRole('ADMIN'), AuditController.list);
 router.get('/settings', requireRole('ADMIN'), SettingsController.get);
@@ -154,6 +156,12 @@ router.post('/sync/now', requireRole('ADMIN'), SyncController.now);
 router.post('/sync/retry', requireRole('ADMIN'), SyncController.retry);
 router.post('/sync/restore', requireRole('ADMIN'), SyncController.restore);
 router.post('/sync/configure', requireRole('ADMIN'), SyncController.configure);
+
+// Offline file backup. Local MongoDB only: neither route contacts or changes
+// Atlas, sync cursors or sync settings. Restore replaces every operational
+// collection in one transaction, so a failed restore leaves data untouched.
+router.get('/backup/download', requireRole('ADMIN'), BackupController.download);
+router.post('/backup/restore', requireRole('ADMIN'), validate(restoreBackupSchema), BackupController.restore);
 
 // Health (authenticated lightness probe; unauthenticated /health at app level)
 router.get('/health', (_req, res) => res.json({ success: true, data: { ok: true } }));

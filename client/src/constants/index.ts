@@ -80,6 +80,11 @@ export const ERROR_MESSAGES: Record<string, string> = {
   INVALID_BARCODE: 'That code is not an item label. Scan the barcode sticker on the item itself.',
   FORBIDDEN: 'You do not have permission to do that.',
   SYNC_FAILED: 'Saved locally — cloud synchronization is pending.',
+  BACKUP_INVALID: 'That file is not a valid LabTrack backup.',
+  BACKUP_UNSUPPORTED: 'That backup was made by a different version of LabTrack.',
+  BACKUP_TOO_LARGE: 'That backup is too large to restore here.',
+  BACKUP_UNUSABLE: 'That backup has no usable administrator account, so restoring it would lock you out.',
+  BACKUP_RESTORE_FAILED: 'The backup could not be restored. Your existing data was not changed.',
   VALIDATION_ERROR: 'Please check the highlighted fields.',
 };
 export const friendlyError = (code?: string, fallback?: string) =>

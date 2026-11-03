@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, ArrowDownToLine, Undo2, Boxes, BarChart3,
-  ScrollText, Users, RefreshCw, X, Wrench, Settings, CalendarDays, FlaskConical,
+  ScrollText, Users, RefreshCw, X, Wrench, Settings, CalendarDays, FlaskConical, DatabaseBackup,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -21,6 +21,7 @@ const MAIN_LINKS = [
 const ADMIN_LINKS = [
   // { to: '/audit', label: 'Audit Logs', icon: ScrollText, roles: ['ADMIN'] },
   { to: '/sync', label: 'Sync Center', icon: RefreshCw, roles: ['ADMIN'] },
+  { to: '/backup', label: 'Backup & Restore', icon: DatabaseBackup, roles: ['ADMIN'] },
   { to: '/users', label: 'Users', icon: Users, roles: ['ADMIN'] },
 ];
 

@@ -76,6 +76,13 @@ export const updateOwnProfileSchema = z.object({
   }),
 });
 
+// Enable/disable another account. A boolean, not a truthy string: the route
+// decides an authorization state, so "no"/"0" must be refused rather than coerced.
+export const setUserActiveSchema = z.object({
+  params: z.object({ id: z.string().min(1) }),
+  body: z.object({ active: z.boolean() }),
+});
+
 export const changePasswordSchema = z.object({
   body: z.object({
     currentPassword: z.string().min(1).max(128),

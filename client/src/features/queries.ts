@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   equipmentApi, apparatusApi, apparatusCategoriesApi, inventoryItemsApi, inventoryApi,
   borrowingApi, reportApi, auditApi, userApi, settingsApi, syncApi, semesterApi, chemicalApi,
+  backupApi,
   type SemesterInput, type UpdateRegistryItemInput, type UpdateRegistryItemResult,
 } from '../services/api/endpoints';
 import type { Apparatus, ItemKind, RegistryUnit } from '../types';
@@ -240,4 +241,5 @@ export function useBorrowingMutations() {
 export {
   equipmentApi, apparatusApi, apparatusCategoriesApi, inventoryItemsApi, inventoryApi,
   borrowingApi, reportApi, auditApi, userApi, settingsApi, syncApi, semesterApi, chemicalApi,
+  backupApi,
 };

@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { UserRepository } from '../repositories/UserRepository';
 import { verifyPassword, hashPassword } from '../auth/password';
-import { signToken } from '../auth/jwt';
+import { signToken, tokenVersionOf } from '../auth/jwt';
 import { AppError, ConflictError } from '../errors/AppError';
 import { ErrorCodes } from '../errors/codes';
 import { AuditService } from './AuditService';
@@ -10,6 +10,14 @@ import { UserPosition } from '../types/domain';
 
 function isDuplicateKeyError(e: unknown): boolean {
   return typeof e === 'object' && e !== null && (e as { code?: number }).code === 11000;
+}
+
+// An unknown identifier must cost the same as a real password check, or
+// response time still reveals which accounts exist.
+let dummyHash: Promise<string> | null = null;
+async function burnPasswordTime(plain: string): Promise<void> {
+  dummyHash ??= hashPassword('labtrack-timing-equalizer');
+  await verifyPassword(await dummyHash, plain);
 }
 
 export const AuthService = {
@@ -65,7 +73,10 @@ export const AuthService = {
       throw new AppError(ErrorCodes.DATABASE_ERROR, 'Could not create the administrator account', 500);
     }
 
-    const token = signToken({ userId: created.publicId, idNumber: created.idNumber, role: created.role });
+    const token = signToken({
+      userId: created.publicId, idNumber: created.idNumber, role: created.role,
+      ver: tokenVersionOf(created),
+    });
     await AuditService.record({
       actorId: created.publicId, action: 'AUTH_SETUP', entityType: 'user',
       entityId: created.publicId,
@@ -87,12 +98,22 @@ export const AuthService = {
       ? await UserRepository.findByEmail(normalized)
       : await UserRepository.findByIdNumber(normalized);
     if (!user) {
+      await burnPasswordTime(password);
       await AuditService.record({
         actorId: 'anonymous', action: 'AUTH_LOGIN_FAILED', entityType: 'user',
         entityId: identifier, metadata: { reason: 'unknown_user' }, workstation,
       });
       throw new AppError(ErrorCodes.AUTH_INVALID_CREDENTIALS, 'Invalid email or password', 401);
     }
+    const ok = await verifyPassword(user.passwordHash, password);
+    if (!ok) {
+      await AuditService.record({
+        actorId: user.publicId, action: 'AUTH_LOGIN_FAILED', entityType: 'user',
+        entityId: user.publicId, workstation,
+      });
+      throw new AppError(ErrorCodes.AUTH_INVALID_CREDENTIALS, 'Invalid email or password', 401);
+    }
+    // Account state is only revealed after the password proves ownership.
     if (user.approvalPending) {
       await AuditService.record({
         actorId: user.publicId, action: 'AUTH_LOGIN_BLOCKED', entityType: 'user',
@@ -111,18 +132,13 @@ export const AuthService = {
       });
       throw new AppError(ErrorCodes.AUTH_ACCOUNT_DISABLED, 'Account is disabled. Contact admin.', 403);
     }
-    const ok = await verifyPassword(user.passwordHash, password);
-    if (!ok) {
-      await AuditService.record({
-        actorId: user.publicId, action: 'AUTH_LOGIN_FAILED', entityType: 'user',
-        entityId: user.publicId, workstation,
-      });
-      throw new AppError(ErrorCodes.AUTH_INVALID_CREDENTIALS, 'Invalid email or password', 401);
-    }
     user.lastLoginAt = new Date();
     await user.save();
 
-    const token = signToken({ userId: user.publicId, idNumber: user.idNumber, role: user.role });
+    const token = signToken({
+      userId: user.publicId, idNumber: user.idNumber, role: user.role,
+      ver: tokenVersionOf(user),
+    });
     await AuditService.record({
       actorId: user.publicId, action: 'AUTH_LOGIN', entityType: 'user',
       entityId: user.publicId, workstation,
@@ -189,6 +205,7 @@ export const AuthService = {
       throw new AppError(ErrorCodes.AUTH_CURRENT_PASSWORD_INVALID, 'Current password is incorrect', 400);
     }
     user.passwordHash = await hashPassword(newPassword);
+    user.tokenVersion = tokenVersionOf(user) + 1;
     await user.save();
     await AuditService.record({
       actorId, action: 'AUTH_PASSWORD_CHANGE', entityType: 'user', entityId: actorId,

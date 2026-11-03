@@ -1,5 +1,5 @@
 import { EJSON, type Document } from 'bson';
-import { MongoClient } from 'mongodb';
+import { MongoClient, type CollationOptions, type Filter } from 'mongodb';
 import type { PullResult, PushResult, WireDocument } from './types';
 
 // Direct Atlas transport. The desktop talks to the same database the cloud
@@ -51,6 +51,18 @@ export class AtlasSyncClient {
     // The local row is only cleared when its syncUpdatedAt is unchanged; the
     // next pull applies whichever side won.
     return { accepted: docs.map((doc) => doc._id), stale: [] };
+  }
+
+  // Used by the pre-push identity guard to find a row that already owns a
+  // business key. Projection keeps password hashes and large embedded arrays
+  // out of the process when they are not needed.
+  async find(
+    collection: string,
+    filter: Filter<Document>,
+    options: { collation?: CollationOptions; projection?: Document } = {},
+  ): Promise<Document[]> {
+    await this.connect();
+    return this.db().collection(collection).find(filter, options).toArray();
   }
 
   async pull(collection: string, cursor: string | null, limit: number): Promise<PullResult> {

@@ -115,6 +115,10 @@ describe('auth', () => {
     expect(user?.position).toBe('Administrative Aide IV');
     expect(user?.active).toBe(false);
     expect(user?.approvalPending).toBe(true);
+    // A wrong password must not reveal that the account exists / is pending.
+    const wrong = await loginAs('self1@labtrack.local', 'wrongpassword');
+    expect(wrong.status).toBe(401);
+    expect(wrong.body.error.code).toBe('AUTH_INVALID_CREDENTIALS');
     const blocked = await loginAs('self1@labtrack.local');
     expect(blocked.status).toBe(403);
     expect(blocked.body.error.code).toBe('AUTH_ACCOUNT_PENDING');

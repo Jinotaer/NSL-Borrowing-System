@@ -44,7 +44,12 @@ export const UserRepository = {
     return UserModel.create(data);
   },
   resetPassword(publicId: string, passwordHash: string) {
-    return UserModel.findOneAndUpdate({ publicId }, { passwordHash }, { new: true }).exec();
+    // Bump the token version so every session issued before the reset is refused.
+    return UserModel.findOneAndUpdate(
+      { publicId },
+      { passwordHash, $inc: { tokenVersion: 1 } },
+      { new: true },
+    ).exec();
   },
   updateByPublicId(publicId: string, patch: Partial<UserDoc>) {
     return UserModel.findOneAndUpdate({ publicId }, patch, { new: true }).exec();

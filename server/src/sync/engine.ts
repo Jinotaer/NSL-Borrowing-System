@@ -5,6 +5,7 @@ import { logger } from '../utils/logger';
 import { AtlasSyncClient } from './atlasClient';
 import { CloudSyncClient, CloudSyncError } from './cloudClient';
 import { ALL_COLLECTIONS, BACKUP_COLLECTIONS, SYNC_COLLECTIONS, type SyncCollection } from './collections';
+import { adoptAtlasIdentities } from './duplicateGuard';
 import { onLocalWrite } from './signal';
 import type {
   PullResult,
@@ -147,6 +148,10 @@ export async function syncNow(reason: 'manual' | 'scheduled' | 'local-write' | '
     state.phase = 'PUSHING';
     await persistState();
     if (client instanceof AtlasSyncClient) await backfillAtlasOnce();
+    // Direct Atlas talks to the same collections from every PC, so two rows
+    // can already own the same business key under different syncIds. Adopt the
+    // Atlas identity before the upsert-by-_id push can hit a unique index.
+    if (client instanceof AtlasSyncClient) await adoptAtlasIdentities(client);
     await pushAll(client, reason);
 
     state.phase = 'PULLING';

@@ -15,7 +15,7 @@ export function AuditPage() {
       <div className="card mb-3 flex gap-2 p-3">
         <Select aria-label="Filter by action" value={action} onChange={(e) => setAction(e.target.value)} className="!w-56">
           <option value="">All actions</option>
-          {['AUTH_LOGIN', 'AUTH_LOGIN_FAILED', 'BORROW_CREATE', 'RETURN_PROCESS', 'EQUIPMENT_CREATE', 'EQUIPMENT_ARCHIVE', 'QR_GENERATE', 'USER_CREATE', 'USER_DISABLE', 'SETTING_UPDATE', 'SYNC_RETRY'].map((a) => <option key={a} value={a}>{a}</option>)}
+          {['AUTH_LOGIN', 'AUTH_LOGIN_FAILED', 'BORROW_CREATE', 'RETURN_PROCESS', 'EQUIPMENT_CREATE', 'EQUIPMENT_ARCHIVE', 'QR_GENERATE', 'USER_CREATE', 'USER_DISABLE', 'SETTING_UPDATE', 'SYNC_RETRY', 'BACKUP_DOWNLOAD', 'BACKUP_RESTORE'].map((a) => <option key={a} value={a}>{a}</option>)}
         </Select>
       </div>
       {q.isPending ? <TableSkeleton cols={5} /> : q.isError ? <ErrorBanner message="Cannot load audit logs." onRetry={() => q.refetch()} /> :
