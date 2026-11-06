@@ -23,9 +23,11 @@ export function DashboardLayout() {
         <Navbar />
         <main
           ref={mainRef}
-          className="mx-auto min-h-0 w-full min-w-0 max-w-[1400px] flex-1 space-y-6 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:p-8"
+          className="min-h-0 w-full min-w-0 flex-1 overflow-y-auto overscroll-contain"
         >
-          <Outlet />
+          <div className="mx-auto w-full max-w-[1400px] space-y-6 p-4 sm:p-6 lg:p-8">
+            <Outlet />
+          </div>
         </main>
       </div>
       <Toaster />
