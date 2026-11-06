@@ -427,7 +427,7 @@ export async function generateInventoryPdf(options: {
       return { page, top: top + drawTableHeader(page, top, meta.columns) };
     }
 
-    page.text(page.width / 2, 40, `${meta.title} (continued)`, {
+    page.text(page.width / 2, 40, meta.title, {
       font: 'serifBold',
       size: 10.5,
       align: 'center',
@@ -454,7 +454,7 @@ export async function generateInventoryPdf(options: {
       if (top + height > BOTTOM_LIMIT) {
         ({ page, top } = openPage(false));
         if (section.category) {
-          top += drawCategoryRow(page, top, `${section.category} (continued)`);
+          top += drawCategoryRow(page, top, section.category);
         }
       }
       drawRow(page, top, row, meta.columns, height);
