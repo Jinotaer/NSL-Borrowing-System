@@ -559,27 +559,46 @@ export const ChemicalService = {
   async listUsages(params: { search?: string; page?: number; limit?: number }) {
     const page = Math.max(1, params.page ?? 1);
     const limit = Math.min(Math.max(1, params.limit ?? 20), 100);
-    const filter: Record<string, unknown> = { type: 'USE' };
     const search = params.search?.trim();
+
+    // One row per chemical, not per receipt: unwind the receipt lines before
+    // searching and paging so totals and page sizes count usages.
+    const pipeline: mongoose.PipelineStage[] = [
+      { $match: { type: 'USE' } },
+      { $unwind: '$lines' },
+    ];
     if (search) {
       const rx = new RegExp(escapeRegex(search), 'i');
-      filter.$or = [
-        { transactionId: rx },
-        { 'borrower.fullName': rx },
-        { 'borrower.studentId': rx },
-        { 'lines.name': rx },
-        { 'lines.code': rx },
-      ];
+      pipeline.push({
+        $match: {
+          $or: [
+            { transactionId: rx },
+            { 'borrower.fullName': rx },
+            { 'borrower.studentId': rx },
+            { 'lines.name': rx },
+            { 'lines.code': rx },
+          ],
+        },
+      });
     }
+    pipeline.push(
+      { $sort: { timestamp: -1, transactionId: -1 } },
+      // Keep the response shape identical for chemicalTransactionView.
+      { $addFields: { lines: ['$lines'] } },
+      {
+        $facet: {
+          items: [{ $skip: (page - 1) * limit }, { $limit: limit }],
+          total: [{ $count: 'count' }],
+        },
+      },
+    );
 
-    const [items, total] = await Promise.all([
-      ChemicalTransactionModel.find(filter)
-        .sort({ timestamp: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .exec(),
-      ChemicalTransactionModel.countDocuments(filter).exec(),
-    ]);
+    const [result] = await ChemicalTransactionModel.aggregate<{
+      items: ChemicalTransactionDoc[];
+      total: { count: number }[];
+    }>(pipeline).exec();
+    const items = result?.items ?? [];
+    const total = result?.total[0]?.count ?? 0;
 
     const actorIds = Array.from(new Set(items.map((item) => item.processedBy)));
     const staff = await UserRepository.findByPublicIds(actorIds);

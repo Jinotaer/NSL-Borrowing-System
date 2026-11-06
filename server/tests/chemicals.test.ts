@@ -143,6 +143,62 @@ describe('Chemical registry and stock math', () => {
     expect(fresh!.remainingMilli).toBe(487_655);
   });
 
+  it('lists one row per chemical usage line, with line-level search and paging', async () => {
+    const alpha = await register({
+      name: 'Pagination Reagent Alpha',
+      form: 'LIQUID',
+      packageLabel: 'Bottle',
+      packageSize: 100,
+      packageCount: 1,
+    });
+    const beta = await register({
+      name: 'Pagination Reagent Beta',
+      form: 'LIQUID',
+      packageLabel: 'Bottle',
+      packageSize: 100,
+      packageCount: 1,
+    });
+
+    const receipt = await use({
+      borrower,
+      purpose: 'Line listing test',
+      items: [
+        { chemicalId: alpha.chemicalId, amount: 5 },
+        { chemicalId: beta.chemicalId, amount: 7 },
+      ],
+    });
+    expect(receipt.status).toBe(201);
+    const receiptId = receipt.body.data.transactionId;
+
+    const first = await asStaff(request(app).get('/api/chemical-usages')).query({
+      search: 'Pagination Reagent',
+      page: 1,
+      limit: 1,
+    });
+    expect(first.status).toBe(200);
+    expect(first.body.pagination).toMatchObject({ page: 1, limit: 1, total: 2, pages: 2 });
+    expect(first.body.data).toHaveLength(1);
+    expect(first.body.data[0].transactionId).toBe(receiptId);
+    expect(first.body.data[0].lines).toHaveLength(1);
+
+    const second = await asStaff(request(app).get('/api/chemical-usages')).query({
+      search: 'Pagination Reagent',
+      page: 2,
+      limit: 1,
+    });
+    expect(second.body.data).toHaveLength(1);
+    const listed = [...first.body.data, ...second.body.data]
+      .map((row: any) => row.lines[0].chemicalId)
+      .sort();
+    expect(listed).toEqual([alpha.chemicalId, beta.chemicalId].sort());
+
+    const onlyAlpha = await asStaff(request(app).get('/api/chemical-usages')).query({
+      search: 'Pagination Reagent Alpha',
+    });
+    expect(onlyAlpha.body.pagination.total).toBe(1);
+    expect(onlyAlpha.body.data[0].lines[0]).toMatchObject({ chemicalId: alpha.chemicalId, name: 'Pagination Reagent Alpha' });
+  });
+
   it('rejects a third decimal place instead of silently rounding it', async () => {
     const r = await asStaff(request(app).post('/api/chemicals')).send({
       name: 'Bad Precision',

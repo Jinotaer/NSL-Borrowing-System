@@ -50,7 +50,7 @@ export function ChemicalUsagePage() {
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-lg font-bold text-slate-900">Chemical Usage Records</h2>
             <span className="text-xs text-slate-500 tnum">
-              {usages.data?.total ?? 0} receipt{(usages.data?.total ?? 0) === 1 ? '' : 's'}
+              {usages.data?.total ?? 0} usage{(usages.data?.total ?? 0) === 1 ? '' : 's'}
             </span>
           </div>
           <div className="relative w-full sm:w-80">
@@ -77,7 +77,7 @@ export function ChemicalUsagePage() {
           </div>
         </div>
         {usages.isPending ? (
-          <div className="p-4"><TableSkeleton cols={6} rows={5} /></div>
+          <div className="p-4"><TableSkeleton cols={7} rows={5} /></div>
         ) : usages.isError ? (
           <div className="p-4"><ErrorBanner message="Cannot load chemical usage from the local service." onRetry={() => usages.refetch()} /></div>
         ) : (usages.data?.items.length ?? 0) === 0 ? (
@@ -109,20 +109,23 @@ export function ChemicalUsagePage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[960px] border-collapse text-left">
+            <table className="w-full min-w-[1040px] border-collapse text-left">
               <thead>
                 <tr className="select-none border-b border-slate-100">
                   <th scope="col" className="py-4 pl-5 pr-4 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     Receipt ID
                   </th>
                   <th scope="col" className="px-4 py-4 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Chemical
+                  </th>
+                  <th scope="col" className="px-4 py-4 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Amount
+                  </th>
+                  <th scope="col" className="px-4 py-4 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     Borrower Name
                   </th>
                   <th scope="col" className="px-4 py-4 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     ID Number
-                  </th>
-                  <th scope="col" className="px-4 py-4 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Chemicals
                   </th>
                   <th scope="col" className="px-4 py-4 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     Recorded by
@@ -133,60 +136,73 @@ export function ChemicalUsagePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {usages.data!.items.map((usage) => (
-                  <tr key={usage.transactionId} className="transition-colors duration-150 hover:bg-slate-50/70">
-                    <td className="py-4 pl-5 pr-4">
-                      <span className="block font-mono text-sm font-semibold text-slate-800 tnum">
-                        {usage.transactionId}
-                      </span>
-                    </td>
-
-                    <td className="px-4 py-4">
-                      <span className="block text-sm font-semibold text-slate-900">
-                        {usage.borrower?.fullName ?? '—'}
-                      </span>
-                      {usage.borrower && (
-                        <span className="block text-xs text-slate-500">
-                          {usage.borrower.borrowerType === 'STUDENT' ? 'Student' : 'Faculty'}
-                          {usage.borrower.course && <> · {usage.borrower.course}</>}
+                {usages.data!.items.flatMap((usage) =>
+                  usage.lines.map((line) => (
+                    <tr
+                      key={`${usage.transactionId}-${line.chemicalId}`}
+                      className="transition-colors duration-150 hover:bg-slate-50/70"
+                    >
+                      <td className="py-4 pl-5 pr-4 align-top">
+                        <span className="block font-mono text-sm font-semibold text-slate-800 tnum">
+                          {usage.transactionId}
                         </span>
-                      )}
-                    </td>
+                        {usage.purpose && (
+                          <span
+                            className="mt-0.5 block max-w-[180px] truncate text-xs text-slate-500"
+                            title={usage.purpose}
+                          >
+                            For: {usage.purpose}
+                          </span>
+                        )}
+                      </td>
 
-                    <td className="whitespace-nowrap px-4 py-4">
-                      <span className="font-mono text-sm font-semibold text-slate-700 tnum">
-                        {usage.borrower?.studentId ?? '—'}
-                      </span>
-                    </td>
+                      <td className="px-4 py-4 align-top">
+                        <span
+                          className="block max-w-[220px] truncate text-sm font-medium text-slate-800"
+                          title={line.name}
+                        >
+                          {line.name}
+                        </span>
+                        <span className="mt-0.5 block font-mono text-[11px] text-slate-400 tnum">
+                          {line.code}
+                        </span>
+                      </td>
 
-                    <td className="px-4 py-4">
-                      <div className="space-y-2">
-                        {usage.lines.map((line) => (
-                          <div key={line.chemicalId}>
-                            <span className="block max-w-[220px] truncate text-sm font-medium text-slate-800" title={line.name}>
-                              {line.name}
-                            </span>
-                            <span className="mt-0.5 block font-mono text-[11px] text-slate-400 tnum">
-                              {line.code} · {line.amount} {unitLabel(line.unit)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                      {usage.purpose && (
-                        <span className="mt-1 block text-xs text-slate-500">For: {usage.purpose}</span>
-                      )}
-                    </td>
+                      <td className="whitespace-nowrap px-4 py-4 align-top">
+                        <span className="font-mono text-sm font-semibold text-slate-700 tnum">
+                          {line.amount} {unitLabel(line.unit)}
+                        </span>
+                      </td>
 
-                    <td className="px-4 py-4">
-                      <span className="text-sm text-slate-800">{usage.processedByName ?? '—'}</span>
-                    </td>
+                      <td className="px-4 py-4 align-top">
+                        <span className="block text-sm font-semibold text-slate-900">
+                          {usage.borrower?.fullName ?? '—'}
+                        </span>
+                        {usage.borrower && (
+                          <span className="block text-xs text-slate-500">
+                            {usage.borrower.borrowerType === 'STUDENT' ? 'Student' : 'Faculty'}
+                            {usage.borrower.course && <> · {usage.borrower.course}</>}
+                          </span>
+                        )}
+                      </td>
 
-                    <td className="whitespace-nowrap px-4 py-4 tnum">
-                      <span className="block text-sm text-slate-800">{fmtDate(usage.timestamp)}</span>
-                      <span className="block text-[11px] text-slate-400">{fmtTime(usage.timestamp)}</span>
-                    </td>
-                  </tr>
-                ))}
+                      <td className="whitespace-nowrap px-4 py-4 align-top">
+                        <span className="font-mono text-sm font-semibold text-slate-700 tnum">
+                          {usage.borrower?.studentId ?? '—'}
+                        </span>
+                      </td>
+
+                      <td className="px-4 py-4 align-top">
+                        <span className="text-sm text-slate-800">{usage.processedByName ?? '—'}</span>
+                      </td>
+
+                      <td className="whitespace-nowrap py-4 pl-4 pr-5 align-top tnum">
+                        <span className="block text-sm text-slate-800">{fmtDate(usage.timestamp)}</span>
+                        <span className="block text-[11px] text-slate-400">{fmtTime(usage.timestamp)}</span>
+                      </td>
+                    </tr>
+                  )),
+                )}
               </tbody>
             </table>
           </div>
